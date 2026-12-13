@@ -12,7 +12,6 @@ import (
 	"rkit/internal/agents"
 	"rkit/internal/config"
 	"rkit/internal/core"
-	"rkit/internal/memory"
 	"slices"
 	"strings"
 )
@@ -44,7 +43,7 @@ func Run(name string, args []string) int {
 		if err := nudge(); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 		}
-	case "post-edit-format", "pre-bash-guard", "stop-verify", "pr-explain-nudge", "capture-correction", "capture-failure":
+	case "memory-failure", "post-edit-format", "pre-bash-guard", "stop-verify", "pr-explain-nudge", "capture-correction", "capture-failure":
 		data, _ := io.ReadAll(os.Stdin)
 		raw, _ := core.DecodeJSON(data)
 		event := obj(raw)
@@ -53,11 +52,13 @@ func Run(name string, args []string) int {
 			if err := capture(name, event); err != nil {
 				fmt.Fprintln(os.Stderr, "Cannot record signal:", osReason(err))
 			}
+		case "memory-failure":
+			emitMemory("PostToolUseFailure", failureMemory(event))
 		case "post-edit-format":
 			path := str(obj(event["tool_input"])["file_path"])
 			format(path)
 			if path != "" {
-				memory.Notify(str(event["cwd"]), path, "")
+				emitMemory("PostToolUse", memoryContext(event, path, ""))
 			}
 		case "pre-bash-guard":
 			return guard(event, args)

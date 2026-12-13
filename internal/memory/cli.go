@@ -29,17 +29,17 @@ var conditions = []string{"test", "lint", "build", "typecheck", "missing-command
 var invalid = errors.New("invalid memory operation")
 
 var Topic = args.Topic{Name: "memory", Summary: "Review local candidates and recall approved advice", Example: "rkit memory candidates",
-	Notes: "Local only. No prompts, reports or commands are copied. Use retro after checking evidence. Prefer regression tests. Rules never change permissions.",
+	Notes: "Local by default. Only --agent can share a matching fixed issue ID. No prompts, reports or commands are copied. Use retro after checking evidence. Prefer regression tests. Rules never change permissions.",
 	Children: []args.Topic{
 		{Name: "candidates", Summary: "List unverified references for this checkout", Example: "rkit memory candidates"},
-		{Name: "retro", Summary: "Confirm one candidate after local verification", Values: "--issue --candidate --evidence --task-id", Required: "--issue --candidate --evidence --task-id", Notes: "Evidence: test, history or reproduction. Use a stable non-secret task ID to join sources. No automatic approval.", Example: "rkit memory retro --issue compatibility --candidate HASH --evidence test --task-id task1"},
+		{Name: "retro", Summary: "Confirm one candidate after local verification", Values: "--issue --candidate --evidence --task-id", Required: "--issue --candidate --evidence --task-id", Notes: "Evidence: test, history or reproduction. Use a stable non-secret task ID to join sources or hash:<task_id> for an existing exposure from memory export. No automatic approval.", Example: "rkit memory retro --issue compatibility --candidate HASH --evidence test --task-id task1"},
 		{Name: "status", Summary: "List approved conditions and approval times without source records", Switches: "--personal", Example: "rkit memory status"},
-		{Name: "catalog", Summary: "List available issues, advice and failure conditions", Example: "rkit memory catalog"},
-		{Name: "approve", Summary: "Approve or replace one scoped rule at a local terminal", Values: "--issue --path --failure", Switches: "--personal", Required: "--issue", Notes: "Choose one repository-relative file or one failure condition. Only prefer-tests is a personal preference.", Example: "rkit memory approve --issue compatibility --failure legacy"},
+		{Name: "catalog", Summary: "List public issues and conditions or print one fixed advice text", Values: "--issue", Example: "rkit memory catalog --issue stale-check"},
+		{Name: "approve", Summary: "Approve or replace one scoped rule at a local terminal", Values: "--issue --path --failure", Switches: "--personal --agent", Required: "--issue", Notes: "Choose one repository-relative file or one failure condition. Only prefer-tests is a personal preference. --agent allows the hook to send the fixed issue ID to the model for this repository. Omit it to keep the rule local.", Example: "rkit memory approve --issue compatibility --failure legacy"},
 		{Name: "disable", Summary: "Suspend one rule", Values: "--issue", Required: "--issue", Switches: "--personal", Example: "rkit memory disable --issue compatibility"},
 		{Name: "delete", Summary: "Remove a rule, keeping evaluation records", Values: "--issue", Required: "--issue", Switches: "--personal", Example: "rkit memory delete --issue compatibility"},
 		{Name: "recall", Summary: "Show only advice matching changed files or a failure", Values: "--failure", Example: "rkit memory recall --failure test"},
-		{Name: "observe", Summary: "Record one applicable task, including successes", Values: "--issue --task-id --seconds --outcome", Required: "--issue --task-id --outcome", Notes: "Outcome: pass, incident (confirmed by retro), or pending. Time in seconds. A repeated task updates the same exposure.", Example: "rkit memory observe --issue compatibility --task-id task1 --outcome pass --seconds 12"},
+		{Name: "observe", Summary: "Record one applicable task, including successes", Values: "--issue --task-id --seconds --outcome", Required: "--issue --task-id --outcome", Notes: "Outcome: pass, incident (confirmed by retro), or pending. Time in seconds. A repeated task updates the same exposure. To assess a hook encounter use hash:<task_id> with the task_id from memory export.", Example: "rkit memory observe --issue compatibility --task-id task1 --outcome pass --seconds 12"},
 		{Name: "export", Summary: "Export pseudonymous exposures and incidents for this repository", Example: "rkit memory export"},
 	}}
 
@@ -81,12 +81,20 @@ func execute(argv []string, out io.Writer, confirm func(string) bool) error {
 		return invalid
 	}
 	for k, vs := range a.Values {
-		if len(vs) != 1 || k != "--personal" && strings.TrimSpace(vs[0]) == "" {
+		if len(vs) != 1 || k != "--personal" && k != "--agent" && strings.TrimSpace(vs[0]) == "" {
 			return invalid
 		}
 	}
 	emit := json.NewEncoder(out).Encode
 	if op == "catalog" {
+		if a.Has("--issue") {
+			hint, ok := advice[a.Get("--issue")]
+			if !ok {
+				return invalid
+			}
+			_, err := fmt.Fprintln(out, hint)
+			return err
+		}
 		return emit(map[string]any{"issues": advice, "conditions": conditions})
 	}
 	p, err := locate("")
@@ -122,41 +130,65 @@ func execute(argv []string, out io.Writer, confirm func(string) bool) error {
 			return emit(map[string]any{"ledger": s.Ledger, "exposures": s.Exposures})
 		})
 	}
-	return p.store(personal, true, func(s *state) error {
-		switch op {
-		case "retro":
-			return s.retro(p, a)
-		case "observe":
+	if op == "retro" || op == "observe" {
+		return p.store(false, true, func(s *state) error {
+			if op == "retro" {
+				return s.retro(p, a)
+			}
 			return s.observe(a)
-		}
-		scope := "repository " + strconv.Quote(p.root)
-		if personal {
-			scope = "personal (all repositories)"
-		}
-		summary := op + " " + scope + " [" + issue + "] " + advice[issue]
-		r, exists := s.Rules[issue]
+		})
+	}
+	// A terminal can remain idle indefinitely. Hooks must be able to record
+	// encounters while the user is deciding whether to change this rule.
+	var before, r rule
+	var exists bool
+	err = p.store(personal, false, func(s *state) error {
+		before, exists = s.Rules[issue]
 		if op == "approve" {
 			if !personal && !slices.ContainsFunc(s.Ledger, func(i incident) bool { return i.Issue == issue }) {
 				return invalid
 			}
-			path, f := a.Get("--path"), a.Get("--failure")
-			if (path == "") == (f == "") {
-				return invalid
-			}
-			r = rule{Enabled: true, Failure: f, TextHash: digest(advice[issue])}
-			if path != "" {
-				if !filepath.IsLocal(path) || path == "." || filepath.Clean(path) != path {
-					return invalid
-				}
-				r.Path = digest(path)
-				summary += " file=" + strconv.Quote(path)
-			} else {
-				summary += " failure=" + f
-			}
 		} else if !exists {
 			return invalid
 		}
-		if !confirm(summary) {
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	r = before
+	scope := "repository " + strconv.Quote(p.root)
+	if personal {
+		scope = "personal (all repositories)"
+	}
+	summary := op + " " + scope + " [" + issue + "] " + advice[issue]
+	if op == "approve" {
+		if personal && a.Has("--agent") {
+			return invalid
+		}
+		path, f := a.Get("--path"), a.Get("--failure")
+		if (path == "") == (f == "") {
+			return invalid
+		}
+		r = rule{Enabled: true, Failure: f, TextHash: digest(advice[issue]), Agent: a.Has("--agent")}
+		if r.Agent {
+			summary += " 一致時に定型ID [" + issue + "] をモデルに送信します。"
+		}
+		if path != "" {
+			if !filepath.IsLocal(path) || path == "." || filepath.Clean(path) != path {
+				return invalid
+			}
+			r.Path = digest(path)
+			summary += " file=" + strconv.Quote(path)
+		} else {
+			summary += " failure=" + f
+		}
+	}
+	if !confirm(summary) {
+		return invalid
+	}
+	return p.store(personal, true, func(s *state) error {
+		if current, ok := s.Rules[issue]; ok != exists || current != before {
 			return invalid
 		}
 		switch op {
@@ -188,7 +220,11 @@ func (s *state) retro(p project, a args.Args) error {
 		if c.ID != a.Get("--candidate") {
 			continue
 		}
-		task, issue := digest(a.Get("--task-id")), a.Get("--issue")
+		issue := a.Get("--issue")
+		task, err := s.taskID(issue, a.Get("--task-id"))
+		if err != nil {
+			return err
+		}
 		// Retain the association even if this is a second source for an
 		// existing incident. A later retry cannot bind it to a different task.
 		key := digest(issue + "/" + c.ID)
@@ -216,7 +252,12 @@ func (s *state) retro(p project, a args.Args) error {
 }
 
 func (s *state) observe(a args.Args) error {
-	e := exposure{Issue: a.Get("--issue"), Task: digest(a.Get("--task-id")), At: timestamp()}
+	issue := a.Get("--issue")
+	task, err := s.taskID(issue, a.Get("--task-id"))
+	if err != nil {
+		return err
+	}
+	e := exposure{Issue: issue, Task: task, At: timestamp()}
 	confirmed := slices.ContainsFunc(s.Ledger, func(i incident) bool { return i.Issue == e.Issue && i.Task == e.Task })
 	switch a.Get("--outcome") {
 	case "pass":
@@ -261,41 +302,26 @@ func (s *state) observe(a args.Args) error {
 }
 
 func (p project) match(failure, file string) ([]string, error) {
-	hints := []string{}
-	byPath := map[string][]string{}
+	var sets []map[string]rule
 	for _, personal := range []bool{false, true} {
-		err := p.store(personal, false, func(s *state) error {
-			for id, r := range s.Rules {
-				if !r.Enabled || advice[id] == "" || r.TextHash != digest(advice[id]) || personal != (id == "prefer-tests") {
-					continue
-				}
-				if failure != "" {
-					if r.Path == "" && r.Failure == failure {
-						hints = append(hints, advice[id])
-					}
-				} else if r.Path != "" && (file == "" || digest(file) == r.Path) {
-					byPath[r.Path] = append(byPath[r.Path], advice[id])
-				}
-			}
-			return nil
-		})
+		matches, err := p.matchingRules(personal, failure, file)
 		if err != nil {
 			return nil, err
 		}
+		sets = append(sets, matches)
 	}
-	if len(byPath) > 0 {
-		changed, err := p.changed(byPath)
-		if err != nil {
-			return nil, err
-		}
-		for path, match := range changed {
-			if match {
-				hints = append(hints, byPath[path]...)
-			}
+	return hintsFor(sets...), nil
+}
+
+func hintsFor(sets ...map[string]rule) []string {
+	hints := []string{}
+	for _, matches := range sets {
+		for id := range matches {
+			hints = append(hints, advice[id])
 		}
 	}
 	sort.Strings(hints)
-	return hints, nil
+	return hints
 }
 
 func timestamp() string { return time.Now().UTC().Format("2006-01-02T15:04:05.000000Z") }

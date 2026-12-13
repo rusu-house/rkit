@@ -219,7 +219,7 @@ func TestCommandSurface(t *testing.T) {
 	// The public names and order are observable by shell completions and tooling.
 	const want = `launch setup install update uninstall
 post-edit-format pre-bash-guard pr-explain-nudge stop-verify statusline
-herdr-mark-pane herdr-label-workspace capture-failure capture-correction signals-reclassify session-start-nudge
+herdr-mark-pane herdr-label-workspace memory-failure capture-failure capture-correction signals-reclassify session-start-nudge
 run-state run-inbox worker-guide run-lifecycle stop-run-guard
 dispatch-worker herdr-layout rkit-config codex-hook codex-ready claude-channel
 advisor advisor-hook mcp-read-gate worker-write-gate worker-tools

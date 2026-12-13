@@ -53,16 +53,29 @@ func steps(event object, cwd string) []step {
 			all = append(all, step{handler: name})
 		}
 	}
-	if event["hook_event_name"] == "PostToolUse" && slices.Contains([]string{"apply_patch", "Edit", "Write"}, str(event["tool_name"])) {
-		for _, m := range patchPath.FindAllStringSubmatch(str(obj(event["tool_input"])["command"]), -1) {
-			if m[1] != "Add File" && m[1] != "Update File" {
-				continue
-			}
-			path := m[2]
+	if event["hook_event_name"] == "PostToolUse" && slices.Contains([]string{"apply_patch", "Edit", "Write", "MultiEdit"}, str(event["tool_name"])) {
+		input := obj(event["tool_input"])
+		patch := str(input["command"])
+		if patch == "" {
+			patch = str(input["patch"])
+		}
+		add := func(path string, format bool) {
 			if !filepath.IsAbs(path) {
 				path = filepath.Join(cwd, path)
 			}
-			all = append(all, step{"post-edit-format", path})
+			handler := "memory-edit"
+			if format {
+				handler = "post-edit-format"
+			}
+			all = append(all, step{handler, path})
+		}
+		matches := patchPath.FindAllStringSubmatch(patch, -1)
+		for _, m := range matches {
+			// Keep formatting limited to the operations originally supported.
+			add(m[2], str(input["command"]) != "" && (m[1] == "Add File" || m[1] == "Update File"))
+		}
+		if file := str(input["file_path"]); len(matches) == 0 && file != "" {
+			add(file, false)
 		}
 	}
 	return all
@@ -118,7 +131,7 @@ func (s step) invoke(exe, cwd string, args []string, event object) (int, string,
 		cmd.Args = append(cmd.Args, "--allow-delete")
 	}
 	if s.file != "" {
-		event = object{"cwd": str(event["cwd"]), "tool_input": object{"file_path": s.file}}
+		event = object{"cwd": str(event["cwd"]), "session_id": event["session_id"], "turn_id": event["turn_id"], "tool_input": object{"file_path": s.file}}
 	}
 	data, err := core.EncodeJSON(event, false)
 	if err != nil {
@@ -172,11 +185,26 @@ func serial(exe string, args []string, event object) ([]string, string, error) {
 		}
 	}
 	for _, s := range steps(event, cwd) {
+		if s.handler == "memory-edit" {
+			for _, line := range memoryContext(event, s.file, "") {
+				if !slices.Contains(contexts, line) {
+					contexts = append(contexts, line)
+				}
+			}
+			continue
+		}
 		code, out, stderr, err := s.invoke(exe, cwd, args, event)
 		if err != nil {
 			return nil, "", err
 		}
 		if s.file != "" {
+			if code == 0 {
+				for _, line := range editContexts(out) {
+					if !slices.Contains(contexts, line) {
+						contexts = append(contexts, line)
+					}
+				}
+			}
 			continue
 		}
 		if code == 2 {
@@ -200,6 +228,9 @@ func serial(exe string, args []string, event object) ([]string, string, error) {
 	}
 	if inbox {
 		return nil, "Harness inbox command must be handled by the lifecycle hook", nil
+	}
+	if event["hook_event_name"] == "PostToolUseFailure" && event["tool_name"] == "Bash" {
+		contexts = append(contexts, failureMemory(event)...)
 	}
 	return append(contexts, guidance(event)...), "", nil
 }
