@@ -247,6 +247,9 @@ func transition(dir string, r, s obj, o options, worker any, outcome obj) error 
 }
 func transitionEvent(dir string, s obj, blocker string) error {
 	fields := obj{"state": s["state"], "summary": s["summary"], "next_action": s["next_action"], "attempt": s["attempt"], "revision": rev(s)}
+	if s["state"] == "completed" && s["observation"] != nil {
+		fields["observation"] = s["observation"]
+	}
 	if outcome := object(s["outcome"]); outcome != nil {
 		fields["outcome"] = outcome["value"]
 		fields["outcome_complete"] = outcome["complete"]

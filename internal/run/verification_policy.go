@@ -141,6 +141,10 @@ func projectPolicy(cwd string) (obj, verificationPolicy, error) {
 	for _, path := range p.inputs {
 		b, e := core.GitOutput(top, "--no-replace-objects", "--literal-pathspecs", "ls-tree", "-z", base, "--", path)
 		if e != nil || !(bytes.HasPrefix(b, []byte("100644 blob ")) || bytes.HasPrefix(b, []byte("100755 blob "))) {
+			if p.mode == "observe" {
+				inputs[path] = "missing"
+				continue
+			}
 			return nil, p, fmt.Errorf("Missing regular verification input on target: %s", path)
 		}
 		inputs[path] = strings.Fields(string(b))[0] + ":" + strings.Fields(string(b))[2]
