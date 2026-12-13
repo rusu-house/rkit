@@ -21,10 +21,11 @@ type shipment struct {
 	landing
 	repo, base, verification, approval string
 	human                              bool
+	workflow                           string
 }
 
 func ship(a args.Args) error {
-	if len(a.Pos) > 0 || a.Has("--merge") && !a.Has("--publish") || !a.Has("--merge") && (a.Has("--allow-no-ci") || a.Has("--timeout")) || !a.Has("--publish") && (a.Has("--title") || a.Has("--body-file")) {
+	if len(a.Pos) > 0 || a.Has("--merge") && !a.Has("--publish") || !a.Has("--merge") && (a.Has("--allow-no-ci") || a.Has("--timeout") || a.Has("--ci-workflow")) || !a.Has("--publish") && (a.Has("--title") || a.Has("--body-file")) {
 		return errors.New("Use pr ship [--publish [--merge [--allow-no-ci]]]. See --help")
 	}
 	if os.Getenv("RKIT_ROLE") != "" || os.Getenv("RKIT_RUN_DIR") != "" {
@@ -33,6 +34,9 @@ func ship(a args.Args) error {
 	timeout, err := strconv.Atoi(a.Default("--timeout", "600"))
 	if err != nil || timeout < 1 || timeout > 86400 {
 		return errors.New("Use --timeout 1..86400 seconds")
+	}
+	if a.Has("--ci-workflow") && (strings.TrimSpace(a.Get("--ci-workflow")) == "" || a.Has("--allow-no-ci")) {
+		return errors.New("Specify a non-empty --ci-workflow without --allow-no-ci")
 	}
 	l, err := preflight(".", false)
 	if err != nil {
@@ -46,7 +50,7 @@ func ship(a args.Args) error {
 		return err
 	}
 	defer lock.Close()
-	s := shipment{landing: l, repo: review.Repository(l.cwd, "origin", l.branch)}
+	s := shipment{landing: l, workflow: a.Get("--ci-workflow"), repo: review.Repository(l.cwd, "origin", l.branch)}
 	if err = s.origin(); err != nil {
 		return err
 	}
@@ -256,7 +260,7 @@ func (s shipment) ready(pr object, checks []object, allowEmpty bool) (bool, erro
 	for _, c := range checks {
 		switch c["bucket"] {
 		case "pass":
-			ci = ci || !reviewBot(c)
+			ci = ci || !reviewBot(c) && strings.EqualFold(str(c["workflow"]), fallback(s.workflow, "ci"))
 		case "pending":
 			pending = true
 		default:

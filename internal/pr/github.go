@@ -32,7 +32,7 @@ func parseURL(url string) (pull, error) {
 }
 
 func (p pull) query(query, cursor string, fields ...string) (object, error) {
-	args := []string{"api", "graphql", "--hostname", "github.com", "-f", "query=" + query, "-f", "owner=" + p.owner, "-f", "name=" + p.repo}
+	args := []string{"api", "graphql", "-f", "query=" + query, "--hostname", "github.com", "-f", "owner=" + p.owner, "-f", "name=" + p.repo}
 	args = append(args, fields...)
 	if cursor != "" {
 		args = append(args, "-f", "cursor="+cursor)

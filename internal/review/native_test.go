@@ -219,6 +219,11 @@ func TestShipOpenFinding(t *testing.T) {
 	if !strings.Contains(msg, "Open must-fix") {
 		t.Fatal(msg)
 	}
+	s.git(t, "branch", "-m", "renamed")
+	_, msg = s.invoke(t, 1, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+	if !strings.Contains(msg, "Open must-fix") {
+		t.Fatal(msg)
+	}
 }
 
 func TestShipRecovery(t *testing.T) {

@@ -15,12 +15,13 @@ var PR = args.Topic{Name: "pr", Summary: "Verify, publish and monitor pull reque
 	Example: `rkit pr threads "$url" --unreplied`,
 	Children: []args.Topic{
 		{Name: "ship", Summary: "Run checks and independent review, optionally open or merge a PR",
-			Values: "--check --context --title --body-file --timeout", Switches: "--publish --merge --allow-no-ci",
+			Values: "--check --context --title --body-file --timeout --ci-workflow", Switches: "--publish --merge --allow-no-ci",
 			Notes: `Run at the root of a trusted, clean feature branch based on origin/main.
 Runs make check by default. Repeat --check to specify trusted commands, including all required checks.
 Starts configured reviewers (may incur charges). Rerun to resume after a failure.
 --publish pushes the reviewed commit and opens or reuses a PR. --merge also waits for CI
-(default timeout 600 seconds) and merges that commit. --allow-no-ci explicitly permits no CI checks.`,
+(default timeout 600 seconds) and merges that commit. Require a successful check from the named GitHub Actions workflow
+(--ci-workflow, default ci). --allow-no-ci explicitly permits no CI checks.`,
 			Example: "rkit pr ship --publish --merge"},
 		{Name: "watch", Summary: "Wait for checks and review activity", Pos: "URL",
 			Values:  "--run-dir --timeout --interval --stable-polls --stable-seconds --no-checks-after --review-grace --max-errors",

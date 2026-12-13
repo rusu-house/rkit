@@ -50,7 +50,7 @@ func TestShipReadiness(t *testing.T) {
 	data := func() object {
 		return object{"state": "OPEN", "reviews": []any{}, "complete_reviews": true, "head": "abc", "head_name": "feat", "base_name": "main", "base": "base", "draft": false, "threads": []object{}, "can_probe": true}
 	}
-	pass := []object{{"bucket": "pass"}}
+	pass := []object{{"workflow": "CI", "bucket": "pass"}}
 	for k, v := range (object{"state": "CLOSED", "complete_reviews": false, "head": "other", "head_name": "other", "base_name": "other", "base": "new", "draft": true, "threads": []object{{"is_resolved": false}}, "can_probe": false, "review_decision": "CHANGES_REQUESTED"}) {
 		pr := data()
 		pr[k] = v
@@ -81,9 +81,16 @@ func TestShipReadiness(t *testing.T) {
 func TestShipReviews(t *testing.T) {
 	s := shipment{landing: landing{head: "abc", branch: "feature"}, base: "base"}
 	pr := object{"state": "OPEN", "head": "abc", "head_name": "feature", "base_name": "main", "base": "base", "draft": false, "threads": []object{}, "can_probe": true, "reviews": []any{}, "complete_reviews": true}
-	if yes, _ := s.ready(pr, []object{{"name": "Devin Review", "bucket": "pass"}}, false); yes {
-		t.Fatal("review bot counted as CI")
+	for _, check := range []object{{"name": "Devin Review", "workflow": "ci", "bucket": "pass"}, {"name": "CodeRabbit", "bucket": "pass"}, {"name": "ci", "workflow": "other", "bucket": "pass"}} {
+		if yes, _ := s.ready(pr, []object{check}, false); yes {
+			t.Fatal("unverified CI", check)
+		}
 	}
+	s.workflow = "build"
+	if yes, _ := s.ready(pr, []object{{"name": "smoke", "workflow": "Build", "bucket": "pass"}}, false); !yes {
+		t.Fatal("configured workflow not counted")
+	}
+	s.workflow = ""
 	row := func(kind, commit, state string) object {
 		return object{"state": state, "author": object{"login": "reader", "__typename": kind}, "commit": object{"oid": commit}}
 	}
@@ -103,7 +110,7 @@ func TestShipReviews(t *testing.T) {
 	} {
 		s.human = tc.human
 		pr["reviews"] = tc.rows
-		got, err := s.ready(pr, []object{{"name": "ci", "bucket": "pass"}}, false)
+		got, err := s.ready(pr, []object{{"name": "build", "workflow": "ci", "bucket": "pass"}}, false)
 		if got != tc.want {
 			t.Fatalf("case %d: got %v, %v", i, got, err)
 		}

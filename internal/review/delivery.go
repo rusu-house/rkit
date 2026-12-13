@@ -52,7 +52,7 @@ func (q request) matches(r reviewRun) bool {
 		return false
 	}
 	if digest := r.trigger["context_sha256"]; digest != nil {
-		if q.trigger()["context_sha256"] != digest {
+		if q.contextHash() != digest {
 			return false
 		}
 	} else {
@@ -116,6 +116,9 @@ func Delivery(cwd, branch, base, head, repo, context string, human object) (stri
 		q.focus = append(q.focus, "read")
 	}
 	r, done := counted(q.root, cwd, branch, head)
+	if err = otherBlockers(q.root, cwd, base, head, r.dir); err != nil {
+		return "", err
+	}
 	if r.dir != "" && read(r.dir, "status.json")["state"] != "completed" {
 		if !q.matches(r) {
 			return "", fmt.Errorf("Review settings, base or context changed. Resolve the outstanding review first: %s", r.dir)
@@ -143,7 +146,7 @@ func Delivery(cwd, branch, base, head, repo, context string, human object) (stri
 		}
 		r = load(filepath.Join(q.root, id))
 	}
-	if err = otherBlockers(q.root, branch, cwd, base, head, r.dir); err != nil {
+	if err = otherBlockers(q.root, cwd, base, head, r.dir); err != nil {
 		return "", err
 	}
 	if err = r.approved(head); err != nil {
@@ -163,7 +166,7 @@ func Delivery(cwd, branch, base, head, repo, context string, human object) (stri
 
 func CheckDelivery(dir, cwd, branch, base, head, repo string) error {
 	r := load(dir)
-	if err := otherBlockers(Ledger(repo), branch, cwd, base, head, dir); err != nil {
+	if err := otherBlockers(Ledger(repo), cwd, base, head, dir); err != nil {
 		return err
 	}
 	records, _ := ExactReviews([]string{Ledger(repo)}, cwd, head, base)
@@ -205,8 +208,8 @@ func (q request) resume(r reviewRun) error {
 	return nil
 }
 
-func otherBlockers(root, branch, cwd, base, head, except string) error {
-	for _, other := range branchReviews(root, branch) {
+func otherBlockers(root, cwd, base, head, except string) error {
+	for _, other := range repositoryReviews(root) {
 		if other.dir == except || other.trigger["base_sha"] != base || !ancestor(cwd, str(other.trigger["head"]), head) {
 			continue
 		}

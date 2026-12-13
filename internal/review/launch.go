@@ -38,12 +38,14 @@ func (q request) reserve() (string, error) {
 	}
 }
 
+func (q request) contextHash() string { return fmt.Sprintf("%x", sha256.Sum256([]byte(q.context))) }
+
 func (q request) trigger() object {
 	kinds := make([]string, len(q.team))
 	for i, route := range q.team {
 		kinds[i] = str(route["kind"])
 	}
-	return object{"context_sha256": fmt.Sprintf("%x", sha256.Sum256([]byte(q.context))), "type": "local.review", "private_checkout": true, "branch": q.branch, "base": q.base, "base_sha": q.fork, "head": q.head, "reviewers": kinds, "playbook": "first-review", "target": q.target, "human_review": q.human, "native": q.native}
+	return object{"context_sha256": q.contextHash(), "type": "local.review", "private_checkout": true, "branch": q.branch, "base": q.base, "base_sha": q.fork, "head": q.head, "reviewers": kinds, "playbook": "first-review", "target": q.target, "human_review": q.human, "native": q.native}
 }
 func (q request) init(id, parent, objective, acceptance string, trigger object) error {
 	data, err := core.EncodeJSON(trigger, false)
