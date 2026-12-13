@@ -11,6 +11,7 @@ import (
 	assets "rkit"
 	"rkit/internal/core"
 	"rkit/internal/dispatch"
+	"rkit/internal/memory"
 	"rkit/internal/run"
 	"strings"
 	"time"
@@ -76,6 +77,7 @@ func (q request) parent() (string, error) {
 	}
 	trigger := q.trigger()
 	trigger["reviewer_slots"] = slots
+	trigger["repo_id"] = memory.RepositoryKey(q.cwd)
 	// Parent creation is serialized under the repository review lock.
 	trigger["requested_at"] = time.Now().UTC().Format("2006-01-02T15:04:05.000000000Z")
 	if q.external {

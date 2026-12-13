@@ -12,6 +12,7 @@ import (
 	"rkit/internal/delivery"
 	"rkit/internal/dispatch"
 	"rkit/internal/hooks"
+	"rkit/internal/memory"
 	"rkit/internal/pr"
 	"rkit/internal/review"
 	"rkit/internal/run"
@@ -112,6 +113,7 @@ var commands = slices.Concat([]command{
 		Notes:   "Runs a live check in a temporary directory. This uses model tokens. Normal launch checks local settings only.",
 		Example: "rkit doctor",
 	}, hooks.Doctor),
+	public(workGroup, memory.Topic, memory.Run),
 })
 
 func lookup(name string) command {

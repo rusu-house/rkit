@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"rkit/internal/adapter"
 	"rkit/internal/core"
+	"rkit/internal/memory"
 	"slices"
 	"sort"
 	"strconv"
@@ -62,6 +63,9 @@ func capture(name string, event object) error {
 	if err = os.MkdirAll(dir, 0777); err != nil {
 		return err
 	}
+	cwd := str(event["cwd"])
+	v["repo_id"] = memory.RepositoryKey(cwd)
+	memory.Notify(cwd, "", str(v["category"]))
 	return core.AppendJSON(filepath.Join(dir, "signals.jsonl"), v, 0666)
 }
 
