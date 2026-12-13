@@ -1,17 +1,17 @@
 package dispatch
 
 import (
-	"ai-harness/internal/adapter"
-	"ai-harness/internal/args"
-	"ai-harness/internal/config"
-	"ai-harness/internal/core"
-	"ai-harness/internal/origin"
-	"ai-harness/internal/run"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"rkit/internal/adapter"
+	"rkit/internal/args"
+	"rkit/internal/config"
+	"rkit/internal/core"
+	"rkit/internal/origin"
+	"rkit/internal/run"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -202,7 +202,7 @@ func beginTask(task, workspace, cwd string, o args.Args) (object, error) {
 	if err != nil {
 		return nil, err
 	}
-	created, err := createTab(workspace, "orchestrator", cwd, bindings{"AI_HARNESS_TASK_ID": task})
+	created, err := createTab(workspace, "orchestrator", cwd, bindings{"RKIT_TASK_ID": task})
 	if err != nil {
 		return nil, err
 	}

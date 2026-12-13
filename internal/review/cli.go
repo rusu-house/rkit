@@ -1,13 +1,13 @@
 package review
 
 import (
-	"ai-harness/internal/args"
-	"ai-harness/internal/core"
-	"ai-harness/internal/run"
-	"ai-harness/internal/worker"
 	"errors"
 	"fmt"
 	"os"
+	"rkit/internal/args"
+	"rkit/internal/core"
+	"rkit/internal/run"
+	"rkit/internal/worker"
 	"slices"
 	"strings"
 	"syscall"

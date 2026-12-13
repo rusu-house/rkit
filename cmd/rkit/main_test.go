@@ -1,7 +1,6 @@
 package main
 
 import (
-	"ai-harness/internal/review"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -9,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"rkit/internal/review"
 	"strings"
 	"testing"
 	"time"
@@ -26,12 +26,12 @@ func TestMain(m *testing.M) {
 	// A test invoked from a Git hook must never stage changes in the caller's index.
 	for _, kv := range os.Environ() {
 		key, _, _ := strings.Cut(kv, "=")
-		if strings.HasPrefix(key, "GIT_") || (strings.HasPrefix(key, "AI_HARNESS_") && key != "AI_HARNESS_REFERENCE") {
+		if strings.HasPrefix(key, "GIT_") || (strings.HasPrefix(key, "RKIT_") && key != "RKIT_REFERENCE") {
 			os.Unsetenv(key)
 		}
 	}
 
-	dir, err := os.MkdirTemp("", "harness-test-")
+	dir, err := os.MkdirTemp("", "rkit-test-")
 	if err != nil {
 		panic(err)
 	}
@@ -68,7 +68,7 @@ func invoke(t *testing.T, dir, bin, stdin string, args ...string) result {
 func compare(t *testing.T, dir, input string, args ...string) result {
 	t.Helper()
 	got := invoke(t, dir, candidate, input, args...)
-	if ref := os.Getenv("AI_HARNESS_REFERENCE"); ref != "" {
+	if ref := os.Getenv("RKIT_REFERENCE"); ref != "" {
 		want := invoke(t, dir, ref, input, args...)
 		if !sameResult(want, got) {
 			t.Fatalf("%v %q\nRust: %v\nGo: %v", args, input, want, got)
@@ -191,7 +191,7 @@ func TestRegistry(t *testing.T) {
 		}
 	}
 	seen := map[string]bool{}
-	t.Setenv("AI_HARNESS_ADVISOR", "")
+	t.Setenv("RKIT_ADVISOR", "")
 	for _, c := range commands {
 		if c.run == nil {
 			t.Fatalf("missing handler for %s", c.name)
@@ -221,7 +221,7 @@ func TestCommandSurface(t *testing.T) {
 post-edit-format pre-bash-guard pr-explain-nudge stop-verify statusline
 herdr-mark-pane herdr-label-workspace capture-failure capture-correction signals-reclassify session-start-nudge
 run-state run-inbox worker-guide run-lifecycle stop-run-guard
-dispatch-worker herdr-layout harness-config codex-hook codex-ready claude-channel
+dispatch-worker herdr-layout rkit-config codex-hook codex-ready claude-channel
 advisor advisor-hook mcp-read-gate worker-write-gate worker-tools
 land review-gate post-pr-created resume-runs pr-watch
 resume config session inbox worker review pr layout doctor`
@@ -229,9 +229,9 @@ resume config session inbox worker review pr layout doctor`
 	if got.code != 0 || got.stderr != "" || got.stdout != strings.Join(strings.Fields(want), "\n")+"\n" {
 		t.Fatalf("unexpected command surface: %+v", got)
 	}
-	if ref := os.Getenv("AI_HARNESS_REFERENCE"); ref != "" {
+	if ref := os.Getenv("RKIT_REFERENCE"); ref != "" {
 		legacy := invoke(t, t.TempDir(), ref, "", "--list-commands")
-		if legacy.code != 0 || legacy.stdout == "" || !strings.HasPrefix(got.stdout, legacy.stdout) {
+		if legacy.code != 0 || legacy.stdout == "" || !strings.HasPrefix(got.stdout, strings.Replace(legacy.stdout, "harness-config\n", "rkit-config\n", 1)) {
 			t.Fatalf("legacy command list changed: %+v", legacy)
 		}
 	}
@@ -246,10 +246,14 @@ resume config session inbox worker review pr layout doctor`
 func TestImplicitLaunch(t *testing.T) {
 	for _, installed := range []bool{false, true} {
 		try := func(bin string) result {
+			prefix := "RKIT_"
+			if bin == os.Getenv("RKIT_REFERENCE") {
+				prefix = "AI_HARNESS_"
+			}
 			home := t.TempDir()
 			if installed {
-				script := "#!/bin/sh\nprintf 'argc=%s caller=%s session=%s\\n' \"$#\" \"$AI_HARNESS_CALLER_SESSION\" \"$CLAUDE_CODE_SESSION_ID\"\nexit 17\n"
-				if err := os.WriteFile(filepath.Join(home, "claude"), []byte(script), 0700); err != nil {
+				script := "#!/bin/sh\nprintf 'argc=%s caller=%s session=%s\\n' \"$#\" \"$RKIT_CALLER_SESSION\" \"$CLAUDE_CODE_SESSION_ID\"\nexit 17\n"
+				if err := os.WriteFile(filepath.Join(home, "claude"), []byte(strings.ReplaceAll(script, "RKIT_", prefix)), 0700); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -257,7 +261,7 @@ func TestImplicitLaunch(t *testing.T) {
 			defer cancel()
 			cmd := exec.CommandContext(ctx, bin)
 			cmd.Dir = home
-			cmd.Env = []string{"HOME=" + home, "PATH=" + home, "AI_HARNESS_ROOT=" + home, "AI_HARNESS_CALLER_SESSION=caller", "CLAUDE_CODE_SESSION_ID=old"}
+			cmd.Env = []string{"HOME=" + home, "PATH=" + home, prefix + "ROOT=" + home, prefix + "CALLER_SESSION=caller", "CLAUDE_CODE_SESSION_ID=old"}
 			var stdout, stderr bytes.Buffer
 			cmd.Stdout, cmd.Stderr = &stdout, &stderr
 			if err := cmd.Run(); err != nil && cmd.ProcessState == nil {
@@ -266,7 +270,7 @@ func TestImplicitLaunch(t *testing.T) {
 			return result{stdout.String(), stderr.String(), cmd.ProcessState.ExitCode()}
 		}
 		got := try(candidate)
-		if ref := os.Getenv("AI_HARNESS_REFERENCE"); ref != "" {
+		if ref := os.Getenv("RKIT_REFERENCE"); ref != "" {
 			if want := try(ref); got != want {
 				t.Fatalf("installed=%v: Rust %+v, Go %+v", installed, want, got)
 			}
@@ -302,8 +306,8 @@ func TestCLIDiagnostics(t *testing.T) {
 
 func TestWorkSession(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("AI_HARNESS_STATE_DIR", filepath.Join(root, "state with spaces"))
-	t.Setenv("AI_HARNESS_CALLER_SESSION", "chat-id")
+	t.Setenv("RKIT_STATE_DIR", filepath.Join(root, "state with spaces"))
+	t.Setenv("RKIT_CALLER_SESSION", "chat-id")
 	call := func(code int, args ...string) string {
 		t.Helper()
 		got := invoke(t, root, candidate, "", args...)
@@ -321,7 +325,7 @@ func TestWorkSession(t *testing.T) {
 	if got := call(0, "session"); got != "No unfinished sessions." {
 		t.Fatal(got)
 	}
-	if _, err := os.Stat(os.Getenv("AI_HARNESS_STATE_DIR")); !os.IsNotExist(err) {
+	if _, err := os.Stat(os.Getenv("RKIT_STATE_DIR")); !os.IsNotExist(err) {
 		t.Fatal("listing or invalid input created state")
 	}
 	dir := call(0, "session", "new", "確認する", "--acceptance", "A", "--acceptance", "B")
@@ -345,9 +349,9 @@ func TestWorkSession(t *testing.T) {
 	if got := call(0, "session", "show", dir); got != before {
 		t.Fatal("listing changed the session")
 	}
-	t.Setenv("AI_HARNESS_RUN_DIR", dir)
+	t.Setenv("RKIT_RUN_DIR", dir)
 	call(2, "session", "done", dir, "self approval")
-	t.Setenv("AI_HARNESS_RUN_DIR", "")
+	t.Setenv("RKIT_RUN_DIR", "")
 	call(2, "session", "done", dir, " ")
 	call(2, "session", "done", dir, "result", "--actor", "hook")
 	call(1, "session", "done", dir, "stale", "--expected-revision", "1")
@@ -363,7 +367,7 @@ func TestWorkSession(t *testing.T) {
 	if got := call(0, "run-state", "show", dir); !strings.Contains(got, "completed") {
 		t.Fatal(got)
 	}
-	t.Setenv("AI_HARNESS_ADVISOR", "1")
+	t.Setenv("RKIT_ADVISOR", "1")
 	if got := call(0, "session"); got != "" {
 		t.Fatalf("advisor listed sessions: %s", got)
 	}
@@ -375,8 +379,8 @@ func TestCloneLauncher(t *testing.T) {
 	if err := os.WriteFile(recorder, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\"\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("AI_HARNESS_BIN", recorder)
-	launcher, err := filepath.Abs("../../harness")
+	t.Setenv("RKIT_BIN", recorder)
+	launcher, err := filepath.Abs("../../rkit.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -411,7 +415,7 @@ func TestShortCommands(t *testing.T) {
 		{"resume chat-id --agent codex --dry-run", "launch --resume chat-id --agent codex --dry-run"},
 		{"resume chat-id --agent claude --dry-run", "launch --resume chat-id --agent claude --dry-run"},
 		{"review fingerprint", "review-gate fingerprint"},
-		{"config orchestrator", "harness-config orchestrator"},
+		{"config orchestrator", "rkit-config orchestrator"},
 		{"layout task list", "herdr-layout task list"},
 		{"worker guide --help", "worker-guide --help"},
 		{"inbox --help", "run-inbox --help"},

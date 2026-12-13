@@ -23,7 +23,7 @@ func TestInterruptedSend(t *testing.T) {
 	command := func(argv ...string) *exec.Cmd {
 		c := exec.CommandContext(ctx, bin, argv...)
 		c.Dir = home
-		c.Env = []string{"HOME=" + home, "AI_HARNESS_ROOT=" + home, "PATH=" + home, "HERDR_ENV=1"}
+		c.Env = []string{"HOME=" + home, "RKIT_ROOT=" + home, "PATH=" + home, "HERDR_ENV=1"}
 		return c
 	}
 	for _, args := range [][]string{fixture(dir), start(dir)} {

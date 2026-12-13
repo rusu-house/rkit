@@ -1,7 +1,6 @@
 package run
 
 import (
-	"ai-harness/internal/core"
 	"errors"
 	"fmt"
 	"maps"
@@ -9,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"rkit/internal/core"
 	"slices"
 	"strings"
 	"time"
@@ -242,7 +242,7 @@ func assess(o options) (any, int, error) {
 		return nil, 1, err
 	}
 	owner := str(object(r["coordinator"])["session_id"])
-	if _, worker := os.LookupEnv("AI_HARNESS_RUN_DIR"); worker || owner == "" || owner != core.CallerSession() || !reflect.DeepEqual(r["run_id"], s["run_id"]) {
+	if _, worker := os.LookupEnv("RKIT_RUN_DIR"); worker || owner == "" || owner != core.CallerSession() || !reflect.DeepEqual(r["run_id"], s["run_id"]) {
 		return nil, 1, errors.New("Use the conversation that owns this work session")
 	}
 	p := object(object(r["trigger"])["assessment"])

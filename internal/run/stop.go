@@ -1,10 +1,10 @@
 package run
 
 import (
-	"ai-harness/internal/core"
 	"fmt"
 	"os"
 	"path/filepath"
+	"rkit/internal/core"
 	"strings"
 )
 

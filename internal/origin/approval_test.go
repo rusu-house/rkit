@@ -11,9 +11,9 @@ func TestHerdrApproval(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
 	t.Setenv("HERDR_ENV", "1")
-	t.Setenv("AI_HARNESS_STATE_DIR", dir)
-	t.Setenv("AI_HARNESS_CALLER_SESSION", "chat")
-	for _, name := range []string{"AI_HARNESS_ROLE", "AI_HARNESS_RUN_DIR", "AI_HARNESS_ADVISOR"} {
+	t.Setenv("RKIT_STATE_DIR", dir)
+	t.Setenv("RKIT_CALLER_SESSION", "chat")
+	for _, name := range []string{"RKIT_ROLE", "RKIT_RUN_DIR", "RKIT_ADVISOR"} {
 		t.Setenv(name, "")
 		if err := os.Unsetenv(name); err != nil {
 			t.Fatal(err)
@@ -37,7 +37,7 @@ func TestHerdrApproval(t *testing.T) {
 		t.Fatalf("lost original failure: %v", err)
 	}
 	t.Setenv("TEST_FAILURE", denied)
-	t.Setenv("AI_HARNESS_ROLE", "reviewer")
+	t.Setenv("RKIT_ROLE", "reviewer")
 	if _, err := Herdr("pane", "list"); err == nil || err.Error() != denied {
 		t.Fatalf("worker was told to escalate: %v", err)
 	}

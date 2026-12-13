@@ -1,3 +1,3 @@
-module ai-harness
+module rkit
 
 go 1.22

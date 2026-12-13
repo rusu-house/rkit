@@ -1,23 +1,23 @@
 package dispatch
 
 import (
-	"ai-harness/internal/adapter"
-	"ai-harness/internal/agents"
-	"ai-harness/internal/config"
-	"ai-harness/internal/origin"
-	"ai-harness/internal/run"
 	"errors"
 	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
+	"rkit/internal/adapter"
+	"rkit/internal/agents"
+	"rkit/internal/config"
+	"rkit/internal/origin"
+	"rkit/internal/run"
 	"slices"
 	"strings"
 	"time"
 )
 
 func assetRoot() string {
-	if root, ok := os.LookupEnv("AI_HARNESS_ROOT"); ok {
+	if root, ok := os.LookupEnv("RKIT_ROOT"); ok {
 		return root
 	}
 	cwd, err := os.Getwd()
@@ -36,13 +36,13 @@ func assetRoot() string {
 }
 
 func workerEnv(dir string, w object, attempt int64) (bindings, error) {
-	env := bindings{"AI_HARNESS_LAYOUT": mode(), "AI_HARNESS_RUN_DIR": dir, "AI_HARNESS_ROLE": str(w["role"]), "AI_HARNESS_WORKER_ID": str(w["name"]), "AI_HARNESS_ASSIGNMENT_ID": str(w["assignment_id"]), "AI_HARNESS_ATTEMPT": fmt.Sprint(attempt), "AI_HARNESS_ROOT": assetRoot()}
+	env := bindings{"RKIT_LAYOUT": mode(), "RKIT_RUN_DIR": dir, "RKIT_ROLE": str(w["role"]), "RKIT_WORKER_ID": str(w["name"]), "RKIT_ASSIGNMENT_ID": str(w["assignment_id"]), "RKIT_ATTEMPT": fmt.Sprint(attempt), "RKIT_ROOT": assetRoot()}
 	path, err := config.Path()
 	if err != nil {
 		return nil, err
 	}
 	if path != "" {
-		env["AI_HARNESS_CONFIG"] = path
+		env["RKIT_CONFIG"] = path
 	}
 	extra, err := agents.PaneEnv(str(w["kind"]), w["private_review_copy"] == true || truth(w["worktree"]))
 	maps.Copy(env, extra)
@@ -215,7 +215,7 @@ func (r request) column(s seat) (string, error) {
 		return pane, nil
 	}
 	for i, t := range tabs {
-		if len(t.panes) > 0 && len(t.panes) < count("AI_HARNESS_TAB_PANES", 3, 2) {
+		if len(t.panes) > 0 && len(t.panes) < count("RKIT_TAB_PANES", 3, 2) {
 			anchor := ""
 			if i == 0 {
 				anchor = r.coordinator
@@ -265,7 +265,7 @@ func (r request) shared(s seat, space, label string, data object) (string, strin
 		return pane, id, nil
 	}
 	for _, t := range tabs {
-		if len(t.panes) > 0 && t.count < count("AI_HARNESS_TAB_PANES", 3, 2) {
+		if len(t.panes) > 0 && t.count < count("RKIT_TAB_PANES", 3, 2) {
 			pane, err := s.splitTab("", t)
 			return pane, t.id, err
 		}

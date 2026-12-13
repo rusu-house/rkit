@@ -1,8 +1,6 @@
 package agents
 
 import (
-	"ai-harness/internal/adapter"
-	"ai-harness/internal/core"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +9,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"rkit/internal/adapter"
+	"rkit/internal/core"
 	"slices"
 	"strings"
 	"time"
@@ -142,7 +142,7 @@ func (l launch) codexAccess(home string) []string {
 	return append(access, permission(home+"/skills", "read"), permission(home+"/plugins/cache", "read"))
 }
 
-var generated = regexp.MustCompile("^ai-harness-worker-[0-9a-fA-F]{32}\\.config\\.toml$")
+var generated = regexp.MustCompile("^rkit-worker-[0-9a-fA-F]{32}\\.config\\.toml$")
 
 func pruneProfiles(home string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -168,7 +168,7 @@ func writeProfile(home, base string, access []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	name := "ai-harness-worker-" + id
+	name := "rkit-worker-" + id
 	text := fmt.Sprintf("[permissions.%s]\nextends = %s\n\n[permissions.%s.filesystem]\n%s\n", name, quoted(base), name, strings.Join(access, "\n"))
 	return name, core.AtomicText(filepath.Join(home, name+".config.toml"), []byte(text))
 }
@@ -187,7 +187,7 @@ func (l launch) codexReview(args []string) ([]string, error) {
 		return nil, err
 	}
 	access := []string{permission(":minimal", "read"), permission(l.dir, "read"), permission(tree, "write"), permission(git, "read"), permission(home, "write"), permission(tmp, "write")}
-	skills, ok := os.LookupEnv("AI_HARNESS_SKILLS_DIR")
+	skills, ok := os.LookupEnv("RKIT_SKILLS_DIR")
 	if !ok {
 		skills = filepath.Join(os.Getenv("HOME"), ".agents/skills")
 	}
@@ -207,9 +207,9 @@ func (l launch) codexReview(args []string) ([]string, error) {
 	}
 	for _, setting := range []string{
 		"projects={ " + quoted(tree) + " = { trust_level = \"untrusted\" } }",
-		"default_permissions=\"harness-review-copy\"",
-		"permissions.harness-review-copy.filesystem={ " + strings.Join(access, ", ") + " }",
-		"permissions.harness-review-copy.network.enabled=false", "allow_login_shell=false",
+		"default_permissions=\"rkit-review-copy\"",
+		"permissions.rkit-review-copy.filesystem={ " + strings.Join(access, ", ") + " }",
+		"permissions.rkit-review-copy.network.enabled=false", "allow_login_shell=false",
 		"shell_environment_policy.inherit=\"none\"",
 		"shell_environment_policy.set={ HOME = " + quoted(home) + ", TMPDIR = " + quoted(tmp) + ", PATH = \"/opt/homebrew/bin:/Library/Developer/CommandLineTools/usr/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin\", GIT_CONFIG_GLOBAL = \"/dev/null\", GIT_CONFIG_NOSYSTEM = \"1\" }",
 	} {

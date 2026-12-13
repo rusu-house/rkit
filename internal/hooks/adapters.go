@@ -1,8 +1,8 @@
 package hooks
 
 import (
-	"ai-harness/internal/adapter"
-	"ai-harness/internal/agents"
+	"rkit/internal/adapter"
+	"rkit/internal/agents"
 )
 
 // Keep native command names in CLI order. The shared hook handlers consume

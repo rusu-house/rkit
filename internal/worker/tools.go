@@ -1,14 +1,14 @@
 package worker
 
 import (
-	"ai-harness/internal/args"
-	"ai-harness/internal/core"
 	"bufio"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"rkit/internal/args"
+	"rkit/internal/core"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -88,7 +88,7 @@ func (o offer) answer(req object) object {
 		if version != "2025-03-26" && version != "2025-06-18" {
 			version = "2025-11-25"
 		}
-		response["result"] = object{"protocolVersion": version, "capabilities": object{"tools": object{}}, "serverInfo": object{"name": "ai-harness", "version": "1.0.0"}}
+		response["result"] = object{"protocolVersion": version, "capabilities": object{"tools": object{}}, "serverInfo": object{"name": "rkit", "version": "1.0.0"}}
 	case "ping":
 		response["result"] = object{}
 	case "tools/list":

@@ -1,11 +1,11 @@
 package dispatch
 
 import (
-	assets "ai-harness"
-	"ai-harness/internal/adapter"
-	"ai-harness/internal/args"
-	"ai-harness/internal/config"
 	"encoding/json"
+	assets "rkit"
+	"rkit/internal/adapter"
+	"rkit/internal/args"
+	"rkit/internal/config"
 	"slices"
 	"strings"
 )

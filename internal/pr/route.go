@@ -1,11 +1,6 @@
 package pr
 
 import (
-	"ai-harness/internal/agents"
-	"ai-harness/internal/core"
-	"ai-harness/internal/origin"
-	"ai-harness/internal/run"
-	"ai-harness/internal/worker"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +8,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"rkit/internal/agents"
+	"rkit/internal/core"
+	"rkit/internal/origin"
+	"rkit/internal/run"
+	"rkit/internal/worker"
 	"strconv"
 	"strings"
 	"syscall"
@@ -154,7 +154,7 @@ type hook struct {
 func (h *hook) add(message string) { h.lines = append(h.lines, message) }
 func post() error {
 	event := readEvent()
-	if event["tool_name"] != "Bash" || boundWorker(os.Getenv("AI_HARNESS_RUN_DIR"), str(event["session_id"])) {
+	if event["tool_name"] != "Bash" || boundWorker(os.Getenv("RKIT_RUN_DIR"), str(event["session_id"])) {
 		return nil
 	}
 	cwd, _ := os.Getwd()

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"ai-harness/internal/core"
+	"rkit/internal/core"
 )
 
 // No inherited executable can act on a real session. Tests opt into
@@ -17,7 +17,7 @@ printf '%s %s\n' "$1" "$2" >> "$HOME/calls"
 case "$1 $2" in
   "pane split")
     for arg in "$@"; do
-      case "$arg" in AI_HARNESS_ASSIGNMENT_ID=*|AI_HARNESS_RUN_DIR=*|AI_HARNESS_ROLE=*|AI_HARNESS_WORKER_ID=*) printf '%s\n' "$arg" >> "$HOME/binding";; esac
+      case "$arg" in RKIT_ASSIGNMENT_ID=*|RKIT_RUN_DIR=*|RKIT_ROLE=*|RKIT_WORKER_ID=*) printf '%s\n' "$arg" >> "$HOME/binding";; esac
     done
     echo '{"result":{"pane":{"pane_id":"p"}}}' ;;
   "pane get") printf '{"result":{"pane":{"pane_id":"p","terminal_id":"%s"}}}\n' "${TERMINAL:-term}" ;;
@@ -27,8 +27,8 @@ case "$1 $2" in
     printf '%s' "$4" > "$HOME/prompt"
     if [ "$BIND" = yes ]; then
       while IFS= read -r pair; do export "$pair"; done < "$HOME/binding"
-      case "$4" in *"$AI_HARNESS_ASSIGNMENT_ID"*) ;; *) exit 1;; esac
-      printf '{"session_id":"bound","hook_event_name":"UserPromptSubmit","prompt":"[HERDR-WORKER] Assignment %s."}\n' "$AI_HARNESS_ASSIGNMENT_ID" | HERDR_PANE_ID=p rkit run-lifecycle > "$HOME/guide" || exit 1
+      case "$4" in *"$RKIT_ASSIGNMENT_ID"*) ;; *) exit 1;; esac
+      printf '{"session_id":"bound","hook_event_name":"UserPromptSubmit","prompt":"[HERDR-WORKER] Assignment %s."}\n' "$RKIT_ASSIGNMENT_ID" | HERDR_PANE_ID=p rkit run-lifecycle > "$HOME/guide" || exit 1
     fi ;;
   *) echo '{}' ;;
 esac
@@ -49,8 +49,8 @@ func dispatchFixture(t *testing.T) string {
 	}
 	for k, v := range map[string]string{
 		"HOME": root, "PATH": root, "HERDR_ENV": "0", "CODEX_HOME": filepath.Join(root, "codex"),
-		"AI_HARNESS_ROOT": root, "AI_HARNESS_CONFIG": "", "XDG_CONFIG_HOME": root, "AI_HARNESS_STATE_DIR": root,
-		"AI_HARNESS_RECEIPT_SECONDS": "0", "AI_HARNESS_CALLER_SESSION": "", "AI_HARNESS_LAZY_TERMINAL": "",
+		"RKIT_ROOT": root, "RKIT_CONFIG": "", "XDG_CONFIG_HOME": root, "RKIT_STATE_DIR": root,
+		"RKIT_RECEIPT_SECONDS": "0", "RKIT_CALLER_SESSION": "", "RKIT_LAZY_TERMINAL": "",
 		"CLAUDE_CODE_SESSION_ID": "", "CODEX_THREAD_ID": "", "TERMINAL": "term", "ACTIVITY": "working", "BIND": "",
 	} {
 		t.Setenv(k, v)

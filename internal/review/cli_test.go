@@ -1,12 +1,12 @@
 package review
 
 import (
-	"ai-harness/internal/core"
 	"bytes"
 	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"rkit/internal/core"
 	"strings"
 	"testing"
 	"time"
@@ -23,7 +23,7 @@ case "$1 $2" in
  "pane split")
    for arg in "$@"; do
      case "$arg" in
-       AI_HARNESS_*_ID=*|AI_HARNESS_RUN_DIR=*) printf '%s\n' "$arg" >> "$HOME/binding";;
+       RKIT_*_ID=*|RKIT_RUN_DIR=*) printf '%s\n' "$arg" >> "$HOME/binding";;
      esac
    done
    echo '{"result":{"pane":{"pane_id":"reviewer"}}}';;
@@ -34,9 +34,9 @@ case "$1 $2" in
    case "$4" in
      "[HERDR-WORKER]"*)
        while IFS= read -r item; do export "$item"; done < "$HOME/binding"
-       export HERDR_PANE_ID=reviewer AI_HARNESS_ROLE=reviewer
-       case "$4" in *"$AI_HARNESS_ASSIGNMENT_ID"*) ;; *) exit 1;; esac
-       printf '{"session_id":"session","hook_event_name":"UserPromptSubmit","prompt":"[HERDR-WORKER] Assignment %s."}\n' "$AI_HARNESS_ASSIGNMENT_ID" | rkit run-lifecycle > "$HOME/guide";;
+       export HERDR_PANE_ID=reviewer RKIT_ROLE=reviewer
+       case "$4" in *"$RKIT_ASSIGNMENT_ID"*) ;; *) exit 1;; esac
+       printf '{"session_id":"session","hook_event_name":"UserPromptSubmit","prompt":"[HERDR-WORKER] Assignment %s."}\n' "$RKIT_ASSIGNMENT_ID" | rkit run-lifecycle > "$HOME/guide";;
      "An inbox follow-up"*) ;;
      *) exit 1;;
    esac
@@ -83,8 +83,8 @@ func newSandbox(t *testing.T) sandbox {
  }`)
 	write(t, filepath.Join(root, "shared/agents/code-reviewer.md"), "Review the test change.")
 	return sandbox{root, repo, bin, []string{
-		"HOME=" + root, "PATH=" + bin, "AI_HARNESS_ROOT=" + root, "AI_HARNESS_STATE_DIR=" + filepath.Join(root, "state"),
-		"AI_HARNESS_LAYOUT=column", "AI_HARNESS_RECEIPT_SECONDS=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL=file", "TMPDIR=" + root,
+		"HOME=" + root, "PATH=" + bin, "RKIT_ROOT=" + root, "RKIT_STATE_DIR=" + filepath.Join(root, "state"),
+		"RKIT_LAYOUT=column", "RKIT_RECEIPT_SECONDS=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL=file", "TMPDIR=" + root,
 	}}
 }
 
@@ -201,7 +201,7 @@ func TestReviewCLI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := []string{"AI_HARNESS_RUN_DIR=" + child, "AI_HARNESS_ROLE=reviewer", "AI_HARNESS_WORKER_ID=" + str(rv["name"]), "AI_HARNESS_ASSIGNMENT_ID=" + str(worker["assignment_id"]), "HERDR_PANE_ID=reviewer"}
+	env := []string{"RKIT_RUN_DIR=" + child, "RKIT_ROLE=reviewer", "RKIT_WORKER_ID=" + str(rv["name"]), "RKIT_ASSIGNMENT_ID=" + str(worker["assignment_id"]), "HERDR_PANE_ID=reviewer"}
 	s.invoke(t, 0, string(event), env, "rkit", "stop-run-guard")
 	s.gate(t, 0, "finish", child, "--summary", "reviewed")
 	if msg := finish(1, "--unverified", "unavailable"); !strings.Contains(msg, "open-must-fix") {

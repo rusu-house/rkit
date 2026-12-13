@@ -1,9 +1,9 @@
 package delivery
 
 import (
-	"ai-harness/internal/adapter"
-	"ai-harness/internal/config"
 	"path/filepath"
+	"rkit/internal/adapter"
+	"rkit/internal/config"
 	"slices"
 	"strings"
 	"testing"
@@ -20,7 +20,7 @@ func TestLaunchPreview(t *testing.T) {
 }
 
 func TestAdapterInstallAndLaunch(t *testing.T) {
-	t.Setenv("AI_HARNESS_FAKE_AGENT", "1")
+	t.Setenv("RKIT_FAKE_AGENT", "1")
 	t.Setenv("HERDR_ENV", "1")
 	for _, id := range adapter.Names() {
 		target, err := installers.Require(id)
@@ -63,14 +63,14 @@ func TestAdapterProfiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("AI_HARNESS_ROOT", root)
+	t.Setenv("RKIT_ROOT", root)
 	for _, tc := range []struct{ name, install, lead, implement, review string }{
 		{"codex", "codex", "codex", "codex", "codex"},
 		{"claude", "claude", "claude", "claude", "claude"},
 		{"mixed", "claude codex", "claude", "codex", "codex claude"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("AI_HARNESS_CONFIG", filepath.Join(root, "examples", tc.name+".json"))
+			t.Setenv("RKIT_CONFIG", filepath.Join(root, "examples", tc.name+".json"))
 			kinds, err := (options{agent: "configured"}).kinds()
 			if err != nil || strings.Join(kinds, " ") != tc.install {
 				t.Fatalf("install: %v %v", kinds, err)

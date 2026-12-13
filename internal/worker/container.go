@@ -70,7 +70,7 @@ func packed(root, path string) (*os.File, error) {
 	return f, nil
 }
 
-const label = "ai-harness.container-run=1"
+const label = "rkit.container-run=1"
 
 func (o offer) create(r request, id string) []string {
 	args := []string{"create", "--rm", "--pull=never", "--network=none", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--user=65534:65534", "--pids-limit=1024", "--memory=4g", "--workdir=/", "--env=HOME=/work/home", "--env=GOCACHE=/work/cache/go-build", "--env=GOFLAGS=-buildvcs=false", "--label=" + label}
@@ -132,7 +132,7 @@ func (o offer) container(args object) (bool, string, error) {
 	if _, err := rand.Read(name[:]); err != nil {
 		return false, "", err
 	}
-	id := fmt.Sprintf("ai-harness-run-%x", name)
+	id := fmt.Sprintf("rkit-run-%x", name)
 	defer step("docker rm", 20, nil, "rm", "-fv", id)
 	if _, err := step("docker create", 30, nil, o.create(r, id)...); err != nil {
 		return false, "", fmt.Errorf("%w\nLocal images only. Ask the coordinator to pull %s if missing.", err, r.image)

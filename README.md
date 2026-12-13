@@ -22,19 +22,19 @@ Codex の通常起動時は、フックの登録内容と承認状態をロー�
 
 ### ソースからインストールする場合
 
-Go 1.22 以上が必要です。以下は Codex だけを使う例です。すでにクローンしている場合は、リポジトリのルートで `cp -n` から始めてください。
+Go 1.22 以上が必要です。旧版を使っている場合は、クローン後、設定ファイルを作る前に[移行手順](#以前のバージョンからの移行)に進んでください。以下は Codex だけを使う新規インストールの例です。すでにクローンしている場合は、リポジトリのルートで `cp -n` から始めてください。
 
 ```sh
 git clone https://github.com/rusu-house/rkit.git
 cd rkit
-cp -n examples/codex.json harness.local.json
+cp -n examples/codex.json rkit.local.json
 ./install.sh --dry-run
 ./install.sh
 export PATH="$HOME/.local/bin:$PATH"
 rkit --dry-run
 ```
 
-`cp -n` は既存の `harness.local.json` を上書きしません。別の構成を使う場合は、インストール前にこのファイルを編集してください。インストール後も同じファイルを参照するため、移動した場合は新しいパスを指定してセットアップをやり直します。
+`cp -n` は既存の `rkit.local.json` を上書きしません。別の構成を使う場合は、インストール前にこのファイルを編集してください。インストール後も同じファイルを参照するため、移動した場合は新しいパスを指定してセットアップをやり直します。
 
 ### Homebrew または GitHub Releases からインストールする場合
 
@@ -98,7 +98,7 @@ rkit session done "$dir" "ログインの回帰テストに合格"
 
 ### プロジェクト共通の検査を設定する
 
-既定ブランチの `.ai-harness/verification.json` に、リポジトリのルートで実行する検査を指定します。
+既定ブランチの `.rkit/verification.json` に、リポジトリのルートで実行する検査を指定します。
 
 ```json
 {"mode":"observe","checks":["make check"],"inputs":["Makefile"]}
@@ -156,12 +156,12 @@ rkit worker wait "$dir"
 rkit session done "$dir" "再現条件を確認した"
 ```
 
-クローン直下の `./harness` は `harness.local.json` を読み込みます。メインのエージェントだけを変えるには `./harness --agent codex` または `./harness --agent claude` を使います。実装やレビューに使うエージェントも含めて一時的に変更する場合は、使いたい設定ファイルを指定します。
+クローン直下の `./rkit.sh` は `rkit.local.json` を読み込みます。メインのエージェントだけを変えるには `./rkit.sh --agent codex` または `./rkit.sh --agent claude` を使います。実装やレビューに使うエージェントも含めて一時的に変更する場合は、使いたい設定ファイルを指定します。
 
 ```bash
-./harness --config examples/codex.json
-./harness --config examples/claude.json
-./harness --config examples/mixed.json
+./rkit.sh --config examples/codex.json
+./rkit.sh --config examples/claude.json
+./rkit.sh --config examples/mixed.json
 ```
 
 ### 他のエージェントに指示とスキルを渡す
@@ -177,11 +177,26 @@ job=$(mktemp -d)
 
 公開版は新しい Git 履歴で始まります。以前のリポジトリで作業していた場合は、[ソースからインストールする手順](#ソースからインストールする場合) に沿って別のディレクトリにクローンしてください。既存の設定ファイルは引き続き使えます。
 
-`ai-harness` または npm 版 `rusu-harness` を利用中なら、進行中の作業を止めてから既存の設定ファイルを指定して再インストールします。以前のプラグインを使っていた場合は `--with-claude-plugin` を付け、同じユーザーのローカル登録を `rkit@rkit` に移行します。既存の設定と作業記録をそのまま読めるよう、保存先の `ai-harness`、環境変数の `AI_HARNESS_*`、既存フックの管理用マーカーは維持しています。これらの名前を手動で変更する必要はありません。エージェントを再起動し、`rkit config` と `rkit session` で確認してから古いコマンドを削除してください。
+旧版の `ai-harness` や旧形式の保存先を使っている場合は、実行中のエージェントと PR 監視を停止し、下記のバックアップを取ります。環境変数 `AI_HARNESS_*` を設定している場合は、接頭辞を `RKIT_` に変更してください。独自の保存先は同じパスを指定できます。
+
+ソースのルートで次のコマンドを実行します。移行スクリプトには Python 3 が必要です。移行先に既存のデータがあれば、上書きせずに停止します。
+
+```sh
+python3 scripts/migrate.py          # 移行先を確認
+python3 scripts/migrate.py --apply
+# 旧設定の実際の絶対パスに置き換える
+./install.sh --config /path/to/old-clone/harness.local.json
+```
+
+別の場所にクローンした場合も、以前の設定ファイルを直接指定できます。旧クローンを削除する場合は、サンプルを作る前に旧設定を新しいクローンの `rkit.local.json` にコピーし、`./install.sh --config "$PWD/rkit.local.json"` を実行します。すでに同名のファイルがある場合は、内容を比較して使う設定を選んでください。
+
+Claude Code のプラグインを登録していた場合は `--with-claude-plugin` を付けます。過去の作業記録とプラグインの参照を維持するため、作業記録と共有ファイルの旧ディレクトリには新しい保存先へのリンクを残します。再起動後に `rkit config` と `rkit session` で確認してください。
+
+各プロジェクトの `.ai-harness/verification.json` と `.ai-harness/review.json` は `.rkit/` に移します。移行中は新しいファイルがない場合だけ旧版を読みます。Git の設定キーは `rkit.land` と `rkit.landCheck` に変更してください。
 
 ## アップデートとロールバック
 
-更新前に `rkit session` で未完了の作業を確認し、実行中のエージェントと PR 監視を停止します。実行ファイル、設定ファイル、インストール済みのファイル（デフォルトは `~/.local/share/ai-harness`）、作業記録（デフォルトは `~/.local/state/ai-harness`）を、アクセス権を保持したままバックアップしてください。保存先を変更している場合は変更先をバックアップします。
+更新前に `rkit session` で未完了の作業を確認し、実行中のエージェントと PR 監視を停止します。実行ファイル、設定ファイル、インストール済みのファイル（デフォルトは `~/.local/share/rkit`）、作業記録（デフォルトは `~/.local/state/rkit`）を、アクセス権を保持したままバックアップしてください。保存先を変更している場合は変更先をバックアップします。
 
 | インストール方法 | 更新手順 |
 | --- | --- |
@@ -193,7 +208,7 @@ job=$(mktemp -d)
 
 以前のバージョンに戻す場合は、先に現在のバージョンで `rkit uninstall --agent=all` を実行して連携を解除します。バックアップした実行ファイルと関連ファイルを一緒に復元し、以前と同じ設定で再インストールします。**更新後も作業が進んでいる場合は、古いバックアップで作業記録を上書きしないでください。**
 
-個別のファイルのバックアップには `.bak-<日時>` が付きます。Codex のスキルのバックアップは `~/.agents/ai-harness-skill-backups/` にあります。
+個別のファイルのバックアップには `.bak-<日時>` が付きます。Codex のスキルのバックアップは `~/.agents/rkit-skill-backups/` にあります。
 
 ## アンインストール
 
@@ -216,7 +231,7 @@ make check
 RANGE=HEAD go run ./cmd/check check --verbose  # 詳細と前回の所要時間
 ```
 
-検査には Python 3、Node.js、ShellCheck、gitleaks も必要です。公開版の既定ブランチは `main` です。`make check` は現在のブランチの履歴全体を検査します。変更分だけを調べるには `RANGE=origin/main..HEAD make check` を使います。公開してはいけない組織名やプロジェクト名の検出パターンは [設定例](examples/internal-patterns.txt) を参考にリポジトリ外に置き、`AI_HARNESS_INTERNAL_PATTERNS` で指定します。`not-run` は未検査です。
+検査には Python 3、Node.js、ShellCheck、gitleaks も必要です。公開版の既定ブランチは `main` です。`make check` は現在のブランチの履歴全体を検査します。変更分だけを調べるには `RANGE=origin/main..HEAD make check` を使います。公開してはいけない組織名やプロジェクト名の検出パターンは [設定例](examples/internal-patterns.txt) を参考にリポジトリ外に置き、`RKIT_INTERNAL_PATTERNS` で指定します。`not-run` は未検査です。
 
 配布前のオフライン試験は `make release-check` で実行できます。`make parity` は Rust から Go への移行時に使った比較テストです。公開版には比較対象の旧コミットが含まれないため、公開版だけでは実行できません。
 

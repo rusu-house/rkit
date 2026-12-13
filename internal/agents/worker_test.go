@@ -1,10 +1,10 @@
 package agents
 
 import (
-	"ai-harness/internal/core"
-	"ai-harness/internal/worker"
 	"os"
 	"path/filepath"
+	"rkit/internal/core"
+	"rkit/internal/worker"
 	"slices"
 	"strings"
 	"testing"
@@ -30,7 +30,7 @@ func TestWorkerSecrets(t *testing.T) {
 func TestClaudeCIWatcherCommands(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
-	t.Setenv("AI_HARNESS_ROOT", "../..")
+	t.Setenv("RKIT_ROOT", "../..")
 	role := object{"kind": "claude", "role": "ci-manager", "settings": "ci-manager-settings.json"}
 	if _, err := WorkerArgs(role, dir, dir, object{"cwd": dir}); err != nil {
 		t.Fatal(err)
@@ -74,7 +74,7 @@ func TestWorkerReviewIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(args, "permissions.harness-review-copy.network.enabled=false") || !slices.Contains(args, `shell_environment_policy.inherit="none"`) || strings.Contains(strings.Join(args, " "), repo) {
+	if !slices.Contains(args, "permissions.rkit-review-copy.network.enabled=false") || !slices.Contains(args, `shell_environment_policy.inherit="none"`) || strings.Contains(strings.Join(args, " "), repo) {
 		t.Fatal(args)
 	}
 	worker["cwd"] = repo

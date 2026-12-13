@@ -1,17 +1,17 @@
 package dispatch
 
 import (
-	"ai-harness/internal/adapter"
-	"ai-harness/internal/agents"
-	"ai-harness/internal/core"
-	"ai-harness/internal/origin"
-	"ai-harness/internal/run"
 	"crypto/rand"
 	"encoding/base32"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"rkit/internal/adapter"
+	"rkit/internal/agents"
+	"rkit/internal/core"
+	"rkit/internal/origin"
+	"rkit/internal/run"
 	"strings"
 )
 

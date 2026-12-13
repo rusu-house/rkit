@@ -1,11 +1,11 @@
 package provider
 
 import (
-	"ai-harness/internal/adapter"
-	"ai-harness/internal/core"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"rkit/internal/adapter"
+	"rkit/internal/core"
 	"strings"
 )
 

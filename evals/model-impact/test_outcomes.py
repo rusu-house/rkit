@@ -84,10 +84,10 @@ class Outcomes(unittest.TestCase):
     @patch("verify.subprocess.run")
     def test_filtered_out_test_is_not_success(self, run):
         name = "internal/run::TestExample"
-        event = dict(Action="pass", Package="ai-harness/internal/run", Test="TestExample")
+        event = dict(Action="pass", Package="rkit/internal/run", Test="TestExample")
         run.return_value = subprocess.CompletedProcess([], 0, "")
         for result in [{}, {"Test": None}, {"Test": "TestExample/part"}, {"Action": "skip"},
-                       {"Package": "ai-harness/internal/pr"}]:
+                       {"Package": "rkit/internal/pr"}]:
             run.return_value.stdout = json.dumps({**event, **result})
             self.assertEqual(run_named_test(name), "unknown" if result else "met")
         run.return_value.stdout = ""

@@ -1,9 +1,6 @@
 package agents
 
 import (
-	"ai-harness/internal/config"
-	"ai-harness/internal/core"
-	"ai-harness/internal/worker"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -11,6 +8,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"rkit/internal/config"
+	"rkit/internal/core"
+	"rkit/internal/worker"
 	"slices"
 	"strings"
 	"time"

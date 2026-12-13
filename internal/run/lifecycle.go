@@ -1,14 +1,14 @@
 package run
 
 import (
-	"ai-harness/internal/adapter"
-	"ai-harness/internal/agents"
-	"ai-harness/internal/core"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"rkit/internal/adapter"
+	"rkit/internal/agents"
+	"rkit/internal/core"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -20,7 +20,7 @@ type workerHook struct {
 }
 
 func readHook(name string) int {
-	dir := os.Getenv("AI_HARNESS_RUN_DIR")
+	dir := os.Getenv("RKIT_RUN_DIR")
 	var reader io.Reader = os.Stdin
 	if name == "run-lifecycle" {
 		if dir == "" || !regular(filepath.Join(dir, "status.json")) {
@@ -43,12 +43,12 @@ func readHook(name string) int {
 	if err != nil || data == nil {
 		return 0
 	}
-	role := env("AI_HARNESS_ROLE", "worker")
-	worker := env("AI_HARNESS_WORKER_ID", role)
+	role := env("RKIT_ROLE", "worker")
+	worker := env("RKIT_WORKER_ID", role)
 	if worker == "" && name == "stop-run-guard" {
 		worker = role
 	}
-	h := workerHook{dir: dir, role: role, worker: worker, actor: "worker:" + worker, session: str(data["session_id"]), pane: os.Getenv("HERDR_PANE_ID"), assignment: os.Getenv("AI_HARNESS_ASSIGNMENT_ID"), data: data}
+	h := workerHook{dir: dir, role: role, worker: worker, actor: "worker:" + worker, session: str(data["session_id"]), pane: os.Getenv("HERDR_PANE_ID"), assignment: os.Getenv("RKIT_ASSIGNMENT_ID"), data: data}
 	s, err := status(dir)
 	if err != nil || !h.matches(s) {
 		return 0

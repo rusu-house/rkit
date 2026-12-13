@@ -1,12 +1,12 @@
 package review
 
 import (
-	"ai-harness/internal/core"
 	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"rkit/internal/core"
 	"slices"
 	"strconv"
 	"strings"

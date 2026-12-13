@@ -1,12 +1,13 @@
 package delivery
 
 import (
+	"debug/buildinfo"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 
-	"ai-harness/internal/core"
+	"rkit/internal/core"
 )
 
 // Another project also ships a binary called rkit. Never probe an unknown
@@ -33,7 +34,7 @@ func checkBinary(home string) error {
 	if core.BrewBin() != "" {
 		return nil
 	}
-	_, err := os.Lstat(target)
+	file, err := os.Lstat(target)
 	if os.IsNotExist(err) {
 		return nil
 	}
@@ -42,6 +43,13 @@ func checkBinary(home string) error {
 	}
 	if core.IsRkit(target) {
 		return nil
+	}
+	// Accept the former module only as an upgrade target. Keep runtime
+	// executable discovery strict and never invoke this older binary.
+	if file.Mode().IsRegular() {
+		if previous, e := buildinfo.ReadFile(target); e == nil && previous.Main.Path == "ai-harness" && previous.Path == "ai-harness/cmd/rkit" {
+			return nil
+		}
 	}
 	return fmt.Errorf("Cannot verify the rkit at %s. Move it aside and retry", target)
 }

@@ -10,12 +10,12 @@
 !/.gitignore
 !/README.md
 !/LICENSE
-!/harness
+!/rkit.sh
 !/install.sh
 !/uninstall.sh
 !/Makefile
-!/.ai-harness/
-!/.ai-harness/verification.json
+!/.rkit/
+!/.rkit/verification.json
 !/AGENTS.md
 # ルートの CLAUDE.md はこのリポジトリを編集するときの指示。
 # 配布される claude/CLAUDE.md とは別物（AGENTS.md 参照）。

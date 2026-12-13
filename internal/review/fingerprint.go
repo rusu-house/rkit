@@ -1,10 +1,10 @@
 package review
 
 import (
-	"ai-harness/internal/args"
-	"ai-harness/internal/core"
 	"fmt"
 	"os"
+	"rkit/internal/args"
+	"rkit/internal/core"
 )
 
 func git(dir string, argv ...string) ([]byte, error) { return core.GitOutput(dir, argv...) }

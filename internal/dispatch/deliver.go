@@ -1,16 +1,16 @@
 package dispatch
 
 import (
-	"ai-harness/internal/adapter"
-	"ai-harness/internal/args"
-	"ai-harness/internal/core"
-	"ai-harness/internal/run"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"reflect"
+	"rkit/internal/adapter"
+	"rkit/internal/args"
+	"rkit/internal/core"
+	"rkit/internal/run"
 	"strconv"
 	"strings"
 	"time"
@@ -103,7 +103,7 @@ func launch(dir string, w object, argv []string, probe bool) error {
 	if err := startAgent(name, launchKind(str(w["kind"])), pane, argv, terminal); err != nil {
 		return err
 	}
-	_, _ = herdr("pane", "report-metadata", pane, "--source", "ai-harness", "--display-agent", "wk:"+name)
+	_, _ = herdr("pane", "report-metadata", pane, "--source", "rkit", "--display-agent", "wk:"+name)
 	return nil
 }
 
@@ -180,7 +180,7 @@ func undelivered(dir string, w object, role string, reason error) (object, error
 }
 
 func listen(dir string, w object) string {
-	seconds, err := strconv.ParseFloat(os.Getenv("AI_HARNESS_RECEIPT_SECONDS"), 64)
+	seconds, err := strconv.ParseFloat(os.Getenv("RKIT_RECEIPT_SECONDS"), 64)
 	if err != nil || !(seconds >= 0 && seconds <= 3600) {
 		seconds = 12
 	}

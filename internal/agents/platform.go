@@ -1,4 +1,4 @@
-//go:build !harness_test || !test_macos_policy
+//go:build !rkit_test || !test_macos_policy
 
 package agents
 

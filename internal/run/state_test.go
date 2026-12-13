@@ -1,12 +1,12 @@
 package run
 
 import (
-	"ai-harness/internal/core"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"rkit/internal/core"
 	"strings"
 	"sync"
 	"testing"
@@ -22,7 +22,7 @@ func newRun(t *testing.T) string {
 }
 
 func TestInboxFollowsCurrentCoordinator(t *testing.T) {
-	t.Setenv("AI_HARNESS_RUN_DIR", "")
+	t.Setenv("RKIT_RUN_DIR", "")
 	r := obj{"coordinator": obj{"session_id": "creator", "pane_id": "first"}}
 	w := obj{"coordinator_session": "dispatcher", "coordinator_pane": "second"}
 	s := obj{"worker": w}
@@ -89,10 +89,10 @@ func TestConcurrentRevisionAndInbox(t *testing.T) {
 }
 
 func TestAssessmentOwnershipAndRevision(t *testing.T) {
-	t.Setenv("AI_HARNESS_CALLER_SESSION", "another")
-	if _, set := os.LookupEnv("AI_HARNESS_RUN_DIR"); set {
-		t.Setenv("AI_HARNESS_RUN_DIR", "")
-		os.Unsetenv("AI_HARNESS_RUN_DIR")
+	t.Setenv("RKIT_CALLER_SESSION", "another")
+	if _, set := os.LookupEnv("RKIT_RUN_DIR"); set {
+		t.Setenv("RKIT_RUN_DIR", "")
+		os.Unsetenv("RKIT_RUN_DIR")
 	}
 	dir := filepath.Join(t.TempDir(), "ledger", "goal")
 	subject := obj{"repository": "a/b", "head": strings.Repeat("a", 40), "base": strings.Repeat("b", 40), "policy": "p"}
@@ -110,7 +110,7 @@ func TestAssessmentOwnershipAndRevision(t *testing.T) {
 	if _, _, e := assess(o); e == nil {
 		t.Fatal("accepted a different session")
 	}
-	t.Setenv("AI_HARNESS_CALLER_SESSION", "owner")
+	t.Setenv("RKIT_CALLER_SESSION", "owner")
 	o["--expected-revision"] = []string{"1"}
 	if _, _, e := assess(o); e == nil {
 		t.Fatal("accepted stale revision")

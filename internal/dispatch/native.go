@@ -1,16 +1,16 @@
 package dispatch
 
 import (
-	"ai-harness/internal/agents"
-	"ai-harness/internal/args"
-	"ai-harness/internal/core"
-	"ai-harness/internal/run"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"rkit/internal/agents"
+	"rkit/internal/args"
+	"rkit/internal/core"
+	"rkit/internal/run"
 	"strconv"
 	"strings"
 	"sync"
@@ -52,7 +52,7 @@ func nativeExec(argv []string) int {
 }
 
 func nativeJobs(o args.Args) ([]nativeJob, int, error) {
-	if os.Getenv("AI_HARNESS_RUN_DIR") != "" || os.Getenv("AI_HARNESS_ROLE") != "" {
+	if os.Getenv("RKIT_RUN_DIR") != "" || os.Getenv("RKIT_ROLE") != "" {
 		return nil, 0, errors.New("Only the coordinator can run worker exec")
 	}
 	role := o.Get("--role")

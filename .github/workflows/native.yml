@@ -20,7 +20,7 @@ jobs:
             target: macos-aarch64
     runs-on: ${{ matrix.runner }}
     env:
-      AI_HARNESS_RELEASE_REPO: ${{ github.repository }}
+      RKIT_RELEASE_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v5

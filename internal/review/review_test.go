@@ -1,13 +1,13 @@
 package review
 
 import (
-	"ai-harness/internal/core"
 	"bytes"
 	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"rkit/internal/core"
 	"slices"
 	"strings"
 	"sync"
@@ -157,7 +157,7 @@ func TestPullRequestHead(t *testing.T) {
 
 // Keep the comparison opt-in so ordinary Go tests need no Rust installation.
 func TestFindingsReference(t *testing.T) {
-	ref := os.Getenv("AI_HARNESS_REFERENCE")
+	ref := os.Getenv("RKIT_REFERENCE")
 	if ref == "" {
 		t.Skip("reference executable not set")
 	}

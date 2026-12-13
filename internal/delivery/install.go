@@ -2,21 +2,21 @@
 package delivery
 
 import (
-	"ai-harness/internal/adapter"
-	cli "ai-harness/internal/args"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"rkit/internal/adapter"
+	cli "rkit/internal/args"
 	"runtime"
 	"slices"
 	"strings"
 	"unicode"
 
-	assets "ai-harness"
-	"ai-harness/internal/config"
-	"ai-harness/internal/core"
+	assets "rkit"
+	"rkit/internal/config"
+	"rkit/internal/core"
 )
 
 const (
@@ -105,7 +105,7 @@ func Run(name string, args []string) int {
 			return 2
 		}
 		fallthrough
-	case "harness-config":
+	case "rkit-config":
 		var cfg object
 		cfg, err = config.Load()
 		if err == nil {
@@ -338,7 +338,7 @@ func homeAndShare() (string, string, error) {
 		base = filepath.Join(home, ".local/share")
 	}
 	// The local marketplace records the real path.
-	return home, strings.TrimSuffix(base, "/") + "/ai-harness", nil
+	return home, strings.TrimSuffix(base, "/") + "/rkit", nil
 }
 func (o options) kinds() ([]string, error) {
 	switch o.agent {
@@ -366,7 +366,7 @@ func (o options) kinds() ([]string, error) {
 		return nil, err
 	}
 	reg := source
-	path := filepath.Join(os.Getenv("AI_HARNESS_ROOT"), config.Registry)
+	path := filepath.Join(os.Getenv("RKIT_ROOT"), config.Registry)
 	if _, err := os.Lstat(path); !os.IsNotExist(err) {
 		reg, err = core.ReadJSON(path)
 		if err != nil {

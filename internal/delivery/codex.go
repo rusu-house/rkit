@@ -1,12 +1,12 @@
 package delivery
 
 import (
-	"ai-harness/internal/adapter"
-	"ai-harness/internal/config"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"rkit/internal/adapter"
+	"rkit/internal/config"
 	"runtime"
 	"strings"
 )
@@ -49,7 +49,7 @@ func (req installation) hooks(p *plan, dir string) error {
 					return errors.New("invalid hook handler")
 				}
 				oldKey := config.HookKey(absolute, event, gi, hi)
-				if obj(h)["statusMessage"] == config.Marker {
+				if marker := obj(h)["statusMessage"]; marker == config.Marker || marker == "ai-harness-managed" {
 					managed[oldKey] = true
 					continue
 				}
@@ -100,7 +100,7 @@ func codexHome(home string) string {
 
 func (req installation) codex(p *plan) error {
 	dir := codexHome(req.home)
-	skills, err := filepath.Abs(fallback(os.Getenv("AI_HARNESS_SKILLS_DIR"), filepath.Join(req.home, ".agents/skills")))
+	skills, err := filepath.Abs(fallback(os.Getenv("RKIT_SKILLS_DIR"), filepath.Join(req.home, ".agents/skills")))
 	if err != nil {
 		return err
 	}
@@ -110,7 +110,7 @@ func (req installation) codex(p *plan) error {
 	if err := req.hooks(p, dir); err != nil {
 		return err
 	}
-	learn := filepath.Join(dir, "ai-harness/learnings")
+	learn := filepath.Join(dir, "rkit/learnings")
 	body := instructions("interactive") + fmt.Sprintf("\n学習台帳は %s に保存します。\nDB のマイグレーションを変更する前に migrations.md を、API や認証処理を変更する前に security.md を確認してください。どちらも %s にあります。\n", tick(learn), tick(filepath.Join(req.share, "shared/rules")))
 	markers := map[string]bool{}
 	for _, name := range manifest {
@@ -124,7 +124,12 @@ func (req installation) codex(p *plan) error {
 		skill, _, _ := strings.Cut(relative, "/")
 		root := filepath.Join(skills, skill)
 		marker := filepath.Join(root, config.Marker)
-		if exists(root) && !regular(marker) {
+		legacy := filepath.Join(root, "ai-harness-managed")
+		if err := check(legacy); err != nil {
+			return err
+		}
+		migrating := regular(legacy)
+		if exists(root) && !regular(marker) && !migrating {
 			if req.remove {
 				continue
 			}
@@ -135,8 +140,11 @@ func (req installation) codex(p *plan) error {
 			if err := check(marker); err != nil {
 				return err
 			}
-			if req.remove && regular(marker) {
+			if req.remove && (regular(marker) || migrating) {
 				p.retire(root)
+			} else if migrating {
+				p.file(marker, []byte("rkit\n"))
+				p.remove(legacy)
 			} else if !req.remove && !regular(marker) {
 				p.normal = append(p.normal, change{path: marker, claim: true})
 			}

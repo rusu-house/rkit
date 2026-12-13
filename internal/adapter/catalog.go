@@ -134,14 +134,14 @@ func (b Bindings[T]) Require(id string) (T, error) {
 // Native hooks are invoked directly by the original host. Bridges pass the
 // product ID and normalized paths to each shared handler explicitly.
 func HookHost() Product {
-	if id := os.Getenv("AI_HARNESS_HOOK_AGENT"); id != "" {
+	if id := os.Getenv("RKIT_HOOK_AGENT"); id != "" {
 		return Lookup(id)
 	}
 	return Lookup(Default())
 }
 
 func ProjectDir() string {
-	if path := os.Getenv("AI_HARNESS_PROJECT_DIR"); path != "" {
+	if path := os.Getenv("RKIT_PROJECT_DIR"); path != "" {
 		return path
 	}
 	if key := HookHost().ProjectEnv; key != "" {

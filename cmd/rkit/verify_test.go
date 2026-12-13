@@ -11,7 +11,7 @@ import (
 
 func TestSessionVerification(t *testing.T) {
 	root := repo(t)
-	t.Setenv("AI_HARNESS_STATE_DIR", t.TempDir())
+	t.Setenv("RKIT_STATE_DIR", t.TempDir())
 	t.Setenv("HERDR_ENV", "0")
 	t.Setenv("CHECK_RESULT", "0")
 	git := func(args ...string) {
@@ -63,9 +63,9 @@ exit "$CHECK_RESULT"
 		t.Fatal("executed undeclared command")
 	}
 	test := func(code int) { t.Helper(); call(code, "verify", dir, "--", "./check", "two words") }
-	t.Setenv("AI_HARNESS_RUN_DIR", dir)
+	t.Setenv("RKIT_RUN_DIR", dir)
 	test(1)
-	t.Setenv("AI_HARNESS_RUN_DIR", "")
+	t.Setenv("RKIT_RUN_DIR", "")
 	test(0)
 	call(1, "done", dir, "missing second")
 	call(0, "verify", dir, "--", "git", "diff", "--check")
@@ -106,7 +106,7 @@ exit "$CHECK_RESULT"
 
 func TestVerificationScope(t *testing.T) {
 	root := repo(t)
-	t.Setenv("AI_HARNESS_STATE_DIR", t.TempDir())
+	t.Setenv("RKIT_STATE_DIR", t.TempDir())
 	dir := filepath.Join(t.TempDir(), "scope")
 	call := func(cwd string, want int, args ...string) string {
 		t.Helper()
@@ -151,7 +151,7 @@ func TestVerificationThroughSymlink(t *testing.T) {
 	if err := os.Symlink(root, link); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("AI_HARNESS_STATE_DIR", t.TempDir())
+	t.Setenv("RKIT_STATE_DIR", t.TempDir())
 	t.Setenv("PWD", link)
 	run := func(argv ...string) string {
 		t.Helper()
@@ -189,7 +189,7 @@ func TestVerificationUsesActualFiles(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			root := repo(t)
-			t.Setenv("AI_HARNESS_STATE_DIR", t.TempDir())
+			t.Setenv("RKIT_STATE_DIR", t.TempDir())
 			g := func(dir string, args ...string) {
 				t.Helper()
 				if _, err := git(dir, args...); err != nil {
@@ -246,7 +246,7 @@ func TestVerificationUnstagedReplacement(t *testing.T) {
 	for _, paths := range [][2]string{{"config", "config/default"}, {"module/main", "module"}} {
 		t.Run(paths[0], func(t *testing.T) {
 			root := repo(t)
-			t.Setenv("AI_HARNESS_STATE_DIR", t.TempDir())
+			t.Setenv("RKIT_STATE_DIR", t.TempDir())
 			write := func(path, content string) {
 				t.Helper()
 				p := filepath.Join(root, path)
@@ -307,7 +307,7 @@ func TestVerificationUnstagedReplacement(t *testing.T) {
 
 func TestProjectVerification(t *testing.T) {
 	root := repo(t)
-	t.Setenv("AI_HARNESS_STATE_DIR", t.TempDir())
+	t.Setenv("RKIT_STATE_DIR", t.TempDir())
 	t.Setenv("HERDR_ENV", "0")
 	g := func(args ...string) {
 		t.Helper()
@@ -329,10 +329,10 @@ func TestProjectVerification(t *testing.T) {
 		}
 		return strings.TrimSpace(got.stdout)
 	}
-	if err := os.Mkdir(filepath.Join(root, ".ai-harness"), 0700); err != nil {
+	if err := os.Mkdir(filepath.Join(root, ".rkit"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	const file = ".ai-harness/verification.json"
+	const file = ".rkit/verification.json"
 	const enforce = `{"mode":"enforce","checks":["sh check"],"inputs":["check"]}`
 	const off = `{"mode":"off"}`
 	const script = "grep pass source\n"
@@ -346,6 +346,14 @@ func TestProjectVerification(t *testing.T) {
 	g("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
 	write("check", script)
 	write("source", "pass")
+	publish(enforce)
+	g("mv", ".rkit", ".ai-harness")
+	g("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "legacy policy")
+	g("update-ref", "refs/remotes/origin/trunk", "HEAD")
+	oldSession := call(0, "new", "legacy checks")
+	call(1, "done", oldSession, "must verify")
+	call(0, "cancel", oldSession, "legacy check confirmed")
+	g("mv", ".ai-harness", ".rkit")
 	publish(enforce)
 	initDir := filepath.Join(t.TempDir(), "task")
 	call(1, "init", initDir, "--run-id", "task", "--kind", "task", "--cwd", "", "--objective", "test")

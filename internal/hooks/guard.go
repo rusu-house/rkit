@@ -1,12 +1,12 @@
 package hooks
 
 import (
-	"ai-harness/internal/agents"
-	"ai-harness/internal/core"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"rkit/internal/agents"
+	"rkit/internal/core"
 	"slices"
 	"strings"
 )
@@ -66,7 +66,11 @@ func guard(event object, args []string) int {
 	dir := push.Tree(cwd)
 	route := func(rule, reason string) int {
 		advice := "Create a branch and open a PR."
-		if git(dir, "config", "--bool", "--get", "ai-harness.land") == "true" {
+		land := git(dir, "config", "--bool", "--get", "rkit.land")
+		if land == "" {
+			land = git(dir, "config", "--bool", "--get", "ai-harness.land")
+		}
+		if land == "true" {
 			advice = "Use rkit land from the feature worktree."
 		}
 		return stop(rule, "push", reason+". "+advice)
@@ -107,7 +111,7 @@ func guard(event object, args []string) int {
 	return 0
 }
 func sandboxed(event object) bool {
-	run := os.Getenv("AI_HARNESS_RUN_DIR")
+	run := os.Getenv("RKIT_RUN_DIR")
 	if run == "" || obj(event["tool_input"])["dangerouslyDisableSandbox"] == true {
 		return false
 	}

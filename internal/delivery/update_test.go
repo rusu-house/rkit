@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	assets "ai-harness"
-	"ai-harness/internal/core"
+	assets "rkit"
+	"rkit/internal/core"
 )
 
 func TestPluginUpgradeToSharedAssets(t *testing.T) {
@@ -18,7 +18,7 @@ func TestPluginUpgradeToSharedAssets(t *testing.T) {
 set -eu
 case "$*" in
   "plugin marketplace list --json")
-    printf '[{"name":"rkit","source":"directory","path":"%s"}]\n' "$AI_HARNESS_ROOT" ;;
+    printf '[{"name":"rkit","source":"directory","path":"%s"}]\n' "$RKIT_ROOT" ;;
   "plugin list --json")
     printf '[{"id":"rkit@rkit","scope":"user","version":"%s"}]\n' "$INSTALLED_VERSION" ;;
   "plugin update rkit@rkit --scope user")
@@ -68,7 +68,7 @@ esac
 		cmd := exec.Command(bin, args...)
 		cmd.Dir = home
 		cmd.Env = []string{"HOME=" + home, "PATH=" + home, "TMPDIR=" + tmp,
-			"AI_HARNESS_RELEASE_REPO=example/rkit", "RELEASE=" + bin,
+			"RKIT_RELEASE_REPO=example/rkit", "RELEASE=" + bin,
 			"VERSION=" + assets.Version, "ASSET=" + releaseAsset()}
 		out, err := cmd.CombinedOutput()
 		if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != code {
@@ -83,7 +83,7 @@ esac
 	write(config, `{"orchestrator":"codex"}`)
 	call(0, "install", "--agent=codex", "--config", config)
 	installed := core.InstalledBin(home)
-	profile := filepath.Join(home, ".local/share/ai-harness/install-profile.json")
+	profile := filepath.Join(home, ".local/share/rkit/install-profile.json")
 	// Use an actual older CLI, not an executable that only claims to be rkit.
 	overlay := filepath.Join(home, "overlay.json")
 	src, err := filepath.Abs("../../assets.go")

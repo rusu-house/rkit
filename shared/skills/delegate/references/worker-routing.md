@@ -5,7 +5,7 @@ and is enforced by `rkit worker`; this file explains it.
 
 ## Machine-local selection, registry defaults
 
-`harness.local.json` selects the coordinator (key `orchestrator`) and role-specific
+`rkit.local.json` selects the coordinator (key `orchestrator`) and role-specific
 workers. The dispatcher overlays agent/model/effort only; role
 authority remains in this registry. Resolve before dispatching. A Codex-only environment
 uses `["codex"]` for reviewer; a mixed environment may use `["codex", "claude"]`. The
@@ -68,7 +68,7 @@ boundary rather than trusting a prompt.
 - **claude, what crosses the boundary** — reading is open and sending stays closed.
   `WebSearch` and `WebFetch` are allowed on any site. Every MCP call is answered by a
   PreToolUse gate (`rkit mcp-read-gate`): it allows a call only when the server is
-  listed in `read_mcp_servers` of `harness.local.json` by the name `/mcp` shows (no external
+  listed in `read_mcp_servers` of `rkit.local.json` by the name `/mcp` shows (no external
   servers by default) and the tool's name reads rather than writes, and refuses every other
   MCP call even when the user's own settings allow it. A gate that cannot run blocks the
   call too. So a reviewer can check what was agreed in Slack once
@@ -98,7 +98,7 @@ boundary rather than trusting a prompt.
 - **claude, writer** — writes its own tree. Edit/Write run outside the sandbox, so they are
   bounded by `Edit` allow rules over the same tree plus `dontAsk`. A worktree writer gets
   no rule over the checkout it came from. Its commands reach the package registries
-  (crates.io, the Go proxy, npm, PyPI; `package_hosts` in `harness.local.json` replaces
+  (crates.io, the Go proxy, npm, PyPI; `package_hosts` in `rkit.local.json` replaces
   the list) and nothing else, and cargo, go, npm, pip and uv keep caches of their own, so
   a writer can add a dependency and build it. github.com stays
   closed, so a dependency fetched over git does not resolve.
@@ -148,8 +148,8 @@ when you mean to own that boundary.
 Use `rkit` to start the configured coordinator and
 `rkit resume <session-id>` to reopen its conversation.
 Dispatch by role. Each new worker gets a tab in the coordinator's Space.
-Send follow-ups to the existing worker. Set `AI_HARNESS_LAYOUT=roles` to share
-tabs by role or `AI_HARNESS_LAYOUT=column` for the split layout.
+Send follow-ups to the existing worker. Set `RKIT_LAYOUT=roles` to share
+tabs by role or `RKIT_LAYOUT=column` for the split layout.
 
 `rkit layout task open` starts a separate task in a tab labelled
 `orchestrator` in the same Space. `task check` compares its task ledger with
@@ -157,7 +157,7 @@ Herdr after restart.
 
 ## Legacy pane budget
 
-`AI_HARNESS_WORKER_SLOTS` (default 3) is a **soft threshold, not a cap**, counted over the
+`RKIT_WORKER_SLOTS` (default 3) is a **soft threshold, not a cap**, counted over the
 coordinator's tab and its `workers` tabs. Below it a new pane is opened, so recently
 finished workers stay available for follow-up questions. At or above it the dispatcher
 recycles only completed slots with current explicit release authority, a persisted
@@ -233,7 +233,7 @@ Completed parents require `--reopen-parent` at queue time. Acknowledgement requi
 active parent when one exists. The worker retains its assignment and write scope while
 the request awaits receipt.
 
-## Pane layout (`AI_HARNESS_LAYOUT=column`)
+## Pane layout (`RKIT_LAYOUT=column`)
 
 With `column`, the dispatcher places every pane by the user's layout, so a coordinator, the PR hook, and a
 resume all produce the same screen:
@@ -244,7 +244,7 @@ resume all produce the same screen:
    side, a third pane cut the screen into three narrow columns, which the user found
    unreadable — and that happened even with an aspect-ratio rule, because a right-hand
    half is still wide in cells.
-2. A tab holds `AI_HARNESS_TAB_PANES` panes (default 3, the coordinator included: one
+2. A tab holds `RKIT_TAB_PANES` panes (default 3, the coordinator included: one
    coordinator plus a column of two, exactly a review pair). When the coordinator's tab is
    full, the worker goes to a tab labelled `workers` in the same workspace that still has
    room, filled by the same rule from its top-left pane; failing that, a new `workers` tab
@@ -273,7 +273,7 @@ still appears fails the dispatch with what it shows rather than passing silently
 ## Reporting back
 
 - claude workers: the Stop hook persists the final response as `report.md`, because the
-  dispatcher injects `AI_HARNESS_RUN_DIR` into the pane and the assignment prompt binds
+  dispatcher injects `RKIT_RUN_DIR` into the pane and the assignment prompt binds
   the session that received it. Only that session reports; a session someone starts by
   hand in the same pane does not, and it gets CI monitoring for its own PRs as usual.
 - codex workers with the adapter use the same Stop persistence. For legacy sessions, read the pane (`herdr agent read --source

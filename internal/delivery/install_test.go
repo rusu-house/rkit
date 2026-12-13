@@ -1,11 +1,11 @@
 package delivery
 
 import (
-	"ai-harness/internal/core"
 	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"rkit/internal/core"
 	"testing"
 )
 
@@ -15,21 +15,30 @@ func isolatedHome(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"XDG_DATA_HOME", "XDG_CONFIG_HOME", "CODEX_HOME", "CLAUDE_HOME", "CLAUDE_CONFIG_DIR", "AI_HARNESS_CONFIG", "AI_HARNESS_SKILLS_DIR"} {
+	for _, name := range []string{"XDG_DATA_HOME", "XDG_CONFIG_HOME", "CODEX_HOME", "CLAUDE_HOME", "CLAUDE_CONFIG_DIR", "RKIT_CONFIG", "RKIT_SKILLS_DIR"} {
 		t.Setenv(name, "")
 	}
 	t.Setenv("HOME", home)
-	t.Setenv("AI_HARNESS_ROOT", filepath.Join(home, ".local/share/ai-harness"))
+	t.Setenv("RKIT_ROOT", filepath.Join(home, ".local/share/rkit"))
 	return home
 }
+func migratePrevious(t *testing.T, home string) {
+	t.Helper()
+	cmd := exec.Command("python3", "../../scripts/migrate.py", "--apply")
+	cmd.Env = []string{"HOME=" + home}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+}
+
 func TestPreviousInstall(t *testing.T) {
 	home := isolatedHome(t)
-	rust := os.Getenv("AI_HARNESS_REFERENCE")
+	rust := os.Getenv("RKIT_REFERENCE")
 	if rust == "" {
 		t.Skip("make parity enables comparison with the reference CLI")
 	}
 	if !filepath.IsAbs(rust) {
-		t.Fatal("AI_HARNESS_REFERENCE must be absolute")
+		t.Fatal("RKIT_REFERENCE must be absolute")
 	}
 	settings := filepath.Join(home, ".claude/settings.json")
 	ledger := filepath.Join(home, ".local/state/ai-harness/runs/repo/id/status.json")
@@ -41,7 +50,7 @@ func TestPreviousInstall(t *testing.T) {
 	runRust := func(verb string) {
 		cmd := exec.Command(rust, verb, "--agent=all")
 		cmd.Dir = home
-		cmd.Env = []string{"HOME=" + home, "AI_HARNESS_ROOT=" + os.Getenv("AI_HARNESS_ROOT"), "PATH=" + home}
+		cmd.Env = []string{"HOME=" + home, "AI_HARNESS_ROOT=" + filepath.Join(home, ".local/share/ai-harness"), "PATH=" + home}
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%s: %v\n%s", verb, err, out)
 		}
@@ -56,6 +65,11 @@ func TestPreviousInstall(t *testing.T) {
 		return b
 	}
 	previousTrust, previousState := read(trust), read(ledger)
+	migratePrevious(t, home)
+	ledger = filepath.Join(home, ".local/state/rkit/runs/repo/id/status.json")
+	if !bytes.Equal(previousState, read(ledger)) || !regular(filepath.Join(home, ".claude/.rkit-settings-baseline.json")) {
+		t.Fatal("migration did not preserve state and settings")
+	}
 	prefs, err := core.Object(settings)
 	if err != nil {
 		t.Fatal(err)
@@ -98,7 +112,7 @@ func TestPlanRefusesPersonalSkillBeforeWriting(t *testing.T) {
 	if err := (options{agent: "all"}).install(); err == nil {
 		t.Fatal("claimed an unmarked directory")
 	}
-	for _, p := range []string{".claude/settings.json", ".codex/hooks.json", core.InstalledBin(""), ".local/share/ai-harness/claude/settings.json"} {
+	for _, p := range []string{".claude/settings.json", ".codex/hooks.json", core.InstalledBin(""), ".local/share/rkit/claude/settings.json"} {
 		if exists(filepath.Join(home, p)) {
 			t.Fatalf("wrote %s before validation", p)
 		}
@@ -109,7 +123,7 @@ func TestSkillClaimUsesDirectoryDefaults(t *testing.T) {
 	home := isolatedHome(t)
 	parent := filepath.Join(home, "skills")
 	root := filepath.Join(parent, "example")
-	marker := filepath.Join(root, "ai-harness-managed")
+	marker := filepath.Join(root, "rkit-managed")
 	if err := (change{path: marker, claim: true}).apply(""); err != nil {
 		t.Fatal(err)
 	}

@@ -107,7 +107,7 @@ func envReads(files []source) (map[string]string, error) {
 			if imp.Name != nil {
 				name = imp.Name.Name
 			}
-			f.imports[name] = strings.TrimPrefix(path, "ai-harness/")
+			f.imports[name] = strings.TrimPrefix(path, "rkit/")
 		}
 		f.addReaders(readers)
 		parsed = append(parsed, f)
@@ -164,7 +164,7 @@ func (r *runner) envNames() (outcome, error) {
 		}
 		delete(read, entry.name)
 	}
-	const prefix = "AI_HARNESS_"
+	const prefix = "RKIT_"
 	found := false
 	for _, name := range sortedKeys(read) {
 		if !strings.HasPrefix(name, prefix) {

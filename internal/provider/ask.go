@@ -2,13 +2,13 @@
 package provider
 
 import (
-	"ai-harness/internal/adapter"
 	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"rkit/internal/adapter"
 	"slices"
 	"strings"
 	"syscall"
@@ -51,7 +51,7 @@ func (q Question) invoke(argv []string, input string) ([]byte, error) {
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = time.Second
 	cmd.Stdin = strings.NewReader(input)
-	cmd.Env = []string{"HERDR_ENV=0", "AI_HARNESS_ADVISOR=1"}
+	cmd.Env = []string{"HERDR_ENV=0", "RKIT_ADVISOR=1"}
 	sandbox := adapter.SandboxKeys()
 	for _, kv := range os.Environ() {
 		key, _, _ := strings.Cut(kv, "=")
@@ -59,7 +59,7 @@ func (q Question) invoke(argv []string, input string) ([]byte, error) {
 			continue
 		}
 		switch key {
-		case "HERDR_ENV", "AI_HARNESS_ADVISOR", "AI_HARNESS_RUN_DIR", "AI_HARNESS_ROLE", "AI_HARNESS_WORKER_ID", "AI_HARNESS_ASSIGNMENT_ID", "AI_HARNESS_ATTEMPT", "AI_HARNESS_LAYOUT", "AI_HARNESS_CALLER_SESSION", "AI_HARNESS_HOOK_AGENT", "AI_HARNESS_PROJECT_DIR":
+		case "HERDR_ENV", "RKIT_ADVISOR", "RKIT_RUN_DIR", "RKIT_ROLE", "RKIT_WORKER_ID", "RKIT_ASSIGNMENT_ID", "RKIT_ATTEMPT", "RKIT_LAYOUT", "RKIT_CALLER_SESSION", "RKIT_HOOK_AGENT", "RKIT_PROJECT_DIR":
 			continue
 		}
 		cmd.Env = append(cmd.Env, kv)
@@ -78,7 +78,7 @@ func (q Question) invoke(argv []string, input string) ([]byte, error) {
 		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) {
 			reason = "No such file or directory (os error 2)"
 		}
-		return nil, fmt.Errorf("%s: %s (check workers.advisor in harness.local.json)", q.Kind, reason)
+		return nil, fmt.Errorf("%s: %s (check workers.advisor in rkit.local.json)", q.Kind, reason)
 	}
 	reason := strings.TrimSpace(stderr.String())
 	if reason == "" {

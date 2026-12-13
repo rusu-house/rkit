@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"ai-harness/internal/args"
-	"ai-harness/internal/core"
+	"rkit/internal/args"
+	"rkit/internal/core"
 )
 
 type state struct {
@@ -63,7 +63,7 @@ type watcher struct {
 
 func newWatcher(p pull, opts args.Args) (*watcher, error) {
 	w := &watcher{pull: p}
-	root := opts.Default("--run-dir", os.Getenv("AI_HARNESS_RUN_DIR"))
+	root := opts.Default("--run-dir", os.Getenv("RKIT_RUN_DIR"))
 	if root != "" {
 		w.dir = filepath.Join(root, "pr-watch")
 		data, _ := os.ReadFile(filepath.Join(w.dir, "state.json"))

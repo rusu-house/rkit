@@ -1,12 +1,12 @@
 package review
 
 import (
-	"ai-harness/internal/core"
 	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"rkit/internal/core"
 	"slices"
 	"strings"
 )

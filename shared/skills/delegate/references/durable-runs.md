@@ -9,7 +9,7 @@ Use a run only when work is delegated, event-triggered, long-running, or must su
 Default root (a relative `XDG_STATE_HOME` counts as unset):
 
 ```text
-${AI_HARNESS_STATE_DIR:-${XDG_STATE_HOME:-~/.local/state}/ai-harness}/runs/
+${RKIT_STATE_DIR:-${XDG_STATE_HOME:-~/.local/state}/rkit}/runs/
 ├── manual/session-*/           # `rkit session new "GOAL"`
 ├── tasks/
 │   └── task-<task-id>/         # run opened by `rkit layout task open`

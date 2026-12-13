@@ -25,7 +25,7 @@ REQUIRED SUB-SKILL: [[docs]] の `assets/doc-page.html` を土台にし、文章
    5. **動作の変化** — 変更前と変更後を比較する。流れや状態が変わるなら図にする（図の決まりは [[docs]] に従う）。
    6. **レビューで見てほしい点・リスク** — 確信が持てない箇所、影響範囲、互換性、ロールバック方法。
    7. **検証** — 実行したテスト・手元確認とその結果、未検証のこと。
-3. **ページを書く。** [[docs]] の `assets/doc-page.html` を写し、中身を差し替える。ファイルは `${XDG_STATE_HOME:-~/.local/state}/ai-harness/pr-explain/<owner>-<repo>-<number>.html` に置く（`XDG_STATE_HOME` が相対パスなら `~/.local/state` を使う）。PR ごとにパスを固定する。タイトルは `PR #<n> <短い名前>` のように PR と対応が取れるものにする。
+3. **ページを書く。** [[docs]] の `assets/doc-page.html` を写し、中身を差し替える。ファイルは `${XDG_STATE_HOME:-~/.local/state}/rkit/pr-explain/<owner>-<repo>-<number>.html` に置く（`XDG_STATE_HOME` が相対パスなら `~/.local/state` を使う）。PR ごとにパスを固定する。タイトルは `PR #<n> <短い名前>` のように PR と対応が取れるものにする。
 4. **Artifact として発行する。** 初回は `title` と `icon` を付けて発行する。返ってきた URL と slug を、同じディレクトリの `<owner>-<repo>-<number>.json`（`{"url": ..., "slug": ..., "pr": ...}`）に残す。更新するときは、その slug で最新バージョンを読み（`get_artifact` か `read_artifact`）、`slug` と `base_version` を付けて発行し直す。こうすると URL は変わらない。前の形式の記録で URL しか無いときは、その URL を `get_artifact` に渡すと slug と最新バージョンが返るので、それを使い、記録にも slug を足す。ファイルから発行するツールがこのパスのファイルを添付できないときは、セッションのスクラッチパッドに写してから発行する。
 5. **PR にリンクを残す。** PR 本文の末尾に `## 説明ページ` 節を足して URL を書く（既にあれば URL だけ差し替える）。`gh pr edit --body` は Projects (classic) の非推奨エラーで失敗する環境があるので、`gh api -X PATCH repos/<owner>/<repo>/pulls/<n> -f body=...` を使う。本文の既存部分は書き換えない。
 6. **ユーザーに一言で報告する。** URL と、ページが非公開であること（レビュアーに見せるには共有操作が要ること）を伝える。

@@ -1,10 +1,10 @@
-//go:build harness_test
+//go:build rkit_test
 
 package provider
 
 import (
-	"ai-harness/internal/adapter"
 	"errors"
+	"rkit/internal/adapter"
 	"strings"
 )
 

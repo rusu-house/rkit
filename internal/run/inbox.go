@@ -1,8 +1,6 @@
 package run
 
 import (
-	"ai-harness/internal/core"
-	"ai-harness/internal/origin"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +8,8 @@ import (
 	"os"
 	"os/exec"
 	"reflect"
+	"rkit/internal/core"
+	"rkit/internal/origin"
 	"slices"
 	"sort"
 	"strconv"
@@ -45,7 +45,7 @@ func inbox(args []string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	assigned := os.Getenv("AI_HARNESS_RUN_DIR") != ""
+	assigned := os.Getenv("RKIT_RUN_DIR") != ""
 	defaultSide := "coordinator"
 	if assigned {
 		defaultSide = "worker"
@@ -92,13 +92,13 @@ func assertWorker(s obj) error {
 	if !truth(w) {
 		return nil
 	}
-	for _, pair := range [][2]string{{"name", "AI_HARNESS_WORKER_ID"}, {"pane_id", "HERDR_PANE_ID"}, {"assignment_id", "AI_HARNESS_ASSIGNMENT_ID"}} {
+	for _, pair := range [][2]string{{"name", "RKIT_WORKER_ID"}, {"pane_id", "HERDR_PANE_ID"}, {"assignment_id", "RKIT_ASSIGNMENT_ID"}} {
 		key, value := pair[0], os.Getenv(pair[1])
 		if truth(w[key]) && value != "" && w[key] != value {
 			return fmt.Errorf("stale worker %s: expected %s, observed %s", key, str(w[key]), value)
 		}
 	}
-	if raw := os.Getenv("AI_HARNESS_ATTEMPT"); raw != "" {
+	if raw := os.Getenv("RKIT_ATTEMPT"); raw != "" {
 		n, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil {
 			return errors.New("invalid worker attempt")
@@ -114,7 +114,7 @@ func bound(s obj, session string) bool {
 	return !truth(id) || (session != "" && reflect.DeepEqual(workerSession["assignment_id"], id) && workerSession["session_id"] == session)
 }
 func (c caller) authorize(dir string, r, s obj) (string, error) {
-	assigned := os.Getenv("AI_HARNESS_RUN_DIR")
+	assigned := os.Getenv("RKIT_RUN_DIR")
 	w := object(s["worker"])
 	if c.side == "worker" {
 		if assigned != "" && Resolve(assigned) != dir {

@@ -2,7 +2,7 @@
 # Build under the release filenames, without installing or publishing anything.
 set -euo pipefail
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/harness-go.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/rkit-go.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 assets="$work/native"
 mkdir "$assets"
@@ -13,7 +13,7 @@ case "$native" in
   *) echo "unsupported host: $native" >&2; exit 1 ;;
 esac
 version=$(python3 -c 'import json; print(json.load(open(".claude-plugin/plugin.json"))["version"])')
-repo=${AI_HARNESS_RELEASE_REPO:-}
+repo=${RKIT_RELEASE_REPO:-}
 if [[ -n "$repo" && ! "$repo" =~ ^[a-zA-Z0-9_-]+/[a-zA-Z0-9._-]+$ ]]; then
   echo 'invalid release repository' >&2
   exit 1
@@ -28,7 +28,7 @@ for os in linux darwin; do
     if [[ "$arch" == arm64 ]]; then cpu=aarch64; fi
     out="$assets/rkit-$host-$cpu"
     CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath \
-      -ldflags="-s -w -X ai-harness.ReleaseRepo=$repo" -o "$out" ./cmd/rkit
+      -ldflags="-s -w -X rkit.ReleaseRepo=$repo" -o "$out" ./cmd/rkit
     go version -m "$out" > "$work/build"
     grep -Fq "GOARCH=$arch" "$work/build"
     grep -Fq "GOOS=$os" "$work/build"

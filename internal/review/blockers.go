@@ -1,9 +1,9 @@
 package review
 
 import (
-	"ai-harness/internal/core"
 	"fmt"
 	"path/filepath"
+	"rkit/internal/core"
 	"slices"
 	"strings"
 )

@@ -1,10 +1,10 @@
 package dispatch
 
 import (
-	"ai-harness/internal/adapter"
-	"ai-harness/internal/agents"
 	"errors"
 	"fmt"
+	"rkit/internal/adapter"
+	"rkit/internal/agents"
 	"strings"
 )
 

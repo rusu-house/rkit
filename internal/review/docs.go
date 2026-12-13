@@ -1,12 +1,12 @@
 package review
 
 import (
-	"ai-harness/internal/agents"
-	"ai-harness/internal/core"
 	"bytes"
 	"context"
 	"os"
 	"os/exec"
+	"rkit/internal/agents"
+	"rkit/internal/core"
 	"slices"
 	"strings"
 	"time"

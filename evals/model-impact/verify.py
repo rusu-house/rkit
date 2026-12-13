@@ -52,7 +52,7 @@ def test_result(name):
             return "unknown"
         if not isinstance(event, dict):
             return "unknown"
-        if (event.get("Package") == f"ai-harness/{package}" and event.get("Test") == test
+        if (event.get("Package") == f"rkit/{package}" and event.get("Test") == test
                 and event.get("Action") in ("pass", "fail", "skip")):
             actions.append(event["Action"])
     if run.returncode == 0 and actions == ["pass"]:

@@ -13,15 +13,20 @@ import (
 	"unicode/utf8"
 )
 
-const policyFile = ".ai-harness/review.json"
+const policyFile = ".rkit/review.json"
 
 type policy map[string][]string
 
 // Policy comes exclusively from the destination tree, before applying the change.
 // Decode keys explicitly so duplicate, misspelled and null rules are rejected.
 func readPolicy(cwd, base string) (policy, error) {
-	bad := errors.New("Cannot read .ai-harness/review.json on the target branch")
-	entry, err := git(cwd, "ls-tree", "-z", base, "--", policyFile)
+	bad := errors.New("Cannot read .rkit/review.json on the target branch")
+	path := policyFile
+	entry, err := git(cwd, "ls-tree", "-z", base, "--", path)
+	if err == nil && len(entry) == 0 {
+		path = ".ai-harness/review.json"
+		entry, err = git(cwd, "ls-tree", "-z", base, "--", path)
+	}
 	if err != nil {
 		return nil, bad
 	}
@@ -31,7 +36,7 @@ func readPolicy(cwd, base string) (policy, error) {
 	if !bytes.HasPrefix(entry, []byte("100644 blob ")) {
 		return nil, bad
 	}
-	data, err := git(cwd, "cat-file", "blob", base+":"+policyFile)
+	data, err := git(cwd, "cat-file", "blob", base+":"+path)
 	if err != nil || !bytes.HasPrefix(bytes.TrimLeft(data, " \t\r\n"), []byte("{")) {
 		return nil, bad
 	}
@@ -42,7 +47,7 @@ func parsePolicy(data []byte) (policy, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	invalid := func() error {
 		line := bytes.Count(data[:dec.InputOffset()], []byte("\n")) + 1
-		return fmt.Errorf("Invalid .ai-harness/review.json at line %d", line)
+		return fmt.Errorf("Invalid .rkit/review.json at line %d", line)
 	}
 	if t, e := dec.Token(); e != nil || t != json.Delim('{') || !utf8.Valid(data) {
 		return nil, invalid()

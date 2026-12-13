@@ -1,10 +1,10 @@
 package review
 
 import (
-	"ai-harness/internal/agents"
-	"ai-harness/internal/core"
 	"path/filepath"
 	"regexp"
+	"rkit/internal/agents"
+	"rkit/internal/core"
 	"slices"
 	"strings"
 )
@@ -14,7 +14,7 @@ const unreadableHead = "Cannot verify gh pr create with --head or -H in the comm
 var createPR = regexp.MustCompile("(?i)(?:(?:^|[\\n;&|(`{!]|\\$\\(|(?:^|[\\s;|])\\(?[^\\s()]*\\)|\\b(?:ba|z|da|k)?sh\\s+(?:-\\w+\\s+)*-\\w*c\\s*['\\\"]?|\\beval\\s*['\\\"]?)\\s*(?:(?:if|elif|while|until|then|do|else)\\s+)*(?:(?:\\w+=(?:'[^']*'|\\\"[^\\\"]*\\\"|[^\\s;&|]*)|(?:\\d*|\\{[A-Za-z_]\\w*\\})(?:&>>?|<<<?|>>|<&|>&|<>|>\\||[<>])\\s*(?:'[^']*'|\\\"[^\\\"]*\\\"|\\$\\([^()]*\\)|`[^`]*`|\\\\.|[^\\s;&|<>()'\\\"`\\\\])+)\\s+)*|\\b(?:then|do|else|time|xargs|exec)\\s+)(?:(?:sudo|env|command|nice|nohup|time|timeout|stdbuf|noglob|builtin|exec|xargs)\\b[^\\n;&|]*?\\s)?['\"]?(?:\\S*/)?gh\\b['\"]?(?:\\s+-\\S+(?:\\s+[^-\\s]\\S*)?)*\\s+pr\\s+(?:create|new)\\b")
 
 var headOption = regexp.MustCompile("--head\\b|-[defw]*H")
-var skipOption = regexp.MustCompile("AI_HARNESS_REVIEW_SKIP=('[^']*'|\"[^\"]*\"|[^\\s;&|]*)")
+var skipOption = regexp.MustCompile("RKIT_REVIEW_SKIP=('[^']*'|\"[^\"]*\"|[^\\s;&|]*)")
 var cdTarget = regexp.MustCompile("(?:^|[\\n;&|(])\\s*cd\\s+(\"[^\"]*\"|'[^']*'|[^\\s;&|)]+)")
 
 type site struct {
@@ -72,7 +72,7 @@ func pushSites(p *agents.Push, command, cwd string) []site {
 	if p.DryRun || p.Delete {
 		return nil
 	}
-	s := site{verb: "git push", cwd: p.Tree(cwd), source: "HEAD", skip: p.Skip, skipped: strings.HasPrefix(strings.TrimSpace(command), "AI_HARNESS_REVIEW_SKIP=")}
+	s := site{verb: "git push", cwd: p.Tree(cwd), source: "HEAD", skip: p.Skip, skipped: strings.HasPrefix(strings.TrimSpace(command), "RKIT_REVIEW_SKIP=")}
 	if len(p.Operands) > 0 {
 		s.remote = p.Operands[0]
 	}

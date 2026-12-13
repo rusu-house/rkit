@@ -1,16 +1,16 @@
 package config
 
 import (
-	"ai-harness/internal/adapter"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"rkit/internal/adapter"
 	"strconv"
 
-	"ai-harness/internal/core"
+	"rkit/internal/core"
 )
 
 const Registry = "shared/agents/worker-roles.json"
@@ -24,7 +24,7 @@ func Resolve(role, profile, kind, model, effort string, local bool) ([]object, e
 			return nil, err
 		}
 	}
-	path := filepath.Join(os.Getenv("AI_HARNESS_ROOT"), Registry)
+	path := filepath.Join(os.Getenv("RKIT_ROOT"), Registry)
 	reg, err := core.ReadJSON(path)
 	if err != nil {
 		var pe *os.PathError

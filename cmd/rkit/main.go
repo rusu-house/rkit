@@ -2,20 +2,20 @@
 package main
 
 import (
-	assets "ai-harness"
-	"ai-harness/internal/advisor"
-	"ai-harness/internal/args"
-	"ai-harness/internal/delivery"
-	"ai-harness/internal/dispatch"
-	"ai-harness/internal/hooks"
-	"ai-harness/internal/pr"
-	"ai-harness/internal/review"
-	"ai-harness/internal/run"
-	"ai-harness/internal/worker"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	assets "rkit"
+	"rkit/internal/advisor"
+	"rkit/internal/args"
+	"rkit/internal/delivery"
+	"rkit/internal/dispatch"
+	"rkit/internal/hooks"
+	"rkit/internal/pr"
+	"rkit/internal/review"
+	"rkit/internal/run"
+	"rkit/internal/worker"
 	"slices"
 	"strings"
 	"time"
@@ -86,7 +86,7 @@ var commands = slices.Concat([]command{
 	internal("stop-run-guard", run.Run, skipAdvisor|reportOnly),
 	internal("dispatch-worker", dispatch.Run, normal),
 	internal("herdr-layout", dispatch.Run, normal),
-	internal("harness-config", delivery.Run, normal),
+	internal("rkit-config", delivery.Run, normal),
 }, nativeCommands(), []command{
 	public(coordinationGroup, advisor.Advisor, advisor.Run),
 	internal("advisor-hook", advisor.Run, skipAdvisor|reportOnly),
@@ -161,7 +161,7 @@ Use -h or --help at any level. Use --version to print the installed version.
 func showStatus(_ string, _ []string) int { statusline(os.Stdin, os.Stdout, time.Now); return 0 }
 
 func configureRoot() error {
-	if _, ok := os.LookupEnv("AI_HARNESS_ROOT"); ok {
+	if _, ok := os.LookupEnv("RKIT_ROOT"); ok {
 		return nil
 	}
 	exe, err := os.Executable()
@@ -172,7 +172,7 @@ func configureRoot() error {
 	root := filepath.Dir(build)
 	file := func(p string) bool { s, e := os.Stat(filepath.Join(root, p)); return e == nil && s.Mode().IsRegular() }
 	if filepath.Base(build) == "target" && file("go.mod") && file("shared/agents/worker-roles.json") {
-		return os.Setenv("AI_HARNESS_ROOT", root)
+		return os.Setenv("RKIT_ROOT", root)
 	}
 	home := os.Getenv("HOME")
 	if home == "" {
@@ -182,7 +182,7 @@ func configureRoot() error {
 	if !filepath.IsAbs(data) {
 		data = filepath.Join(home, ".local/share")
 	}
-	return os.Setenv("AI_HARNESS_ROOT", filepath.Join(data, "ai-harness"))
+	return os.Setenv("RKIT_ROOT", filepath.Join(data, "rkit"))
 }
 
 func main() { os.Exit(execute(os.Args[1:])) }
@@ -231,7 +231,7 @@ func execute(argv []string) int {
 		fmt.Fprintln(os.Stderr, "Unknown command:", name)
 		return 2
 	}
-	if _, ok := os.LookupEnv("AI_HARNESS_ADVISOR"); ok && cmd.policy&skipAdvisor != 0 {
+	if _, ok := os.LookupEnv("RKIT_ADVISOR"); ok && cmd.policy&skipAdvisor != 0 {
 		return 0
 	}
 	return cmd.run(cmd.name, rest)

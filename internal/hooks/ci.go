@@ -1,10 +1,10 @@
 package hooks
 
 import (
-	"ai-harness/internal/agents"
-	"ai-harness/internal/core"
 	"path/filepath"
 	"regexp"
+	"rkit/internal/agents"
+	"rkit/internal/core"
 	"slices"
 	"strconv"
 	"strings"

@@ -1,9 +1,9 @@
 package main
 
 import (
-	"ai-harness/internal/args"
 	"os"
 	"path/filepath"
+	"rkit/internal/args"
 	"slices"
 	"strings"
 	"testing"
@@ -13,9 +13,9 @@ import (
 func TestPublicHelp(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("PATH", root)
-	t.Setenv("AI_HARNESS_ROOT", filepath.Join(root, "missing"))
-	t.Setenv("AI_HARNESS_CONFIG", filepath.Join(root, "missing.json"))
-	t.Setenv("AI_HARNESS_STATE_DIR", filepath.Join(root, "state"))
+	t.Setenv("RKIT_ROOT", filepath.Join(root, "missing"))
+	t.Setenv("RKIT_CONFIG", filepath.Join(root, "missing.json"))
+	t.Setenv("RKIT_STATE_DIR", filepath.Join(root, "state"))
 	read := func(path string) string {
 		t.Helper()
 		argv := strings.Fields(path)

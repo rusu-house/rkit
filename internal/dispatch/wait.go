@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"ai-harness/internal/args"
-	"ai-harness/internal/core"
-	"ai-harness/internal/origin"
-	"ai-harness/internal/run"
+	"rkit/internal/args"
+	"rkit/internal/core"
+	"rkit/internal/origin"
+	"rkit/internal/run"
 )
 
 type receipt struct {
@@ -31,7 +31,7 @@ func wait(argv []string) int {
 	if err != nil {
 		return fail(2, core.Sanitize("--timeout must be a nonnegative integer: "+value, 1500))
 	}
-	if os.Getenv("AI_HARNESS_RUN_DIR") != "" {
+	if os.Getenv("RKIT_RUN_DIR") != "" {
 		return fail(2, "Workers cannot wait for peers. Contact the coordinator via the inbox.")
 	}
 	SpawnReaper()

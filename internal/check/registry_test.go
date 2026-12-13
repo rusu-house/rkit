@@ -12,10 +12,10 @@ import (
 func TestImports(t *testing.T) {
 	root := fixture(t)
 	for path, text := range map[string]string{
-		"cmd/rkit/cli.go":             "package main\nimport \"ai-harness/internal/pr\"",
-		"internal/core/store_test.go": "package core_test\nimport \"ai-harness/internal/check\"",
+		"cmd/rkit/cli.go":             "package main\nimport \"rkit/internal/pr\"",
+		"internal/core/store_test.go": "package core_test\nimport \"rkit/internal/check\"",
 		"internal/core/store.go":      "package core\nimport \"os\"",
-		"internal/check/scan.go":      "package check\nimport \"ai-harness/internal/config\"",
+		"internal/check/scan.go":      "package check\nimport \"rkit/internal/config\"",
 	} {
 		write(t, filepath.Join(root, path), text)
 	}
@@ -27,9 +27,9 @@ func TestImports(t *testing.T) {
 		t.Fatal(out.String())
 	}
 	for path, text := range map[string]string{
-		"cmd/rkit/cli.go":               "package main\nimport _ \"ai-harness/internal/check\"",
-		"internal/core/store_darwin.go": "//go:build darwin\npackage core\nimport runner `ai-harness/internal/run`",
-		"internal/dispatch/dev.go":      "package dispatch\nimport . \"ai-harness/internal/testkit\"",
+		"cmd/rkit/cli.go":               "package main\nimport _ \"rkit/internal/check\"",
+		"internal/core/store_darwin.go": "//go:build darwin\npackage core\nimport runner `rkit/internal/run`",
+		"internal/dispatch/dev.go":      "package dispatch\nimport . \"rkit/internal/testkit\"",
 	} {
 		write(t, filepath.Join(root, path), text)
 	}

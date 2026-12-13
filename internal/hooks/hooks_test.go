@@ -1,9 +1,9 @@
 package hooks
 
 import (
-	"ai-harness/internal/core"
 	"os"
 	"path/filepath"
+	"rkit/internal/core"
 	"strings"
 	"testing"
 )
@@ -12,8 +12,8 @@ func TestRecordedEvents(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("PATH", home)
-	t.Setenv("AI_HARNESS_RUN_DIR", "")
-	t.Setenv("AI_HARNESS_STATE_DIR", home)
+	t.Setenv("RKIT_RUN_DIR", "")
+	t.Setenv("RKIT_STATE_DIR", home)
 	for _, name := range []string{"pre-bash-guard", "capture-failure", "capture-correction"} {
 		files, err := filepath.Glob(filepath.Join("../../tests/fixtures", name, "*.json"))
 		if err != nil || len(files) == 0 {
@@ -52,8 +52,8 @@ func TestRecordedEvents(t *testing.T) {
 
 func TestSandboxedDeleteRequiresConfinement(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("AI_HARNESS_STATE_DIR", dir)
-	t.Setenv("AI_HARNESS_RUN_DIR", dir)
+	t.Setenv("RKIT_STATE_DIR", dir)
+	t.Setenv("RKIT_RUN_DIR", dir)
 	input := object{"command": "rm generated.txt"}
 	event := object{"tool_input": input}
 	settings := object{"enabled": true, "allowUnsandboxedCommands": false, "failIfUnavailable": true}
@@ -79,7 +79,7 @@ func TestSandboxedDeleteRequiresConfinement(t *testing.T) {
 func TestProbeReceipts(t *testing.T) {
 	dir := t.TempDir()
 	const exe = "/installed/rkit"
-	event := object{"session_id": "one", "tool_name": "exec_command", "tool_input": object{"cmd": "printf AI_HARNESS_PROBE; ls"}}
+	event := object{"session_id": "one", "tool_name": "exec_command", "tool_input": object{"cmd": "printf RKIT_PROBE; ls"}}
 	if err := normalize(event); err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestProbeReceipts(t *testing.T) {
 	if entries, _ := os.ReadDir(dir); len(entries) > 0 {
 		t.Fatal("recorded refused event")
 	}
-	obj(event["tool_input"])["command"] = "printf AI_HARNESS_PROBE"
+	obj(event["tool_input"])["command"] = "printf RKIT_PROBE"
 	for _, name := range required {
 		if reason, err := recordProbe(dir, name, exe, event); reason != "" || err != nil {
 			t.Fatalf("%s %v", reason, err)

@@ -1,7 +1,6 @@
 package delivery
 
 import (
-	"ai-harness/internal/adapter"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -11,10 +10,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"rkit/internal/adapter"
 	"slices"
 	"strings"
 
-	"ai-harness/internal/core"
+	"rkit/internal/core"
 )
 
 const legacyLearnings = "~/.claude/learnings"
@@ -62,7 +62,7 @@ func restoreFile(p *plan, path string, before any) error {
 	return p.err
 }
 func (req installation) claudeFiles(p *plan, dir string) error {
-	baseline := filepath.Join(dir, ".ai-harness-file-baseline.json")
+	baseline := filepath.Join(dir, ".rkit-file-baseline.json")
 	originals, err := readObject(baseline)
 	if err != nil {
 		return err
@@ -214,7 +214,7 @@ func (req installation) claude(p *plan) error {
 	if err != nil {
 		return err
 	}
-	record := filepath.Join(dir, ".ai-harness-settings-baseline.json")
+	record := filepath.Join(dir, ".rkit-settings-baseline.json")
 	baseline, err := readObject(record)
 	if err != nil {
 		return err
@@ -326,7 +326,7 @@ func (req installation) claude(p *plan) error {
 	return p.err
 }
 
-var claudeBlock = marks{"<!-- >>> ai-harness managed block >>> -->", "<!-- <<< ai-harness managed block <<< -->"}
+var claudeBlock = marks{"<!-- >>> rkit managed block >>> -->", "<!-- <<< rkit managed block <<< -->"}
 
 func init() {
 	installers.Register(adapter.Claude, installer{apply: installation.claude, prepare: preparePlugin, block: claudeBlock, learnings: func() string { return legacyLearnings }})

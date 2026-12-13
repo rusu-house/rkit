@@ -1,7 +1,6 @@
 package worker
 
 import (
-	"ai-harness/internal/core"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"rkit/internal/core"
 	"strings"
 	"syscall"
 	"time"

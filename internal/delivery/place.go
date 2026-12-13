@@ -12,7 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	assets "ai-harness"
+	assets "rkit"
 )
 
 // The work directory lives inside skills, so renames never cross devices.
@@ -47,7 +47,7 @@ func (j *journal) start() error {
 	if err := j.mkdir(j.skills); err != nil {
 		return fmt.Errorf("Cannot create skills directory %s: %w", j.skills, err)
 	}
-	work, err := os.MkdirTemp(j.skills, ".ai-harness-")
+	work, err := os.MkdirTemp(j.skills, ".rkit-")
 	if err != nil {
 		return fmt.Errorf("Cannot create working directory in %s: %w", j.skills, err)
 	}
@@ -242,7 +242,7 @@ func (o options) place() error {
 }
 func (j *journal) install(path string, o options) (object, error) {
 	m := agentsBlock
-	learn := "~/.local/state/ai-harness/learnings"
+	learn := "~/.local/state/rkit/learnings"
 	if o.agent != "generic" {
 		target, err := installers.Require(o.agent)
 		if err != nil {

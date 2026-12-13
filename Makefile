@@ -26,11 +26,11 @@ release-check:  ## 4 環境向けにビルドし、配布ファイルをオフ�
 	bash scripts/release-check.sh
 
 go-build:  ## テスト用エージェントを登録できる比較用バイナリを作る
-	go build -tags harness_test -o target/go/rkit ./cmd/rkit
+	go build -tags rkit_test -o target/go/rkit ./cmd/rkit
 
 check-go: go-build  ## Go の静的検査と単体・統合テスト
 	go vet ./...
-	AI_HARNESS_PARITY_BIN="$(CURDIR)/target/go/rkit" go test -count=1 ./...
+	RKIT_PARITY_BIN="$(CURDIR)/target/go/rkit" go test -count=1 ./...
 
 parity:  ## 旧 Rust 版との互換性をテストする。FILTER で対象を指定可能
 	bash scripts/parity.sh

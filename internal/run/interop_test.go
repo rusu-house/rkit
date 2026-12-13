@@ -12,12 +12,12 @@ import (
 // isolated HOME and no installed CLI, browser, credential store or Herdr session.
 func rust(t *testing.T, home string, code int, args ...string) map[string]any {
 	t.Helper()
-	binary := os.Getenv("AI_HARNESS_REFERENCE")
+	binary := os.Getenv("RKIT_REFERENCE")
 	if binary == "" {
 		t.Skip("make parity enables comparison with the reference CLI")
 	}
 	if !filepath.IsAbs(binary) {
-		t.Fatal("AI_HARNESS_REFERENCE must be absolute")
+		t.Fatal("RKIT_REFERENCE must be absolute")
 	}
 	c := exec.Command(binary, args...)
 	c.Dir = home

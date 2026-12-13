@@ -1,16 +1,16 @@
 package dispatch
 
 import (
-	"ai-harness/internal/adapter"
-	"ai-harness/internal/args"
-	"ai-harness/internal/config"
-	"ai-harness/internal/core"
-	"ai-harness/internal/origin"
-	"ai-harness/internal/run"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"rkit/internal/adapter"
+	"rkit/internal/args"
+	"rkit/internal/config"
+	"rkit/internal/core"
+	"rkit/internal/origin"
+	"rkit/internal/run"
 	"strconv"
 )
 

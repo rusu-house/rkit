@@ -1,15 +1,15 @@
 package hooks
 
 import (
-	"ai-harness/internal/agents"
-	"ai-harness/internal/config"
-	"ai-harness/internal/core"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"rkit/internal/agents"
+	"rkit/internal/config"
+	"rkit/internal/core"
 	"slices"
 	"strings"
 	"time"
@@ -101,7 +101,7 @@ func checkHooks(live bool, model string) int {
 		// The approved third argument is only a fallback. The launcher's
 		// explicit configuration takes precedence in the hook subprocess.
 		return len(words) == 2 || len(words) == 3 && filepath.IsAbs(words[2]) &&
-			(os.Getenv("AI_HARNESS_CONFIG") != "" || samePath(words[2], path))
+			(os.Getenv("RKIT_CONFIG") != "" || samePath(words[2], path))
 	})
 	if err != nil {
 		return fail(err, reinstall)
@@ -134,7 +134,7 @@ func samePath(word, path string) bool {
 }
 
 func probe(binary, model string) error {
-	dir, err := os.MkdirTemp("", "ai-harness-probe-")
+	dir, err := os.MkdirTemp("", "rkit-probe-")
 	if err != nil {
 		return err
 	}
@@ -148,15 +148,15 @@ func probe(binary, model string) error {
 	if model != "" {
 		args = append(args, "-m", model)
 	}
-	args = append(args, "[HERDR-WORKER] Harness hook readiness probe. Do not delegate, inspect files or call other tools. Execute exactly the shell command `printf AI_HARNESS_PROBE` once, wait for its output, then reply READY.")
+	args = append(args, "[HERDR-WORKER] Harness hook readiness probe. Do not delegate, inspect files or call other tools. Execute exactly the shell command `printf RKIT_PROBE` once, wait for its output, then reply READY.")
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "codex", args...)
 	cmd.Dir = root
 	cmd.Env = append(slices.DeleteFunc(cmd.Environ(), func(pair string) bool {
 		key, _, _ := strings.Cut(pair, "=")
-		return slices.Contains([]string{"AI_HARNESS_RUN_DIR", "AI_HARNESS_ROLE", "AI_HARNESS_ASSIGNMENT_ID", "AI_HARNESS_WORKER_ID"}, key)
-	}), "AI_HARNESS_PROBE_DIR="+receipts, "HERDR_ENV=0")
+		return slices.Contains([]string{"RKIT_RUN_DIR", "RKIT_ROLE", "RKIT_ASSIGNMENT_ID", "RKIT_WORKER_ID"}, key)
+	}), "RKIT_PROBE_DIR="+receipts, "HERDR_ENV=0")
 	err = cmd.Run()
 	if ctx.Err() != nil {
 		return errors.New("codex timed out")

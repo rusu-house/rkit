@@ -1,12 +1,12 @@
 package dispatch
 
 import (
-	"ai-harness/internal/core"
-	"ai-harness/internal/run"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"rkit/internal/core"
+	"rkit/internal/run"
 	"strings"
 	"time"
 )

@@ -1,4 +1,4 @@
-//go:build harness_test
+//go:build rkit_test
 
 package delivery
 
@@ -8,12 +8,12 @@ import (
 	"slices"
 	"testing"
 
-	"ai-harness/internal/config"
+	"rkit/internal/config"
 )
 
 func TestAdapterFixtureLifecycle(t *testing.T) {
 	home := isolatedHome(t)
-	t.Setenv("AI_HARNESS_FAKE_AGENT", "1")
+	t.Setenv("RKIT_FAKE_AGENT", "1")
 	opts := options{agent: "fake"}
 	if err := opts.install(); err != nil {
 		t.Fatal(err)

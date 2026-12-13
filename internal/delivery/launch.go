@@ -1,18 +1,18 @@
 package delivery
 
 import (
-	"ai-harness/internal/adapter"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"rkit/internal/adapter"
 	"strings"
 	"syscall"
 
-	"ai-harness/internal/config"
-	"ai-harness/internal/core"
-	"ai-harness/internal/origin"
+	"rkit/internal/config"
+	"rkit/internal/core"
+	"rkit/internal/origin"
 )
 
 // Match shell_words::join in the launch preview. Installed hooks also
@@ -157,7 +157,7 @@ func launch(args []string) (int, error) {
 		return 2, err
 	}
 	if path != "" {
-		if err := os.Setenv("AI_HARNESS_CONFIG", path); err != nil {
+		if err := os.Setenv("RKIT_CONFIG", path); err != nil {
 			return 2, err
 		}
 	}
@@ -183,7 +183,7 @@ func launch(args []string) (int, error) {
 		fmt.Println(launchPreview(native))
 		return 0, nil
 	}
-	remove := []string{"AI_HARNESS_HOOK_AGENT", "AI_HARNESS_PROJECT_DIR", "AI_HARNESS_LAUNCH_TERMINAL", "AI_HARNESS_CALLER_SESSION", "AI_HARNESS_LAZY_TERMINAL"}
+	remove := []string{"RKIT_HOOK_AGENT", "RKIT_PROJECT_DIR", "RKIT_LAUNCH_TERMINAL", "RKIT_CALLER_SESSION", "RKIT_LAZY_TERMINAL"}
 	remove = append(remove, adapter.SessionKeys()...)
 	// Capture the shell before a daemon can detach. SessionStart supplies
 	// the actual conversation ID, which may differ from the resume argument.
@@ -207,9 +207,9 @@ func launch(args []string) (int, error) {
 			return 2, err
 		}
 		env = append(env, "HERDR_PANE_ID="+str(term["pane_id"]), "HERDR_WORKSPACE_ID="+str(term["workspace_id"]),
-			"HERDR_TAB_ID="+str(term["tab_id"]), "AI_HARNESS_LAUNCH_TERMINAL="+strings.TrimSpace(string(data)))
+			"HERDR_TAB_ID="+str(term["tab_id"]), "RKIT_LAUNCH_TERMINAL="+strings.TrimSpace(string(data)))
 	} else if pane {
-		env = append(env, "AI_HARNESS_LAZY_TERMINAL=1")
+		env = append(env, "RKIT_LAZY_TERMINAL=1")
 	}
 	program := native[0]
 	if probe := adapter.Lookup(str(selected["agent"])).Ready; probe != "" {

@@ -1,14 +1,14 @@
 package agents
 
 import (
-	"ai-harness/internal/adapter"
-	"ai-harness/internal/config"
-	"ai-harness/internal/core"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"rkit/internal/adapter"
+	"rkit/internal/config"
+	"rkit/internal/core"
 	"slices"
 	"strings"
 )

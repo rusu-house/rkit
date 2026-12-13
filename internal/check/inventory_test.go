@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"ai-harness/internal/core"
+	"rkit/internal/core"
 )
 
 func TestHookOrderAndSessionFlag(t *testing.T) {
@@ -86,7 +86,7 @@ func TestEnvCalls(t *testing.T) {
 			`func private(key string) { env.LookupEnv(key) }`,
 		}},
 		{"internal/y/y.go", []string{
-			"package y", `import ( x "ai-harness/internal/x"; "os" )`,
+			"package y", `import ( x "rkit/internal/x"; "os" )`,
 			`func private(string) {}`,
 			`func f() {`,
 			` x.Read("FALLBACK", "LIMIT")`,
@@ -140,7 +140,7 @@ func TestInstalledBinDrift(t *testing.T) {
 	if result, err := r.binPaths(); err != nil || result != pass {
 		t.Fatalf("%v\n%s", err, &out)
 	}
-	write(t, filepath.Join(root, "harness"), "wrong")
+	write(t, filepath.Join(root, "rkit.sh"), "wrong")
 	write(t, filepath.Join(root, "extra.sh"), core.InstalledBin("$HOME"))
 	if _, err := git(root, nil, "add", "--", "extra.sh"); err != nil {
 		t.Fatal(err)
@@ -151,7 +151,7 @@ func TestInstalledBinDrift(t *testing.T) {
 	if result, err := r.binPaths(); err != nil || result != fail {
 		t.Fatalf("%v\n%s", err, &out)
 	}
-	for _, file := range []string{"harness", "extra.sh", "new.go"} {
+	for _, file := range []string{"rkit.sh", "extra.sh", "new.go"} {
 		if !strings.Contains(out.String(), file+":") {
 			t.Errorf("missed drift in %s\n%s", file, &out)
 		}

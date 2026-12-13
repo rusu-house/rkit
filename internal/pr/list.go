@@ -7,8 +7,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"ai-harness/internal/run"
-	"ai-harness/internal/worker"
+	"rkit/internal/run"
+	"rkit/internal/worker"
 )
 
 type active struct {

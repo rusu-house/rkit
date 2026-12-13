@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"ai-harness/internal/core"
+	"rkit/internal/core"
 )
 
 func stubAt(t *testing.T, path, script string) {
@@ -77,10 +77,19 @@ func TestMigratePluginAndHook(t *testing.T) {
 	stubAt(t, filepath.Join(home, "claude"), `
 case "$*" in
  "plugin marketplace list --json")
-   printf '[{"name":"ai-harness","source":"directory","path":"%s"}]\n' "$AI_HARNESS_ROOT" ;;
+   printf '[{"name":"ai-harness","source":"directory","path":"%s"}]\n' "$RKIT_ROOT" ;;
  "plugin list --json") echo '[{"id":"ai-harness@ai-harness","scope":"user"}]' ;;
  *) echo "$*" >> "$HOME/actions";;
 esac`)
+	skill := filepath.Join(home, ".agents/skills/code-review")
+	legacy := filepath.Join(skill, "ai-harness-managed")
+	doc := filepath.Join(home, ".codex/AGENTS.md")
+	if err := core.AtomicText(legacy, []byte("ai-harness\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.AtomicText(doc, []byte("personal\n<!-- BEGIN ai-harness -->\nold instructions\n<!-- END ai-harness -->\n")); err != nil {
+		t.Fatal(err)
+	}
 	hooks := filepath.Join(home, ".codex/hooks.json")
 	if err := core.AtomicJSON(hooks, object{"hooks": object{"SessionStart": []any{object{"hooks": []any{
 		object{"statusMessage": "ai-harness-managed", "command": "old codex-hook"},
@@ -91,7 +100,13 @@ esac`)
 	if err := (options{agent: "all", plugin: true}).install(); err != nil {
 		t.Fatal(err)
 	}
-	want := "plugin uninstall ai-harness@ai-harness --scope user --keep-data\nplugin marketplace remove ai-harness\nplugin marketplace add " + os.Getenv("AI_HARNESS_ROOT") + "\nplugin install rkit@rkit --scope user\n"
+	if exists(legacy) || !regular(filepath.Join(skill, "rkit-managed")) {
+		t.Fatal("skill ownership not migrated")
+	}
+	if text, err := old(doc); err != nil || !strings.Contains(text, "personal") || strings.Contains(text, "old instructions") || strings.Count(text, "<!-- BEGIN rkit -->") != 1 {
+		t.Fatal("instruction migration", err)
+	}
+	want := "plugin uninstall ai-harness@ai-harness --scope user --keep-data\nplugin marketplace remove ai-harness\nplugin marketplace add " + os.Getenv("RKIT_ROOT") + "\nplugin install rkit@rkit --scope user\n"
 	if b, err := os.ReadFile(filepath.Join(home, "actions")); err != nil || string(b) != want {
 		t.Fatalf("migration: %q %v", b, err)
 	}
@@ -108,11 +123,40 @@ func TestCheckoutRefusesOtherRkit(t *testing.T) {
 	home := isolatedHome(t)
 	bin := core.InstalledBin(home)
 	stubAt(t, bin, `echo invoked > "$HOME/invoked"`)
-	for _, command := range []string{"harness", "uninstall.sh"} {
+	for _, command := range []string{"rkit.sh", "uninstall.sh"} {
 		cmd := exec.Command(filepath.Join("..", "..", command), "test")
 		cmd.Env = []string{"HOME=" + home, "PATH=" + os.Getenv("PATH")}
 		if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), bin) || exists(filepath.Join(home, "invoked")) {
 			t.Fatalf("%s did not refuse: %s, %v", command, out, err)
+		}
+	}
+}
+
+func TestUpgradePreviousModule(t *testing.T) {
+	home := isolatedHome(t)
+	bin := core.InstalledBin(home)
+	if err := core.AtomicText(filepath.Join(home, "go.mod"), []byte("module ai-harness\n\ngo 1.22\n")); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"rkit", "other"} {
+		if err := core.AtomicText(filepath.Join(home, "cmd", name, "main.go"), []byte("package main\nfunc main(){panic(1)}\n")); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("go", "build", "-o", bin, "./cmd/"+name)
+		cmd.Dir = home
+		cmd.Env = append(os.Environ(), "GOWORK=off", "GOPROXY=off")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatal(err, string(out))
+		}
+		if core.IsRkit(bin) {
+			t.Fatal("old module must not run as a current worker")
+		}
+		before := os.Getenv("PATH")
+		t.Setenv("PATH", home)
+		err := checkBinary(home)
+		t.Setenv("PATH", before)
+		if (err == nil) != (name == "rkit") {
+			t.Fatal(name, err)
 		}
 	}
 }

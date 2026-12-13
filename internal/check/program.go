@@ -26,7 +26,7 @@ func (r *runner) program(args ...string) (outcome, error) {
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Dir, cmd.Stdout, cmd.Stderr = r.root, r.out, r.stderr
 	if args[0] == "./install.sh" {
-		cmd.Env = append(os.Environ(), "AI_HARNESS_BIN="+filepath.Join(r.root, binaryPath))
+		cmd.Env = append(os.Environ(), "RKIT_BIN="+filepath.Join(r.root, binaryPath))
 	}
 	if err := cmd.Run(); err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
@@ -81,5 +81,5 @@ func (r *runner) tests() (outcome, error) {
 	if result, err := r.program("go", "test", "-count=1", "./..."); result != pass {
 		return result, err
 	}
-	return r.program("go", "test", "-count=1", "-tags", "harness_test", "-run", "Adapter", "./internal/...")
+	return r.program("go", "test", "-count=1", "-tags", "rkit_test", "-run", "Adapter", "./internal/...")
 }

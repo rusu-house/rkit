@@ -2,8 +2,6 @@
 package dispatch
 
 import (
-	"ai-harness/internal/core"
-	"ai-harness/internal/origin"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -12,6 +10,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"rkit/internal/core"
+	"rkit/internal/origin"
 	"slices"
 	"strconv"
 	"strings"
@@ -129,7 +129,7 @@ func lock(path string, wait time.Duration) (*os.File, error) {
 	}
 }
 func poll(interval time.Duration) {
-	scale, _ := strconv.ParseFloat(strings.TrimSpace(os.Getenv("AI_HARNESS_POLL_SCALE")), 64)
+	scale, _ := strconv.ParseFloat(strings.TrimSpace(os.Getenv("RKIT_POLL_SCALE")), 64)
 	if scale > 0 && scale <= 1 {
 		interval = time.Duration(float64(interval) * scale)
 	}

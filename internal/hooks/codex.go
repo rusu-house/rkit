@@ -1,10 +1,6 @@
 package hooks
 
 import (
-	"ai-harness/internal/adapter"
-	"ai-harness/internal/advisor"
-	"ai-harness/internal/core"
-	"ai-harness/internal/origin"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -14,6 +10,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"rkit/internal/adapter"
+	"rkit/internal/advisor"
+	"rkit/internal/core"
+	"rkit/internal/origin"
 	"slices"
 	"strings"
 	"time"
@@ -69,9 +69,9 @@ func steps(event object, cwd string) []step {
 }
 
 func admitted(handler string, event object) bool {
-	_, run := os.LookupEnv("AI_HARNESS_RUN_DIR")
-	_, launch := os.LookupEnv("AI_HARNESS_LAUNCH_TERMINAL")
-	role, worker := os.LookupEnv("AI_HARNESS_ROLE")
+	_, run := os.LookupEnv("RKIT_RUN_DIR")
+	_, launch := os.LookupEnv("RKIT_LAUNCH_TERMINAL")
+	role, worker := os.LookupEnv("RKIT_ROLE")
 	switch handler {
 	case "resume-runs":
 		return !run && event["source"] == "resume"
@@ -102,18 +102,18 @@ func (s step) invoke(exe, cwd string, args []string, event object) (int, string,
 	cmd := exec.CommandContext(ctx, exe, s.handler)
 	cmd.WaitDelay = time.Second
 	cmd.Dir = cwd
-	cmd.Env = append(cmd.Environ(), "AI_HARNESS_HOOK_AGENT="+adapter.Codex, "AI_HARNESS_PROJECT_DIR="+cwd)
+	cmd.Env = append(cmd.Environ(), "RKIT_HOOK_AGENT="+adapter.Codex, "RKIT_PROJECT_DIR="+cwd)
 	if id := str(event["session_id"]); id != "" {
-		cmd.Env = append(cmd.Env, "AI_HARNESS_CALLER_SESSION="+id)
+		cmd.Env = append(cmd.Env, "RKIT_CALLER_SESSION="+id)
 	}
-	if len(args) > 0 && os.Getenv("AI_HARNESS_CONFIG") == "" {
-		cmd.Env = append(cmd.Env, "AI_HARNESS_CONFIG="+args[0])
+	if len(args) > 0 && os.Getenv("RKIT_CONFIG") == "" {
+		cmd.Env = append(cmd.Env, "RKIT_CONFIG="+args[0])
 	}
 	switch s.handler {
 	case "resume-runs":
 		cmd.Args = append(cmd.Args, "--session-start")
 	case "advisor-hook":
-		cmd.Env = append(cmd.Env, "AI_HARNESS_ADVISOR_TIMEOUT=240")
+		cmd.Env = append(cmd.Env, "RKIT_ADVISOR_TIMEOUT=240")
 	case "pre-bash-guard":
 		cmd.Args = append(cmd.Args, "--allow-delete")
 	}
@@ -158,15 +158,15 @@ func serial(exe string, args []string, event object) ([]string, string, error) {
 		}
 		cwd = dir
 	}
-	role, worker := os.LookupEnv("AI_HARNESS_ROLE")
-	run, assigned := os.LookupEnv("AI_HARNESS_RUN_DIR")
+	role, worker := os.LookupEnv("RKIT_ROLE")
+	run, assigned := os.LookupEnv("RKIT_RUN_DIR")
 	pre := event["hook_event_name"] == "PreToolUse"
 	inbox := pre && assigned && inboxCommand(event, run, exe)
 	if pre && role == "ci-manager" && !inbox && !ciAllowed(event, run, exe) {
 		return nil, ciRefusal(event, run, exe), nil
 	}
 	var contexts []string
-	if launch, ok := os.LookupEnv("AI_HARNESS_LAUNCH_TERMINAL"); ok && !worker && event["hook_event_name"] == "SessionStart" {
+	if launch, ok := os.LookupEnv("RKIT_LAUNCH_TERMINAL"); ok && !worker && event["hook_event_name"] == "SessionStart" {
 		if err := origin.RegisterLaunch(str(event["session_id"]), launch); err != nil {
 			contexts = append(contexts, err.Error())
 		}
@@ -243,7 +243,7 @@ func codex(args []string) int {
 	}
 	var contexts []string
 	var block string
-	if dir := os.Getenv("AI_HARNESS_PROBE_DIR"); dir != "" {
+	if dir := os.Getenv("RKIT_PROBE_DIR"); dir != "" {
 		block, err = recordProbe(dir, name, exe, event)
 	} else {
 		contexts, block, err = serial(exe, args, event)

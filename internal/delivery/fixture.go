@@ -1,10 +1,10 @@
-//go:build harness_test
+//go:build rkit_test
 
 package delivery
 
 import (
-	"ai-harness/internal/adapter"
 	"path/filepath"
+	"rkit/internal/adapter"
 )
 
 func init() {

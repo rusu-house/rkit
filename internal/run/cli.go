@@ -2,12 +2,12 @@
 package run
 
 import (
-	argparser "ai-harness/internal/args"
-	"ai-harness/internal/core"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	argparser "rkit/internal/args"
+	"rkit/internal/core"
 	"slices"
 	"strconv"
 	"strings"
@@ -196,7 +196,7 @@ func finishSession(action string, args []string) int {
 		fmt.Fprintln(os.Stderr, usage)
 		return 2
 	}
-	if os.Getenv("AI_HARNESS_RUN_DIR") != "" || os.Getenv("AI_HARNESS_ROLE") != "" {
+	if os.Getenv("RKIT_RUN_DIR") != "" || os.Getenv("RKIT_ROLE") != "" {
 		fmt.Fprintln(os.Stderr, "Send the result to the coordinator.")
 		return 2
 	}

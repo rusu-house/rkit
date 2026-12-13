@@ -33,11 +33,11 @@ var dependencies = map[string]string{
 }
 
 func allowsImport(dir, path string) bool {
-	if path != "ai-harness" && !strings.HasPrefix(path, "ai-harness/") {
+	if path != "rkit" && !strings.HasPrefix(path, "rkit/") {
 		return true
 	}
 	for _, dep := range strings.Fields(dependencies[dir]) {
-		if dep == "." && path == "ai-harness" || path == "ai-harness/internal/"+dep {
+		if dep == "." && path == "rkit" || path == "rkit/internal/"+dep {
 			return true
 		}
 	}

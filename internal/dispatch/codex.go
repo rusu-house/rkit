@@ -1,10 +1,10 @@
 package dispatch
 
 import (
-	"ai-harness/internal/adapter"
 	"context"
 	"errors"
 	"os/exec"
+	"rkit/internal/adapter"
 	"strings"
 	"time"
 )
