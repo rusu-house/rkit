@@ -71,7 +71,7 @@ func parse(command string, argv []string) (args.Args, error) {
 			return a, errors.New("Usage: rkit review dispose DIR ID... (--fixed COMMIT | --deferred REASON | --issue URL)")
 		}
 		return a, a.Exclusive("--fixed", "--deferred", "--issue")
-	case "finish", "rereview":
+	case "finish", "rereview", "pending":
 		if len(a.Pos) != 1 {
 			return a, errors.New("Expected one positional argument")
 		}
@@ -170,6 +170,8 @@ func execute(cmd string, a args.Args) error {
 		return fmt.Errorf("Not a review parent session: %s", r.dir)
 	}
 	switch cmd {
+	case "pending":
+		return r.pending()
 	case "dispose":
 		return r.dispose(a)
 	case "rereview":

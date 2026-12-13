@@ -306,3 +306,63 @@ printf 'checked reviewed worktree\n'
 	}
 	t.Fatalf("no land receipt for %s in %v", head, paths)
 }
+
+func TestExternalReview(t *testing.T) {
+	s := newSandbox(t)
+	if err := os.Remove(filepath.Join(s.bin, "herdr")); err != nil {
+		t.Fatal(err)
+	}
+	s.git(t, "init", "-q", "--template=", "-b", "main")
+	base := s.commit(t, "base")
+	s.git(t, "remote", "add", "origin", ".")
+	s.git(t, "remote", "set-url", "--push", "origin", filepath.Join(s.root, "github.com/example/project.git"))
+	s.git(t, "update-ref", "refs/remotes/origin/main", base)
+	s.git(t, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+	s.git(t, "switch", "-qc", "feature")
+	first := s.commit(t, "change")
+	started := obj(decode(t, s.gate(t, 0, "start", "--external", "--full")))
+	parent := str(started["review_run"])
+	entry := obj(array(started["reviewers"])[0])
+	child := str(entry["run_dir"])
+	pending := func() []any { return array(obj(decode(t, s.gate(t, 0, "pending", parent)))["reviewers"]) }
+	header := str(entry["report_header"])
+	if obj(pending()[0])["report_header"] != header {
+		t.Fatal("pending changed request")
+	}
+	if header == "" || entry["kind"] != "claude" || !regular(str(entry["brief"])) || s.git(t, "-C", str(entry["checkout"]), "rev-parse", "HEAD") != first {
+		t.Fatal(entry)
+	}
+	file := filepath.Join(s.root, "response.md")
+	submit := func(code int, text string) {
+		t.Helper()
+		write(t, file, text)
+		s.gate(t, code, "finish", child, "--file", file, "--summary", "reviewed")
+	}
+	s.gate(t, 1, "finish", parent, "--summary", "early")
+	submit(1, "判定: 合格 — 対象 "+first)
+	submit(1, header+"\n判定: 合格 — 対象 "+base)
+	submit(1, header+"\n判定: 要修正 — 対象 "+first)
+	sample := filepath.Join(str(entry["checkout"]), "sample.txt")
+	write(t, sample, "changed\n")
+	submit(1, header+"\n判定: 合格 — 対象 "+first)
+	write(t, sample, "change\n")
+	submit(0, header+"\n判定: 要修正 — 対象 "+first+"\n**R1 / 境界 / 必ず直す / `sample.txt:1`**\n失敗します。\n")
+	submit(1, header+"\n判定: 合格 — 対象 "+first)
+	s.gate(t, 1, "finish", parent, "--summary", "unresolved")
+	next := s.commit(t, "fixed")
+	s.gate(t, 0, "dispose", parent, "claude-R1", "--fixed", next)
+	asked := obj(decode(t, s.gate(t, 0, "rereview", parent)))
+	again := obj(array(asked["reviewers"])[0])
+	if obj(pending()[0])["report_header"] != again["report_header"] || again["report_header"] == header || !regular(str(again["brief"])) {
+		t.Fatal(again)
+	}
+	submit(1, header+"\n判定: 合格 — 対象 "+next)
+	submit(0, str(again["report_header"])+"\n判定: 合格 — 対象 "+next+"\n| R1 | 閉じた | 確認した |\n")
+	if result := obj(decode(t, s.gate(t, 0, "finish", parent, "--summary", "verified"))); result["reviewed_head"] != next {
+		t.Fatal(result)
+	}
+	if len(pending()) != 0 {
+		t.Fatal("completed request remains")
+	}
+	s.verifyLand(t, parent, base, next)
+}

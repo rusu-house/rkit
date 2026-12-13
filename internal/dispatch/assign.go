@@ -166,7 +166,7 @@ func (r request) assign() (object, int, error) {
 			}
 		}()
 		target = filepath.Join(tmp, "checkout")
-		if err := checkout(repo, target, trigger); err != nil {
+		if err := ReviewCheckout(repo, target, trigger); err != nil {
 			return nil, 1, err
 		}
 	}
