@@ -87,7 +87,7 @@ func explain(dir string, reasons []reason) string {
 
 func (r reviewRun) atFinish(unverified string) object {
 	l, err := r.update(func(l *ledger) error {
-		entry := object{"at": core.Timestamp(), "would_stop": l.blockers()}
+		entry := object{"at": core.Timestamp(), "would_stop": r.project(l, "").blockers()}
 		if unverified != "" {
 			entry["unverified"] = core.Sanitize(unverified, 500)
 		}
@@ -99,6 +99,7 @@ func (r reviewRun) atFinish(unverified string) object {
 		result["error"] = err.Error()
 		l = r.build()
 	} else {
+		l = r.project(l, "")
 		result["ledger"] = filepath.Join(r.dir, ledgerFile)
 	}
 	verdicts := object{}

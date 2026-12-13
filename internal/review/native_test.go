@@ -316,7 +316,7 @@ func TestShipIndependentFixes(t *testing.T) {
 	for _, branch := range []string{"feature", "release", "backport"} {
 		s.git(t, "switch", branch)
 		fix := s.commit(t, "repair "+branch)
-		s.gate(t, 0, "dispose", parent, "claude-R1", "--fixed", fix)
+		s.gate(t, 0, "dispose", parent, "claude-R1", "--fixed", fix[:9])
 		ship(0)
 		if branch == "release" {
 			b, e := os.ReadFile(filepath.Join(s.root, "claude-prompt"))
@@ -342,5 +342,72 @@ func TestShipWithoutOriginHEAD(t *testing.T) {
 		s.git(t, "branch", "-d", old)
 		s.commit(t, next)
 		old = next
+	}
+}
+
+func TestShipRetainsReviewTeam(t *testing.T) {
+	s := shipFixture(t)
+	ship := func(code int) string {
+		out, _ := s.invoke(t, code, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+		return out
+	}
+	write(t, filepath.Join(s.root, "shared/agents/worker-roles.json"), `{"roles":{"reviewer":{"profile":"review"}},"profiles":{"review":[{"kind":"codex","model":"fixture","write":false},{"kind":"claude","model":"fixture","write":false}]},"models":{"codex":"fixture","claude":"fixture"}}`)
+	if e := os.WriteFile(filepath.Join(s.bin, "codex"), []byte(fakeReviewCLI), 0700); e != nil {
+		t.Fatal(e)
+	}
+	path := filepath.Join(s.root, "cfg.json")
+	write(t, path, `{"review_selection":"one-or-all","workers":{"reviewers":["codex","claude"]}}`)
+	s.env = append(s.env, "RKIT_CONFIG="+path)
+	write(t, filepath.Join(s.repo, ".rkit/review.json"), `{"routine":["sample.txt"]}`)
+	s.git(t, "add", ".rkit/review.json")
+	base := s.commit(t, "base with policy")
+	s.git(t, "update-ref", "refs/remotes/origin/main", base)
+	s.commit(t, strings.Repeat("long change\n", 210)+"defect")
+	s.git(t, "branch", "release")
+	shipVerdict(t, s, false)
+	p := str(obj(decode(t, ship(1)))["review_run"])
+
+	shipVerdict(t, s, true)
+	s.git(t, "switch", "release")
+	fix := s.commit(t, "smaller, fixed")
+	s.gate(t, 0, "dispose", p, "claude-R1", "--fixed", fix)
+	ship(0)
+	ship(0)
+}
+
+func TestShipOriginalBranchFix(t *testing.T) {
+	for _, fixed := range []bool{false, true} {
+		s := shipFixture(t)
+		ship := func(code int) string {
+			out, _ := s.invoke(t, code, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+			return out
+		}
+		s.git(t, "branch", "release")
+		shipVerdict(t, s, false)
+		parent := str(obj(decode(t, ship(1)))["review_run"])
+		shipVerdict(t, s, true)
+		first := s.commit(t, "feature change")
+		if fixed {
+			s.gate(t, 0, "dispose", parent, "claude-R1", "--fixed", first[:9])
+		}
+		s.git(t, "switch", "release")
+		second := s.commit(t, "release fix")
+		s.gate(t, 0, "dispose", parent, "claude-R1", "--fixed", second[:9])
+		ship(0)
+		s.git(t, "switch", "feature")
+		if !fixed {
+			ship(1)
+			continue
+		}
+		ship(0)
+		b, e := os.ReadFile(filepath.Join(s.root, "claude-prompt"))
+		if e != nil {
+			t.Fatal(e)
+		}
+		for _, v := range []string{string(b), s.gate(t, 0, "findings", parent, "--markdown")} {
+			if !strings.Contains(v, "直した（"+first+"）") || strings.Contains(v, second) {
+				t.Fatal("incorrect branch fix", v)
+			}
+		}
 	}
 }

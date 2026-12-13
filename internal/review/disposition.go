@@ -10,6 +10,19 @@ import (
 	"strings"
 )
 
+var commitID = regexp.MustCompile(`^[0-9a-fA-F]{4,64}$`)
+
+func resolveFix(cwd, raw string) string {
+	if !commitID.MatchString(raw) {
+		return ""
+	}
+	sha := value(cwd, "rev-parse", "--verify", "--quiet", "--end-of-options", raw+"^{commit}")
+	if fullSHA.MatchString(sha) && strings.HasPrefix(sha, strings.ToLower(raw)) {
+		return sha
+	}
+	return ""
+}
+
 var mention = regexp.MustCompile(`@[A-Za-z0-9][A-Za-z0-9._/-]*`)
 var escapeCell = strings.NewReplacer("`", " ", "\n", " ", "|", "\\|")
 
@@ -78,7 +91,7 @@ func (l *ledger) dispose(ids []string, kind, value string) error {
 		// Recording a fix on a sibling branch must not discard earlier fixes.
 		if prev := obj(f.Disposition); kind == "fixed" && prev["kind"] == "fixed" {
 			previous := array(prev["previous_fixes"])
-			if old := str(prev["value"]); old != value && fullSHA.MatchString(old) && !slices.Contains(previous, any(old)) {
+			if old := str(prev["value"]); old != value && commitID.MatchString(old) && !slices.Contains(previous, any(old)) {
 				previous = append(previous, old)
 			}
 			if len(previous) > 0 {
@@ -98,11 +111,29 @@ func (r reviewRun) dispose(a args.Args) error {
 		if value == "" {
 			return errors.New("Missing commit, reason, or issue URL")
 		}
-		l, err := r.update(func(l *ledger) error { return l.dispose(a.Pos[1:], kind, value) })
+		if kind == "fixed" && r.trigger["native"] == true {
+			value = resolveFix(str(r.spec["cwd"]), value)
+			if value == "" {
+				return errors.New("Specify a unique commit SHA for --fixed")
+			}
+		}
+		l, err := r.update(func(l *ledger) error {
+			if kind == "fixed" && r.trigger["native"] == true {
+				for _, f := range l.Findings {
+					prev := obj(f.Disposition)
+					if prev["kind"] == "fixed" && !fullSHA.MatchString(str(prev["value"])) {
+						if sha := resolveFix(str(r.spec["cwd"]), str(prev["value"])); sha != "" {
+							prev["value"] = sha
+						}
+					}
+				}
+			}
+			return l.dispose(a.Pos[1:], kind, value)
+		})
 		if err != nil {
 			return err
 		}
-		fmt.Println(l.table(""))
+		fmt.Println(r.project(l, "").table(""))
 		return nil
 	}
 	return errors.New("Specify one of --fixed COMMIT, --deferred REASON, or --issue URL")

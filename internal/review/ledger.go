@@ -169,7 +169,33 @@ func rounds(child string) []string {
 	return paths
 }
 
-func (r reviewRun) build() *ledger { return r.buildFor(nil) }
+func (r reviewRun) build() *ledger { return r.project(r.buildFor(nil), "") }
+
+// Keep the persisted ledger shared, but present only fixes on this review's branch.
+func (r reviewRun) project(raw *ledger, head string) *ledger {
+	if r.trigger["native"] != true {
+		return raw
+	}
+	view := *raw
+	view.Findings = append([]*finding(nil), raw.Findings...)
+	for i, f := range raw.Findings {
+		entry := obj(f.Disposition)
+		if entry["kind"] != "fixed" {
+			continue
+		}
+		if head == "" {
+			head = r.tip()
+		}
+		fix := reachableFix(entry, str(r.spec["cwd"]), str(r.trigger["head"]), head)
+		copy := *f
+		copy.Disposition = nil
+		if fix != "" {
+			copy.Disposition = object{"kind": "fixed", "value": fix, "at": entry["at"]}
+		}
+		view.Findings[i] = &copy
+	}
+	return &view
+}
 
 // Filter before applying findings and closures. A fix on a different fork
 // must not close an issue on this one, or introduce a new blocker here.
@@ -262,7 +288,7 @@ func (r reviewRun) update(change func(*ledger) error) (*ledger, error) {
 		return nil, err
 	}
 	defer lock.Close()
-	l := r.build()
+	l := r.buildFor(nil)
 	if err := change(l); err != nil {
 		return nil, err
 	}

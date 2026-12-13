@@ -20,7 +20,7 @@ type recheck struct {
 }
 
 func (r reviewRun) rechecks(head string) ([]recheck, error) {
-	l := r.build()
+	l := r.project(r.buildFor(nil), head)
 	named := map[string]bool{}
 	for _, reason := range l.blockers() {
 		if reason.Code == "open-must-fix" {

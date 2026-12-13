@@ -79,7 +79,7 @@ func (q request) matches(r reviewRun) bool {
 }
 
 func (r reviewRun) approved(head string) error {
-	l := r.build()
+	l := r.project(r.buildFor(nil), head)
 	if len(l.Reviewers) == 0 || len(l.blockers()) != 0 || r.covered() != head {
 		return fmt.Errorf("Incomplete review. Inspect rkit review findings %s --markdown", r.dir)
 	}
@@ -112,11 +112,25 @@ func Delivery(cwd, branch, base, head, repo, context string, human object) (stri
 	if len(q.team) == 0 {
 		return "", errors.New("No configured reviewers")
 	}
+	r, done := countedFrom(q.root, cwd, branch, head, base)
+	// A smaller diff must not remove the reviewer who requested a fix.
+	if len(r.reviewers()) > len(q.team) {
+		q.team, err = config.DefaultReviewTeam(false)
+		if err != nil {
+			return "", err
+		}
+	}
+	q.forkChecks, err = forkChecks(q.root, cwd, base, head, r.dir, q.team)
+	if errors.Is(err, errReviewer) && len(q.team) == 1 {
+		q.team, err = config.DefaultReviewTeam(false)
+		if err != nil {
+			return "", err
+		}
+		q.forkChecks, err = forkChecks(q.root, cwd, base, head, r.dir, q.team)
+	}
 	for range q.team {
 		q.focus = append(q.focus, "read")
 	}
-	r, done := countedFrom(q.root, cwd, branch, head, base)
-	q.forkChecks, err = forkChecks(q.root, cwd, base, head, r.dir, q.team)
 	if err != nil {
 		return "", err
 	}
@@ -229,6 +243,8 @@ func (r reviewRun) checkForks(root, cwd, base, head string) error {
 
 // A separate fork cannot use another branch's confirmation. Include the
 // issue and its reachable fix in a fresh request to the original reviewer.
+var errReviewer = errors.New("Restore the original reviewer")
+
 func forkChecks(root, cwd, base, head, except string, team []object) (string, error) {
 	var checks strings.Builder
 	for _, other := range repositoryReviews(root) {
@@ -272,7 +288,7 @@ func forkChecks(root, cwd, base, head, except string, team []object) (string, er
 						return "", fmt.Errorf("Unverified fixes: record the fix on this branch with rkit review dispose %s %s --fixed COMMIT", other.dir, id)
 					}
 					if !sameReviewer(other, f.Reviewer, team) {
-						return "", fmt.Errorf("Restore the original reviewer for %s in %s", id, other.dir)
+						return "", fmt.Errorf("%w for %s in %s", errReviewer, id, other.dir)
 					}
 					fmt.Fprintf(&checks, "%s %s %s %s %s (fix %s)\n", filepath.Base(other.dir), id, f.Location, f.Condition, f.Summary, fix)
 				}
@@ -286,6 +302,9 @@ func reachableFix(disposition object, cwd, start, head string) string {
 	fixes := append(array(disposition["previous_fixes"]), disposition["value"])
 	for i := len(fixes) - 1; i >= 0; i-- {
 		fix := str(fixes[i])
+		if !fullSHA.MatchString(fix) {
+			fix = resolveFix(cwd, fix)
+		}
 		if fullSHA.MatchString(fix) && fix != start && ancestor(cwd, start, fix) && ancestor(cwd, fix, head) {
 			return fix
 		}
