@@ -2,6 +2,7 @@ package hooks
 
 import (
 	"os"
+	"path/filepath"
 	"regexp"
 	"rkit/internal/core"
 	"rkit/internal/memory"
@@ -32,6 +33,36 @@ func memoryContext(event object, path, category string) []string {
 // heuristic for unverified signals also accepts wrappers and compound commands.
 var localCheck = regexp.MustCompile(`^(go (test|vet|build)( \./\.\.\.)?|cargo (test|clippy|check|build)|(npm|pnpm|bun|yarn) (run )?(test|build|lint|typecheck)|make (check|test|build|lint|typecheck)|pytest|python3? -m (pytest|unittest)|tsc( --noEmit)?)$`)
 
+// Tools that search parents for a project can otherwise attribute an
+// enclosing repository's failure to a nested checkout.
+func localTarget(cwd, cmd string) bool {
+	if !filepath.IsAbs(cwd) {
+		return false
+	}
+	tool, _, _ := strings.Cut(cmd, " ")
+	var files []string
+	switch tool {
+	case "npm", "pnpm", "yarn", "bun":
+		files = []string{"package.json"}
+	case "cargo":
+		files = []string{"Cargo.toml"}
+	case "go":
+		files = []string{"go.mod", "go.work"}
+	case "tsc":
+		files = []string{"tsconfig.json"}
+	case "make":
+		files = []string{"Makefile", "makefile", "GNUmakefile"}
+	case "pytest", "python", "python3":
+		files = []string{"pytest.ini", "pyproject.toml", "setup.cfg", "tox.ini"}
+	}
+	for _, file := range files {
+		if info, err := os.Lstat(filepath.Join(cwd, file)); err == nil && info.Mode().IsRegular() {
+			return true
+		}
+	}
+	return false
+}
+
 // The standard failure hook classifies in memory. It never enables the
 // optional command/output log collected by capture-failure.
 func failureMemory(event object) []string {
@@ -47,7 +78,7 @@ func failureMemory(event object) []string {
 		}
 	}
 	cmd := strings.TrimSpace(str(input["command"]))
-	if !localCheck.MatchString(cmd) {
+	if !localCheck.MatchString(cmd) || !localTarget(str(event["cwd"]), cmd) {
 		return nil
 	}
 	cat, _ := failure(cmd, responseText(event))

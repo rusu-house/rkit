@@ -32,7 +32,9 @@ class MemoryReplay(TestCase):
                        env=dict(os.environ, GOPROXY="off", GOTOOLCHAIN="local"), check=True)
         env = dict(HOME=str(home), PATH=os.environ["PATH"], RKIT_STATE_DIR=str(home/"state"),
                    GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
-        repo, other = home/"task", home/"other"
+        parent = home/"outer"
+        subprocess.run(["git", "init", "-q", "--template=", parent], env=env, check=True)
+        repo, other = parent/"task", home/"other"
         for root in (repo, other):
             subprocess.run(["git", "init", "-q", "--template=", root], env=env, check=True)
             (root/"solution.go").write_bytes(START["retry"])
@@ -123,6 +125,7 @@ class MemoryReplay(TestCase):
             return {path: path.read_bytes() for path in home.rglob("signals.jsonl")}
 
         original = signals()
+        (repo/"go.mod").write_text("module example.org/test\n")
         failed = dict(session_id="failure", cwd=str(repo), tool_name="Bash",
                       tool_input={"command": "go test"}, hook_event_name="PostToolUseFailure",
                       error="FAIL private-marker")
@@ -131,6 +134,15 @@ class MemoryReplay(TestCase):
             self.assertEqual(cli(hook, event=event)["hookSpecificOutput"]["additionalContext"], lookup)
         self.assertEqual(signals(), original)
 
+        (parent/"package.json").write_text('{"scripts":{"test":"exit 1"}}')
+        npm = dict(failed, session_id="npm", tool_input={"command":"npm test"})
+        before = cli("memory", "export")
+        for hook in ("memory-failure", "codex-hook"):
+            self.assertEqual(cli(hook, event=npm), {})
+        self.assertEqual(cli("memory", "export"), before)
+        (repo/"package.json").write_text('{"scripts":{"test":"exit 1"}}')
+        for hook in ("memory-failure", "codex-hook"):
+            self.assertEqual(cli(hook, event=npm)["hookSpecificOutput"]["additionalContext"], lookup)
         before = cli("memory", "export")
         for args in ({"command": "cd ../other && go test"}, {"command": "cd absent && go test"},
                      {"command": "go test && cat absent"}, {"command": "go test", "workdir": str(other)},

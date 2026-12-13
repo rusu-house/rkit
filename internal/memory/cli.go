@@ -302,18 +302,26 @@ func (s *state) observe(a args.Args) error {
 }
 
 func (p project) match(failure, file string) ([]string, error) {
-	hints := []string{}
+	var sets []map[string]rule
 	for _, personal := range []bool{false, true} {
 		matches, err := p.matchingRules(personal, failure, file)
 		if err != nil {
 			return nil, err
 		}
+		sets = append(sets, matches)
+	}
+	return hintsFor(sets...), nil
+}
+
+func hintsFor(sets ...map[string]rule) []string {
+	hints := []string{}
+	for _, matches := range sets {
 		for id := range matches {
 			hints = append(hints, advice[id])
 		}
 	}
 	sort.Strings(hints)
-	return hints, nil
+	return hints
 }
 
 func timestamp() string { return time.Now().UTC().Format("2006-01-02T15:04:05.000000Z") }

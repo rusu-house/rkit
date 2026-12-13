@@ -56,10 +56,8 @@ func notify(out io.Writer, cwd, path, failure, task string) []string {
 		return ids
 	}
 	prefs, _ := p.matchingRules(true, failure, file)
-	for _, set := range []map[string]rule{matches, prefs} {
-		for id := range set {
-			fmt.Fprintln(out, "rkit ·", advice[id])
-		}
+	for _, hint := range hintsFor(matches, prefs) {
+		fmt.Fprintln(out, "rkit ·", hint)
 	}
 	return ids
 }
