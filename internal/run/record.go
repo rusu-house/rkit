@@ -252,6 +252,9 @@ func initRecord(dir string, o options, policy obj) (bool, error) {
 	if m == "coordination" {
 		s["children"] = obj{}
 	}
+	if err := declareProofs(r, o); err != nil {
+		return false, err
+	}
 	if err := core.AtomicJSON(filepath.Join(dir, "run.json"), r); err != nil {
 		return false, err
 	}

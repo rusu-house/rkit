@@ -116,7 +116,14 @@ func checkReport(r, s obj, snapshot string) ([]obj, []string) {
 		if required && (state != "passed" || number(last["exit_code"], -1) != 0) {
 			missing = append(missing, key)
 		}
-		rows = append(rows, obj{"command": key, "state": state, "last": last, "required": required})
+		row := obj{"command": key, "state": state, "last": last, "required": required}
+		if k := str(object(r["proofs"])[key]); k != "" {
+			row["proof"] = k
+			if comparison(k) {
+				row["baseline"] = object(s["baselines"])[key]
+			}
+		}
+		rows = append(rows, row)
 	}
 	return rows, missing
 }
@@ -142,10 +149,11 @@ func requireChecks(r, s obj) error {
 	if len(missing) > 0 {
 		return fmt.Errorf("Required checks not passed on this worktree: %s. Run rkit session verify DIR -- COMMAND", strings.Join(missing, ", "))
 	}
+	s["verified_snapshot"] = snapshot
 	return nil
 }
 
-func verifySession(args []string) int {
+func verifySession(args []string, baseline bool) int {
 	if len(args) != 1 && (len(args) < 3 || args[1] != "--") {
 		fmt.Fprintln(os.Stderr, "Usage: rkit session verify DIR [-- COMMAND ...]")
 		return 2
@@ -155,7 +163,13 @@ func verifySession(args []string) int {
 	if len(args) > 1 {
 		argv = args[2:]
 	}
-	code, err := verify(dir, argv)
+	var code int
+	var err error
+	if baseline {
+		code, err = baselineCheck(dir, argv)
+	} else {
+		code, err = verify(dir, argv)
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, clean(err.Error()))
 		return 1
@@ -202,12 +216,12 @@ func verify(dir string, argv []string) (int, error) {
 		}
 		return 0, nil
 	}
-	if os.Getenv("RKIT_RUN_DIR") != "" {
-		return 1, errors.New("Ask the coordinator to verify this work")
+	if err := coordinatorOnly(); err != nil {
+		return 1, err
 	}
 	for _, raw := range array(r["checks"]) {
 		if words, ok := agents.Words(str(raw)); ok && slices.Equal(words, argv) {
-			return runCheck(dir, r, str(raw), argv)
+			return runCheck(dir, r, str(raw), argv, false)
 		}
 	}
 	return 1, errors.New("Command does not match a declared check. Run rkit session verify DIR to list checks")
@@ -215,10 +229,27 @@ func verify(dir string, argv []string) (int, error) {
 
 // Invalidate earlier success before running. Do not hold the ledger lock
 // while a subprocess is active or execute a command loaded from disk.
-func runCheck(dir string, r obj, key string, argv []string) (int, error) {
+func runCheck(dir string, r obj, key string, argv []string, resume bool) (int, error) {
+	guard, err := checkGuard(dir, key)
+	if err != nil {
+		return 1, err
+	}
+	defer guard.Close()
 	before, err := checkSnapshot(r)
 	if err != nil {
 		return 1, err
+	}
+	s, err := status(dir)
+	if err != nil {
+		return 1, err
+	}
+	if resume && currentPass(s, key, before) {
+		return 0, nil
+	}
+	kind := str(object(r["proofs"])[key])
+	baseline := object(object(s["baselines"])[key])
+	if comparison(kind) && (baseline == nil || baseline["fingerprint"] != r["original"] || before == r["original"]) {
+		return 1, errors.New("Capture the original baseline and change the worktree before verification")
 	}
 	record, err := recordCheck(dir, r, key, obj{"state": "running", "fingerprint": before}, 0)
 	if err != nil {
@@ -229,6 +260,10 @@ func runCheck(dir string, r obj, key string, argv []string) (int, error) {
 		cmd.Dir = str(object(r["policy"])["root"])
 	}
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	capture := newOutput()
+	if kind == "equivalent" {
+		cmd.Stdout = capture
+	}
 	start := time.Now()
 	runErr := cmd.Run()
 	record["duration_ms"] = time.Since(start).Milliseconds()
@@ -237,6 +272,9 @@ func runCheck(dir string, r obj, key string, argv []string) (int, error) {
 	record["exit_code"], record["state"] = code, "failed"
 	if err == nil && after != before {
 		err = errors.New("Worktree changed during verification. Run the check again")
+	}
+	if err == nil && runErr == nil && kind == "equivalent" && (capture.n == 0 || baseline["sha256"] != capture.sum()) {
+		err = errors.New("Output differs from the baseline or is empty")
 	}
 	if err == nil && runErr == nil {
 		record["state"] = "passed"

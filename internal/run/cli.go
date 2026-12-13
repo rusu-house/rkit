@@ -94,8 +94,10 @@ func Run(name string, args []string) int {
 			switch cmd {
 			case "new":
 				return newSession(args)
-			case "verify":
-				return verifySession(args)
+			case "audit":
+				return auditSession(args)
+			case "baseline", "verify":
+				return verifySession(args, cmd == "baseline")
 			case "done", "cancel":
 				return finishSession(cmd, args)
 			}
@@ -104,7 +106,7 @@ func Run(name string, args []string) int {
 		needDir := spec.Pos != ""
 		// list and restore are routed to pr.Run. Shortcuts above are public only.
 		switch cmd {
-		case "list", "restore", "verify", "new", "done", "cancel":
+		case "list", "restore", "audit", "baseline", "verify", "new", "done", "cancel":
 			ok = false
 		}
 		dir, o, e := parse(args, spec, needDir)
@@ -177,6 +179,10 @@ func execute(cmd, dir string, o options) (v any, code int, err error) {
 		return assess(o)
 	case "sweep":
 		err = sweep(o)
+	case "metrics":
+		v, err = metrics(dir, o)
+	case "continue":
+		code, err = continueChecks(dir, o.all("--check"))
 	case "stats":
 		v, err = stats(o)
 	}
@@ -224,7 +230,7 @@ func newSession(args []string) int {
 		fmt.Fprintln(os.Stderr, usage)
 		return 2
 	}
-	dir, err := createSession(parsed.Pos[0], parsed.Values["--acceptance"], parsed.Values["--check"])
+	dir, err := newTask(parsed.Pos[0], options(parsed.Values))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, clean(err.Error()))
 		return 1
@@ -234,6 +240,10 @@ func newSession(args []string) int {
 }
 
 func createSession(goal string, acceptance, checks []string) (string, error) {
+	return newTask(goal, options{"--acceptance": acceptance, "--check": checks, "--trigger-json": {`{"type":"delivery.checks"}`}})
+}
+
+func newTask(goal string, supplied options) (string, error) {
 	cwd, err := os.Getwd()
 	if err != nil {
 		return "", err
@@ -249,10 +259,15 @@ func createSession(goal string, acceptance, checks []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	_, err = sessionInit(dir, options{
+	o := options{
 		"--run-id": {filepath.Base(dir)}, "--kind": {"task"}, "--cwd": {cwd},
-		"--objective": {goal}, "--acceptance": acceptance, "--check": checks, "--session-id": {core.CallerSession()},
-	})
+		"--objective": {goal}, "--trigger-json": supplied["--trigger-json"], "--acceptance": supplied["--acceptance"], "--check": supplied["--check"],
+		"--prove": supplied["--prove"], "--regression": supplied["--regression"], "--equivalent": supplied["--equivalent"], "--session-id": {core.CallerSession()},
+	}
+	for _, k := range proofKinds {
+		o["--check"] = append(o["--check"], o["--"+k]...)
+	}
+	_, err = sessionInit(dir, o)
 	if err != nil {
 		// Remove only an empty reservation. Preserve partially written records.
 		_ = os.Remove(dir)
