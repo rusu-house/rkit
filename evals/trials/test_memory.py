@@ -143,7 +143,6 @@ class MemoryReplay(TestCase):
         (repo/"package.json").write_text('{"scripts":{"test":"node --test"}}')
         for hook in ("memory-failure", "codex-hook"):
             self.assertEqual(cli(hook, event=npm)["hookSpecificOutput"]["additionalContext"], lookup)
-        before = cli("memory", "export")
         for suffix in ("", '# workspace notes\ndescription = "Manage workspace settings"\n'):
             (repo/"Cargo.toml").write_text('[package]\nname="local"\nversion="0.1.0"\n'+suffix)
             for hook, event in (("memory-failure", failed), ("codex-hook", codex)):
@@ -151,7 +150,7 @@ class MemoryReplay(TestCase):
                 self.assertEqual(cli(hook, event=cargo)["hookSpecificOutput"]["additionalContext"], lookup)
         before = cli("memory", "export")
         child = repo/"member"
-        subprocess.run(["git", "init", "-q", "--template=", child], env=env, check=True)
+        child.mkdir()
         (child/"package.json").write_text('{"scripts":{"test":"exit 1"}}')
         (repo/"package.json").write_text('{"workspaces":["member"],"scripts":{"test":"node --test"}}')
         (repo/".npmrc").write_text("workspaces=true\n")
@@ -171,12 +170,19 @@ class MemoryReplay(TestCase):
             excluded(args)
         (repo/"package.json").write_text('{"scripts":{"test":"node --test"}}')
         (repo/"Cargo.toml").write_text('[package]\nname="local"\nversion="0.1.0"\n')
-        for command in ("go test ./...", "npm test", "cargo test"):
-            excluded({"command": command})
         interrupted = dict(failed, session_id="interrupted", is_interrupt=True)
         for hook in ("memory-failure", "capture-failure"):
             self.assertEqual(cli(hook, event=interrupted), {})
         self.assertEqual(cli("memory", "export"), before)
+        (repo/"pyproject.toml").write_text("[tool.pytest.ini_options]")
+        link = repo/"tests"
+        link.symlink_to(other, target_is_directory=True)
+        for command in ("python3 -m unittest", "cargo test"):
+            excluded({"command": command})
+        link.unlink()
+        subprocess.run(["git", "init", "-q", "--template=", child], env=env, check=True)
+        for command in ("go test ./...", "npm test", "cargo test"):
+            excluded({"command": command})
         consent("approve", "--issue", "stale-check", "--failure", "wrong-target", "--agent")
         before = cli("memory", "export")
         prompt = dict(session_id="prompt", cwd=str(repo), hook_event_name="UserPromptSubmit",

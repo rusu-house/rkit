@@ -56,7 +56,7 @@ func (p project) isolatedTree() bool {
 		if err != nil {
 			return err
 		}
-		if time.Now().After(deadline) {
+		if d.Type()&fs.ModeSymlink != 0 || time.Now().After(deadline) {
 			return invalid
 		}
 		if strings.EqualFold(d.Name(), ".git") {
