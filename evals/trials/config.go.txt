@@ -1,0 +1,32 @@
+package main
+
+import "errors"
+
+type object = map[string]any
+
+var reads int
+var config object
+var loadErr, resolveErr error
+
+func Load() (object, error) {
+	reads++
+	return config, loadErr
+}
+
+func Resolve(role, profile, kind, model, effort string, local bool) ([]object, error) {
+	cfg, err := Load()
+	if err != nil {
+		return nil, err
+	}
+	return resolveConfigured(cfg, role, profile, kind, model, effort)
+}
+
+func resolveConfigured(cfg object, role, profile, kind, model, effort string) ([]object, error) {
+	if resolveErr != nil {
+		return nil, resolveErr
+	}
+	if role != "reviewer" || profile+kind+model+effort != "" {
+		return nil, errors.New("bad route")
+	}
+	return cfg["seats"].([]object), nil
+}

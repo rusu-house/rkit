@@ -1,0 +1,29 @@
+package main
+
+import (
+	"regexp"
+	"strings"
+)
+
+var fenceStart = regexp.MustCompile("^(?:>[ \t]*)*(?:(?:[-+*]|[0-9]+[.)])[ \t]+)?(```+|~~~+)")
+
+// Ignore examples only after a matching closing fence. An unmatched fence
+// must never hide all remaining findings.
+func skipExamples(lines []string) {
+	start := -1
+	fence := ""
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if start < 0 {
+			if m := fenceStart.FindStringSubmatch(trimmed); m != nil {
+				start, fence = i, m[1]
+			}
+			continue
+		}
+		end := strings.TrimLeft(trimmed, "> \t")
+		if strings.HasPrefix(end, fence) && strings.Trim(end, fence[:1]) == "" {
+			clear(lines[start : i+1])
+			start = -1
+		}
+	}
+}

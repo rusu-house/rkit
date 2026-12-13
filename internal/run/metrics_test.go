@@ -59,7 +59,7 @@ func TestMixedChecks(t *testing.T) {
 
 func TestLegacyEvidence(t *testing.T) {
 	const head = "0123456789012345678901234567890123456789"
-	r := obj{"kind": "task", "objective": "Verify " + head}
+	r := obj{"kind": "task", "objective": "Verify " + head, "trigger": obj{}}
 	s := obj{"state": "completed"}
 	if !measuredTask(r, s) {
 		t.Fatal("excluded by title")
@@ -76,6 +76,11 @@ func TestLegacyEvidence(t *testing.T) {
 	if measuredTask(r, s) {
 		t.Fatal("included legacy delivery")
 	}
+	r["trigger"] = "manual"
+	if !measuredTask(r, s) {
+		t.Fatal("excluded explicitly triggered legacy task")
+	}
+	r["trigger"] = obj{}
 	r["delivery_tag_supported"] = true
 	if !measuredTask(r, s) {
 		t.Fatal("excluded new task")

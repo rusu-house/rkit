@@ -23,9 +23,9 @@ Stop here for information sharing.
 
 ## Choose the work to hand off
 
-Work directly when collecting the evidence is cheaper than dispatch and integration. A bounded read-only question can use an available subagent if delegation is allowed. Check its evidence before relying on the conclusion.
+Keep short or tightly coupled tasks local. For independent work, weigh time saved against startup, integration and extra tokens. Use `rkit worker plan --help` when estimates are available. Include shared test runners and write paths as exclusive resources. A plan never authorizes delegation.
 
-Use a managed assignment for delegated writes, required independent reviews, or work needing a durable owner, separate environment or auditable report. Honor explicit agent choices. For a mixed setup, use the [selection rules](references/worker-routing.md#machine-local-selection-registry-defaults) to choose implementers and reviewers within policy. Give independent reviewers the same question without sharing their peers' conclusions. For batches, sample one item to estimate cost and check the oracle. Group independent items by shared inputs, keep overlapping edits with one writer, then expand only when the remaining work justifies it. Track item IDs and retry only missing results. Start with at most three workers.
+Use a managed assignment for delegated writes, required independent reviews, or work needing a durable owner, separate environment or auditable report. Honor explicit agent choices. For a mixed setup, use the [selection rules](references/worker-routing.md#machine-local-selection-registry-defaults) to choose implementers and reviewers within policy. Give independent reviewers the same question without sharing their peers' conclusions. For batches, sample one item and check the result. Keep one writer per shared path. Start with at most three workers. Verify reports and retry only missing results.
 
 ## Persist coordination facts
 

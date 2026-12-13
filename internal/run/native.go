@@ -32,10 +32,21 @@ func FinishNative(dir, id, report string, failure error) error {
 		if report == "" {
 			return errors.New("Empty agent report")
 		}
+		// A coordinator killed just after writing report.md can finish this
+		// assignment without another model call. Never trust a stray report.
+		w["pending_report_sha256"] = digest(report)
+		touch(s)
+		if err := save(dir, s); err != nil {
+			return err
+		}
 		failure = core.AtomicText(filepath.Join(dir, "report.md"), []byte(report))
 	}
+	delete(w, "pending_report_sha256")
 	if failure != nil {
 		summary, next = "Agent failed: "+failure.Error(), "Inspect the checkout before retrying worker exec"
+		if w["write"] == true {
+			next += " with --retry in a fresh copy"
+		}
 	} else {
 		w["report_sha256"] = digest(report)
 	}

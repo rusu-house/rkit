@@ -94,7 +94,14 @@ func (item observed) hints(outcome any) []string {
 		if truth(w["report_sha256"]) {
 			return []string{str(s["next_action"])}
 		}
-		return []string{fmt.Sprintf("Inspect the failure before retrying in a fresh checkout: %s worker exec %s --role %s --kind %s", exe, dir, quote(str(w["role"])), quote(str(w["kind"])))}
+		if truth(w["from_assignment"]) || truth(w["task_class"]) {
+			return []string{"Inspect the checkout before repeating the original worker exec command, including --from or --task-class. Add --retry for a failed implementation."}
+		}
+		flag := ""
+		if w["write"] == true {
+			flag = " --retry"
+		}
+		return []string{fmt.Sprintf("Inspect the failure and checkout before retrying in a fresh copy: %s worker exec %s --role %s --kind %s%s", exe, dir, quote(str(w["role"])), quote(str(w["kind"])), flag)}
 	}
 	var next []string
 	for _, q := range item.Questions {
