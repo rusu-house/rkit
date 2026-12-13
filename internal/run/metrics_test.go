@@ -68,7 +68,7 @@ func TestLegacyEvidence(t *testing.T) {
 	if measuredTask(r, s) {
 		t.Fatal("included legacy delivery")
 	}
-	r["explicit_trigger_type"] = true
+	s["verified_snapshot"] = "snapshot"
 	if !measuredTask(r, s) {
 		t.Fatal("excluded new task")
 	}
@@ -82,6 +82,10 @@ func TestLegacyEvidence(t *testing.T) {
 		}
 		if sameProbe(r, s, "check-fix", []string{"oracle", "other"}, "other") {
 			t.Fatal("different args")
+		}
+		s[group] = obj{"check-fix": obj{"launched": false, "program": "", "state": "failed", "exit_code": -1}}
+		if sameProbe(r, s, "check-fix", []string{"./independent-test"}, "other") {
+			t.Fatal("unavailable check")
 		}
 		delete(s, group)
 	}

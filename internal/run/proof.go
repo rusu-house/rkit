@@ -245,6 +245,9 @@ func sameProbe(r, s obj, check string, argv []string, id string) bool {
 	// Legacy records cannot establish independence by resolving today's PATH.
 	for _, group := range []string{"verification", "baselines"} {
 		if record, ok := object(s[group])[check]; ok {
+			if object(record)["launched"] == false {
+				continue
+			}
 			previous := str(object(record)["program"])
 			if previous == "" || id == "" || previous == id {
 				return true

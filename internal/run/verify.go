@@ -276,6 +276,7 @@ func runCheck(dir string, r obj, key string, argv []string, resume bool) (int, e
 	record["program"] = programID(cmd)
 	start := time.Now()
 	runErr := cmd.Run()
+	record["launched"] = cmd.ProcessState != nil
 	record["duration_ms"] = time.Since(start).Milliseconds()
 	code := cmd.ProcessState.ExitCode()
 	after, err := checkSnapshot(r)

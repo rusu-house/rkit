@@ -17,7 +17,7 @@ func measuredTask(r, s obj) bool {
 	if r["kind"] != "task" || truth(r["parent_run_dir"]) || trigger["type"] == "delivery.checks" {
 		return false
 	}
-	if r["explicit_trigger_type"] != true && len(trigger) == 0 && s["state"] == "completed" {
+	if s["verified_snapshot"] == nil && r["proofs"] == nil && len(array(r["acceptance_criteria"])) == 0 && len(trigger) == 0 && s["state"] == "completed" {
 		head, ok := strings.CutPrefix(str(r["objective"]), "Verify ")
 		if ok && (len(head) == 40 || len(head) == 64) && s["summary"] == "Delivery checks passed for "+head {
 			_, err := hex.DecodeString(head)
