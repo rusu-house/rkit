@@ -237,10 +237,33 @@ func programID(cmd *exec.Cmd) string {
 	return digest(fmt.Sprintf("%d:%d", st.Dev, st.Ino))
 }
 
+// Preserve identities across retries, including when a later launch fails.
+// An empty identity means a legacy execution could not be identified.
+func rememberProbe(s obj, key string, previous obj) {
+	if previous == nil || previous["launched"] == false {
+		return
+	}
+	history := object(s["previous_programs"])
+	if history == nil {
+		history = obj{}
+		s["previous_programs"] = history
+	}
+	ids := object(history[key])
+	if ids == nil {
+		ids = obj{}
+		history[key] = ids
+	}
+	ids[str(previous["program"])] = true
+}
+
 func sameProbe(r, s obj, check string, argv []string, id string) bool {
 	words, ok := agents.Words(check)
 	if !ok || len(words) == 0 || len(argv) == 0 || !slices.Equal(words[1:], argv[1:]) {
 		return false
+	}
+	ids := object(object(s["previous_programs"])[check])
+	if ids[""] == true || ids[id] == true || (id == "" && len(ids) > 0) {
+		return true
 	}
 	// Legacy records cannot establish independence by resolving today's PATH.
 	for _, group := range []string{"verification", "baselines"} {

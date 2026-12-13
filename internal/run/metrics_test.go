@@ -68,7 +68,7 @@ func TestLegacyEvidence(t *testing.T) {
 	if measuredTask(r, s) {
 		t.Fatal("included legacy delivery")
 	}
-	s["verified_snapshot"] = "snapshot"
+	r["delivery_tag_supported"] = true
 	if !measuredTask(r, s) {
 		t.Fatal("excluded new task")
 	}
@@ -88,5 +88,22 @@ func TestLegacyEvidence(t *testing.T) {
 			t.Fatal("unavailable check")
 		}
 		delete(s, group)
+	}
+}
+
+func TestAuditAfterRetries(t *testing.T) {
+	s := obj{"verification": obj{"probe": obj{"launched": false}}}
+	rememberProbe(s, "probe", obj{"program": "first"})
+	rememberProbe(s, "probe", obj{"program": "second"})
+	rememberProbe(s, "probe", obj{"launched": false})
+	t.Setenv("PATH", t.TempDir())
+	for _, id := range []string{"first", "second", "third"} {
+		if sameProbe(obj{}, s, "probe", []string{"./oracle"}, id) != (id != "third") {
+			t.Fatal(id)
+		}
+	}
+	rememberProbe(s, "probe", obj{"exit_code": 0})
+	if !sameProbe(obj{}, s, "probe", []string{"./oracle"}, "third") {
+		t.Fatal("unknown legacy program")
 	}
 }

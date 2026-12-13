@@ -260,10 +260,6 @@ func runCheck(dir string, r obj, key string, argv []string, resume bool) (int, e
 	if resume && (previous["state"] == "failed" || previous["state"] == "running") {
 		pending["retry"] = true
 	}
-	record, err := recordCheck(dir, r, key, pending, 0)
-	if err != nil {
-		return 1, err
-	}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	if projectCommand(r, key) {
 		cmd.Dir = str(object(r["policy"])["root"])
@@ -273,7 +269,11 @@ func runCheck(dir string, r obj, key string, argv []string, resume bool) (int, e
 	if kind == "equivalent" {
 		cmd.Stdout = capture
 	}
-	record["program"] = programID(cmd)
+	pending["program"] = programID(cmd)
+	record, err := recordCheck(dir, r, key, pending, 0)
+	if err != nil {
+		return 1, err
+	}
 	start := time.Now()
 	runErr := cmd.Run()
 	record["launched"] = cmd.ProcessState != nil
@@ -328,6 +328,7 @@ func recordCheck(dir string, r obj, key string, record obj, started int64) (obj,
 	}
 	touch(s)
 	if started == 0 {
+		rememberProbe(s, key, object(results[key]))
 		record["started_revision"], record["attempt"] = rev(s), attempt(s)
 	} else if number(object(results[key])["started_revision"], -1) != started || number(record["attempt"], -1) != attempt(s) {
 		return nil, ErrRevisionChanged
