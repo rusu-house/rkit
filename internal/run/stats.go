@@ -77,6 +77,7 @@ func (e elapsed) report(kind string) obj {
 }
 
 type tally struct {
+	observations                                                      map[string]int64
 	checks                                                            map[string]int64
 	since                                                             time.Time
 	questions, reports                                                elapsed
@@ -127,6 +128,9 @@ func (t *tally) count(r, s obj, log []obj, now time.Time) {
 		}
 		if !t.inside(entry["at"]) {
 			continue
+		}
+		if entry["type"] == "run.transition" && entry["state"] == "completed" {
+			t.observe(object(entry["observation"]))
 		}
 		if entry["type"] == "session.check" {
 			result := object(entry["result"])
@@ -297,6 +301,9 @@ func stats(o options) (obj, error) {
 	}
 	t.outcomes["stuck"], t.outcomes["stuck_with_options_unprompted"] = t.stuck, t.withOptions
 	result := obj{"window_days": days, "runs": obj{"execution": t.execution, "coordination": t.coordination}, "reports": t.reports.report("handoff"), "questions": t.questions.report("handoff"), "outcomes": t.outcomes, "stalls": stalls, "gaps": mergeGaps(gaps), "coordinator_stops": obj{"held": held, "left": left}, "components": components, "durations": durations, "now": obj{"parents_unintegrated_over_7_days": t.unintegrated, "running_silent_over_60_minutes": t.silent}}
+	if t.observations != nil {
+		result["observe"] = t.observations
+	}
 	if t.checks != nil {
 		result["verification"] = t.checks
 	}

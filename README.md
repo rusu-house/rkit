@@ -104,6 +104,8 @@ rkit session done "$dir" "ログインの回帰テストに合格"
 {"mode":"observe","checks":["make check"],"inputs":["Makefile"]}
 ```
 
+必須化の影響を調べるには、`observe` で運用してから `rkit session stats --days 7` を実行します。`observe` 欄には、完了時点で合格した件数（`pass`）、完了を保留するはずだった件数（`would_block`）、判定できなかった件数（`unknown`）が表示されます。未実行（`checks_pending`）や、変更後に再実行していない検査（`checks_stale`）は検査ごとに数えます。集計はローカルの全プロジェクトが対象です。
+
 `session new` と `session init --kind task` は、手元の `origin/HEAD`（未設定なら `origin/main`）を参照します。どちらもなければ共通の検査は適用されません。開始前に `git fetch origin` で更新してください。作業ブランチで設定を書き換えても、適用中の検査は変わりません。
 
 - `observe` では結果を記録し、未実行や失敗でも完了できます。`--check` で明示した検査は常に必須です。

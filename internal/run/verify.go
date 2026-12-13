@@ -125,10 +125,13 @@ func requireChecks(r, s obj) error {
 	if os.Getenv("AI_HARNESS_RUN_DIR") != "" {
 		return errors.New("Only the coordinator can accept checks")
 	}
-	if n, opt := CheckCounts(r); n == 0 && opt > 0 {
-		return nil
-	}
 	snapshot, err := checkSnapshot(r)
+	if data := observation(r, s, snapshot, err); data != nil {
+		s["observation"] = data
+		if n, opt := CheckCounts(r); n == 0 && opt > 0 {
+			return nil
+		}
+	}
 	if err != nil {
 		return err
 	}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -416,6 +417,32 @@ func TestProjectVerification(t *testing.T) {
 	call(0, "done", dir, "no checks")
 	if out := call(0, "stats"); !strings.Contains(out, "duration_ms") || !strings.Contains(out, "failed") {
 		t.Fatal(out)
+	}
+	publish(`{"mode":"observe","checks":["true"]}`)
+	dir = call(0, "new", "stale")
+	call(0, "verify", dir, "--", "true")
+	write("source", "edit")
+	call(0, "done", dir, "stale but optional")
+	dir = call(0, "new", "pass")
+	call(0, "verify", dir, "--", "true")
+	call(0, "done", dir, "pass")
+	publish(`{"mode":"observe","checks":["true"],"inputs":["absent"]}`)
+	dir = call(0, "new", "missing input")
+	call(0, "verify", dir, "--", "true")
+	call(0, "done", dir, "advisory")
+	dir = call(0, "new", "unavailable")
+	// Missing checkout context must not block an advisory-only session.
+	if got := invoke(t, t.TempDir(), candidate, "", "session", "done", dir, "outside project"); got.code != 0 {
+		t.Fatal(got)
+	}
+	var stats struct{ Observe map[string]int }
+	if err := json.Unmarshal([]byte(call(0, "stats", "--days", "7")), &stats); err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]int{"sessions": 6, "checks_pending": 2, "checks_stale": 1, "checks_failed": 1, "checks_passed": 3, "policy_changed": 3, "would_block": 4, "pass": 1, "unknown": 1} {
+		if stats.Observe[key] != want {
+			t.Fatalf("%s want %d: %v", key, want, stats.Observe)
+		}
 	}
 	publish(`{"mode":"enforce","mode":"off"}`)
 	call(1, "new", "invalid")
