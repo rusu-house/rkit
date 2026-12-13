@@ -21,7 +21,7 @@ case "$input" in
 esac
 case "$0" in
  */codex)
- case "$*" in *"-a never "*"default_permissions="*"exec --ephemeral --json -"*) ;; *) exit 2;; esac
+ case "$*" in *"-a never "*"default_permissions="*"-c approval_policy=never exec --ephemeral --json -"*) ;; *) exit 2;; esac
  echo '{"type":"item.completed","item":{"type":"agent_message","text":"previous evidence"}}'
  echo '{"type":"turn.completed"}' ;;
  */claude)
