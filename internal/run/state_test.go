@@ -189,3 +189,35 @@ func TestRejectedChangesLeaveNoTrace(t *testing.T) {
 		})
 	}
 }
+
+func TestOlderCheckCannotOverwriteNewerFailure(t *testing.T) {
+	dir := newRun(t)
+	r, err := readRun(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := func() obj {
+		t.Helper()
+		result, err := recordCheck(dir, r, "test", obj{"state": "running", "fingerprint": "snapshot"}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	first, second := start(), start()
+	finish := func(record obj, state string, code int) error {
+		record["state"], record["exit_code"] = state, code
+		_, err := recordCheck(dir, r, "test", record, number(record["started_revision"], -1))
+		return err
+	}
+	if err := finish(second, "failed", 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := finish(first, "passed", 0); !errors.Is(err, ErrRevisionChanged) {
+		t.Fatalf("late completion: %v", err)
+	}
+	s, err := status(dir)
+	if err != nil || object(object(s["verification"])["test"])["state"] != "failed" {
+		t.Fatalf("%v %v", s, err)
+	}
+}

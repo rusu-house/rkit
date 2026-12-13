@@ -165,6 +165,11 @@ func transition(dir string, r, s obj, o options, worker any, outcome obj) error 
 			s["children"] = children
 		}
 	}
+	if target == "completed" && s["state"] != target && r["checks"] != nil {
+		if err := requireChecks(r, s); err != nil {
+			return err
+		}
+	}
 	if Terminal(s["state"]) && s["state"] != target {
 		return fmt.Errorf("Cannot transition a terminal session from %s to %s", s["state"], target)
 	}

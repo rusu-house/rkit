@@ -146,6 +146,8 @@ func (t Topic) afterGroupArgs(argv []string) []string {
 func option(flag string) string {
 	var value string
 	switch flag {
+	case "--check":
+		value = "COMMAND"
 	case "--cwd", "--root", "--run-dir", "--parent-run-dir", "--skills", "--worktree":
 		value = "DIR"
 	case "--target", "--plan", "--context", "--file", "--instructions", "--report", "--settings", "--config", "--question-file":

@@ -94,6 +94,8 @@ func Run(name string, args []string) int {
 			switch cmd {
 			case "new":
 				return newSession(args)
+			case "verify":
+				return verifySession(args)
 			case "done", "cancel":
 				return finishSession(cmd, args)
 			}
@@ -102,7 +104,7 @@ func Run(name string, args []string) int {
 		needDir := spec.Pos != ""
 		// list and restore are routed to pr.Run. Shortcuts above are public only.
 		switch cmd {
-		case "list", "restore", "new", "done", "cancel":
+		case "list", "restore", "verify", "new", "done", "cancel":
 			ok = false
 		}
 		dir, o, e := parse(args, spec, needDir)
@@ -212,7 +214,7 @@ func finishSession(action string, args []string) int {
 // Keep the on-disk run ID separate from the agent conversation that owns it.
 func newSession(args []string) int {
 	spec, _ := Session.Child("new")
-	const usage = `Usage: rkit session new "GOAL" [--acceptance TEXT]`
+	const usage = `Usage: rkit session new "GOAL" [--acceptance TEXT] [--check COMMAND]`
 	parsed, err := spec.Parse(args, argparser.Strict)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -222,7 +224,7 @@ func newSession(args []string) int {
 		fmt.Fprintln(os.Stderr, usage)
 		return 2
 	}
-	dir, err := createSession(parsed.Pos[0], parsed.Values["--acceptance"])
+	dir, err := createSession(parsed.Pos[0], parsed.Values["--acceptance"], parsed.Values["--check"])
 	if err != nil {
 		fmt.Fprintln(os.Stderr, clean(err.Error()))
 		return 1
@@ -231,7 +233,7 @@ func newSession(args []string) int {
 	return 0
 }
 
-func createSession(goal string, acceptance []string) (string, error) {
+func createSession(goal string, acceptance, checks []string) (string, error) {
 	cwd, err := os.Getwd()
 	if err != nil {
 		return "", err
@@ -249,7 +251,7 @@ func createSession(goal string, acceptance []string) (string, error) {
 	}
 	_, err = Init(dir, options{
 		"--run-id": {filepath.Base(dir)}, "--kind": {"task"}, "--cwd": {cwd},
-		"--objective": {goal}, "--acceptance": acceptance, "--session-id": {core.CallerSession()},
+		"--objective": {goal}, "--acceptance": acceptance, "--check": checks, "--session-id": {core.CallerSession()},
 	})
 	if err != nil {
 		// Remove only an empty reservation. Preserve partially written records.
