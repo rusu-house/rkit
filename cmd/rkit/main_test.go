@@ -231,7 +231,7 @@ resume config session inbox worker review pr layout doctor`
 	}
 	if ref := os.Getenv("RKIT_REFERENCE"); ref != "" {
 		legacy := invoke(t, t.TempDir(), ref, "", "--list-commands")
-		if legacy.code != 0 || legacy.stdout == "" || !strings.HasPrefix(got.stdout, legacy.stdout) {
+		if legacy.code != 0 || legacy.stdout == "" || !strings.HasPrefix(got.stdout, strings.Replace(legacy.stdout, "harness-config\n", "rkit-config\n", 1)) {
 			t.Fatalf("legacy command list changed: %+v", legacy)
 		}
 	}
@@ -246,10 +246,14 @@ resume config session inbox worker review pr layout doctor`
 func TestImplicitLaunch(t *testing.T) {
 	for _, installed := range []bool{false, true} {
 		try := func(bin string) result {
+			prefix := "RKIT_"
+			if bin == os.Getenv("RKIT_REFERENCE") {
+				prefix = "AI_HARNESS_"
+			}
 			home := t.TempDir()
 			if installed {
 				script := "#!/bin/sh\nprintf 'argc=%s caller=%s session=%s\\n' \"$#\" \"$RKIT_CALLER_SESSION\" \"$CLAUDE_CODE_SESSION_ID\"\nexit 17\n"
-				if err := os.WriteFile(filepath.Join(home, "claude"), []byte(script), 0700); err != nil {
+				if err := os.WriteFile(filepath.Join(home, "claude"), []byte(strings.ReplaceAll(script, "RKIT_", prefix)), 0700); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -257,7 +261,7 @@ func TestImplicitLaunch(t *testing.T) {
 			defer cancel()
 			cmd := exec.CommandContext(ctx, bin)
 			cmd.Dir = home
-			cmd.Env = []string{"HOME=" + home, "PATH=" + home, "RKIT_ROOT=" + home, "RKIT_CALLER_SESSION=caller", "CLAUDE_CODE_SESSION_ID=old"}
+			cmd.Env = []string{"HOME=" + home, "PATH=" + home, prefix + "ROOT=" + home, prefix + "CALLER_SESSION=caller", "CLAUDE_CODE_SESSION_ID=old"}
 			var stdout, stderr bytes.Buffer
 			cmd.Stdout, cmd.Stderr = &stdout, &stderr
 			if err := cmd.Run(); err != nil && cmd.ProcessState == nil {

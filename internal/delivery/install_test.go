@@ -22,6 +22,15 @@ func isolatedHome(t *testing.T) string {
 	t.Setenv("RKIT_ROOT", filepath.Join(home, ".local/share/rkit"))
 	return home
 }
+func migratePrevious(t *testing.T, home string) {
+	t.Helper()
+	cmd := exec.Command("python3", "../../scripts/migrate.py", "--apply")
+	cmd.Env = []string{"HOME=" + home}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+}
+
 func TestPreviousInstall(t *testing.T) {
 	home := isolatedHome(t)
 	rust := os.Getenv("RKIT_REFERENCE")
@@ -32,7 +41,7 @@ func TestPreviousInstall(t *testing.T) {
 		t.Fatal("RKIT_REFERENCE must be absolute")
 	}
 	settings := filepath.Join(home, ".claude/settings.json")
-	ledger := filepath.Join(home, ".local/state/rkit/runs/repo/id/status.json")
+	ledger := filepath.Join(home, ".local/state/ai-harness/runs/repo/id/status.json")
 	for path, record := range map[string]object{settings: {"theme": "blue"}, ledger: {"state": "waiting", "revision": 14}} {
 		if err := core.AtomicJSON(path, record); err != nil {
 			t.Fatal(err)
@@ -41,7 +50,7 @@ func TestPreviousInstall(t *testing.T) {
 	runRust := func(verb string) {
 		cmd := exec.Command(rust, verb, "--agent=all")
 		cmd.Dir = home
-		cmd.Env = []string{"HOME=" + home, "RKIT_ROOT=" + os.Getenv("RKIT_ROOT"), "PATH=" + home}
+		cmd.Env = []string{"HOME=" + home, "AI_HARNESS_ROOT=" + filepath.Join(home, ".local/share/ai-harness"), "PATH=" + home}
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%s: %v\n%s", verb, err, out)
 		}
@@ -56,6 +65,11 @@ func TestPreviousInstall(t *testing.T) {
 		return b
 	}
 	previousTrust, previousState := read(trust), read(ledger)
+	migratePrevious(t, home)
+	ledger = filepath.Join(home, ".local/state/rkit/runs/repo/id/status.json")
+	if !bytes.Equal(previousState, read(ledger)) || !regular(filepath.Join(home, ".claude/.rkit-settings-baseline.json")) {
+		t.Fatal("migration did not preserve state and settings")
+	}
 	prefs, err := core.Object(settings)
 	if err != nil {
 		t.Fatal(err)

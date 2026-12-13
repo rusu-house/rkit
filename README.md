@@ -22,7 +22,7 @@ Codex の通常起動時は、フックの登録内容と承認状態をロー�
 
 ### ソースからインストールする場合
 
-Go 1.22 以上が必要です。以下は Codex だけを使う例です。すでにクローンしている場合は、リポジトリのルートで `cp -n` から始めてください。
+Go 1.22 以上が必要です。旧版を使っている場合は、クローン後、設定ファイルを作る前に[移行手順](#以前のバージョンからの移行)に進んでください。以下は Codex だけを使う新規インストールの例です。すでにクローンしている場合は、リポジトリのルートで `cp -n` から始めてください。
 
 ```sh
 git clone https://github.com/rusu-house/rkit.git
@@ -184,12 +184,13 @@ job=$(mktemp -d)
 ```sh
 python3 scripts/migrate.py          # 移行先を確認
 python3 scripts/migrate.py --apply
-# 従来のローカル設定を使う場合
-cp -n harness.local.json rkit.local.json
-./install.sh --config "$PWD/rkit.local.json"
+# 旧設定の実際の絶対パスに置き換える
+./install.sh --config /path/to/old-clone/harness.local.json
 ```
 
-別の設定ファイルを使っている場合は、コピーを省き、`--config` にそのパスを指定します。Claude Code のプラグインを登録していた場合は `--with-claude-plugin` を付けます。過去の作業記録とプラグインの参照を維持するため、作業記録と共有ファイルの旧ディレクトリには新しい保存先へのリンクを残します。再起動後に `rkit config` と `rkit session` で確認してください。
+別の場所にクローンした場合も、以前の設定ファイルを直接指定できます。旧クローンを削除する場合は、サンプルを作る前に旧設定を新しいクローンの `rkit.local.json` にコピーし、`./install.sh --config "$PWD/rkit.local.json"` を実行します。すでに同名のファイルがある場合は、内容を比較して使う設定を選んでください。
+
+Claude Code のプラグインを登録していた場合は `--with-claude-plugin` を付けます。過去の作業記録とプラグインの参照を維持するため、作業記録と共有ファイルの旧ディレクトリには新しい保存先へのリンクを残します。再起動後に `rkit config` と `rkit session` で確認してください。
 
 各プロジェクトの `.ai-harness/verification.json` と `.ai-harness/review.json` は `.rkit/` に移します。移行中は新しいファイルがない場合だけ旧版を読みます。Git の設定キーは `rkit.land` と `rkit.landCheck` に変更してください。
 

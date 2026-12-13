@@ -172,7 +172,7 @@ func TestFindingsReference(t *testing.T) {
 		t.Helper()
 		cmd := exec.Command(ref, append([]string{"review-gate", "findings"}, argv...)...)
 		cmd.Dir = root
-		cmd.Env = []string{"HOME=" + root, "PATH=" + root, "RKIT_STATE_DIR=" + root}
+		cmd.Env = []string{"HOME=" + root, "PATH=" + root, "AI_HARNESS_STATE_DIR=" + root}
 		want, err := cmd.CombinedOutput()
 		// Normalize wording changes without masking differences in the findings.
 		want = bytes.ReplaceAll(want, []byte("前の回の R1 と同じ ID が、別の指摘に使われています"), []byte("Finding ID R1 already refers to a different finding"))

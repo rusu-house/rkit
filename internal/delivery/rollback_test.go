@@ -112,11 +112,19 @@ func rollback(t *testing.T, previous, bin string) {
 	if err := core.AtomicJSON(config, object{"orchestrator": "codex"}); err != nil {
 		t.Fatal(err)
 	}
+	legacy := previous == os.Getenv("RKIT_REFERENCE")
+	legacyBin := filepath.Join(home, ".local/bin/ai-harness")
+	if legacy {
+		dir = filepath.Join(home, ".local/state/ai-harness/runs/repo/id")
+	}
 	call := func(exe string, args ...string) []byte {
 		t.Helper()
 		cmd := exec.Command(exe, args...)
 		cmd.Dir = home
 		cmd.Env = []string{"HOME=" + home, "PATH=" + home, "RKIT_ROOT=" + os.Getenv("RKIT_ROOT")}
+		if legacy && (exe == previous || exe == legacyBin) {
+			cmd.Env = []string{"HOME=" + home, "PATH=" + home, "AI_HARNESS_ROOT=" + filepath.Join(home, ".local/share/ai-harness")}
+		}
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%s %v: %v\n%s", exe, args, err, out)
@@ -125,8 +133,8 @@ func rollback(t *testing.T, previous, bin string) {
 	}
 	current := core.InstalledBin(home)
 	installed := current
-	if previous == os.Getenv("RKIT_REFERENCE") {
-		installed = filepath.Join(home, ".local/bin/ai-harness")
+	if legacy {
+		installed = legacyBin
 	}
 	original := installed
 	transition := func(state, revision string, opts ...string) {
@@ -149,6 +157,10 @@ func rollback(t *testing.T, previous, bin string) {
 	call(installed, "run-state", "init", dir, "--run-id", "id", "--kind", "test", "--objective", "verify", "--cwd", home)
 	transition("waiting", "0", "--increment-attempt", "--worker-json", `{"name":"w","assignment_id":"a"}`)
 	message := notify()
+	if legacy {
+		migratePrevious(t, home)
+		dir = filepath.Join(home, ".local/state/rkit/runs/repo/id")
+	}
 	suspended := files(t, dir)
 	call(bin, "install", "--agent=all")
 	unchanged(t, suspended)
@@ -180,6 +192,17 @@ func rollback(t *testing.T, previous, bin string) {
 	if original != current {
 		// The legacy installer cannot parse the newer shared/ asset manifest.
 		call(current, "uninstall", "--agent=all")
+		// The old installer rejects symlinks and needs the historical asset directory.
+		oldShare := filepath.Join(home, ".local/share/ai-harness")
+		if link, err := os.Readlink(oldShare); err != nil || link != "rkit" {
+			t.Fatal(link, err)
+		}
+		if err := os.Remove(oldShare); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(os.Getenv("RKIT_ROOT"), oldShare); err != nil {
+			t.Fatal(err)
+		}
 	}
 	call(recovery, "install", "--agent=all", "--config", config)
 	installed = original
