@@ -89,17 +89,25 @@ func (r reviewRun) rereview(a args.Args) error {
 	for _, check := range wanted {
 		path := filepath.Join(check.dir, "artifacts/re-review.md")
 		entry := object{"reviewer": check.ID, "run_dir": check.dir, "round": check.round}
-		response, err := check.ask(cwd, branch, path, note)
+		req := object{"reviewer": check.ID, "run_dir": check.dir, "round": check.round, "since": check.since, "head": head, "at": core.Timestamp()}
+		if over != "" {
+			req["over_limit"] = core.Sanitize(over, 500)
+		}
+		response, err := check.ask(cwd, branch, path, note, func(header string) error { req["report_header"] = header; return r.saveCoverage(req, "") })
 		if err != nil {
 			entry["error"] = core.Sanitize(err.Error(), 300)
 		} else {
 			entry["diff"], entry["brief"], entry["wake"] = check.diff, path, response["wake"]
-			req := object{"reviewer": check.ID, "run_dir": check.dir, "round": check.round, "since": check.since, "head": head, "at": core.Timestamp()}
-			if over != "" {
-				req["over_limit"] = core.Sanitize(over, 500)
+			if info := obj(response["external"]); info != nil {
+				delete(entry, "wake")
+				for key, v := range info {
+					entry[key] = v
+				}
 			}
-			if err := r.saveCoverage(req, ""); err != nil {
-				entry["error"] = "Request sent but could not be recorded. This round will not count for landing: " + core.Sanitize(err.Error(), 300)
+			if response["external"] == nil {
+				if err := r.saveCoverage(req, ""); err != nil {
+					entry["error"] = "Request sent but could not be recorded. This round will not count for landing: " + core.Sanitize(err.Error(), 300)
+				}
 			}
 		}
 		if entry["error"] != nil {
@@ -111,7 +119,7 @@ func (r reviewRun) rereview(a args.Args) error {
 	return result
 }
 
-func (c recheck) ask(cwd, branch, path, note string) (object, error) {
+func (c recheck) ask(cwd, branch, path, note string, record func(string) error) (object, error) {
 	guard, err := core.Lock(filepath.Join(c.dir, ".rereview.lock"), true)
 	if err != nil {
 		return nil, err
@@ -139,6 +147,9 @@ func (c recheck) ask(cwd, branch, path, note string) (object, error) {
 		if err != nil {
 			return nil, fmt.Errorf("Cannot fetch %s into the review copy: %w", short, err)
 		}
+		if !moved && w["external"] == true {
+			return nil, errors.New("Restore the external review checkout before retrying")
+		}
 		if moved {
 			files = "作業用コピーは `" + short + "` の内容に更新済み。"
 		} else {
@@ -157,6 +168,24 @@ func (c recheck) ask(cwd, branch, path, note string) (object, error) {
 	rev, err := strconv.ParseInt(fmt.Sprint(status["revision"]), 10, 64)
 	if err != nil {
 		return nil, callerError(err)
+	}
+	if obj(read(dir, "run.json")["trigger"])["external"] == true {
+		if w["external"] != true || w["private_review_copy"] != true {
+			return nil, errors.New("Restore the external review checkout before retrying")
+		}
+		next, err := externalWorker(dir, str(w["cwd"]), c.head, w)
+		if err != nil {
+			return nil, err
+		}
+		// A pending request must always have a durable coverage record.
+		// An interrupted preparation without a report cannot establish coverage.
+		if err = record(str(next["report_header"])); err != nil {
+			return nil, err
+		}
+		if _, err = run.PrepareExternalReview(dir, rev, brief, next); err != nil {
+			return nil, err
+		}
+		return object{"external": externalInfo(next, path)}, nil
 	}
 	result, err := dispatch.SendFollowup(dir, brief, rev, str(w["assignment_id"]), true)
 	if err != nil {

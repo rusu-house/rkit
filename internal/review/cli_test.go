@@ -135,6 +135,19 @@ func decode(t *testing.T, text string) any {
 	return value
 }
 
+// A quoted closing fence in a Markdown example must not hide the next
+// required finding, even when another example immediately follows it.
+const quotedEvidence = "```markdown\n> ```sh\n> echo test\n> ```\n```\n" +
+	"**R2 / 境界 / 必ず直す / sample.txt:2**\n別の証拠\n```\ntest\n```\n"
+
+func (s sandbox) verifySecondFinding(t *testing.T, parent string) {
+	t.Helper()
+	if msg := s.gate(t, 1, "finish", parent, "--summary", "one finding left"); !strings.Contains(msg, "open-must-fix") || !strings.Contains(msg, "claude-R2") {
+		t.Fatal(msg)
+	}
+	s.gate(t, 0, "dispose", parent, "claude-R2", "--deferred", "fixture: disposition recorded")
+}
+
 func TestReviewCLI(t *testing.T) {
 	s := newSandbox(t)
 	s.git(t, "init", "-q", "--template=", "-b", "main")
@@ -183,7 +196,7 @@ func TestReviewCLI(t *testing.T) {
 	if early := finish(1); !strings.Contains(early, "report.md") {
 		t.Fatal(early)
 	}
-	report := "DONE\n判定: 要修正 — 対象 " + first[:7] + "\n**R1 / 境界 / 必ず直す / `sample.txt:1`**\n失敗します。\n"
+	report := "DONE\n判定: 要修正 — 対象 " + first[:7] + "\n**R1 / 境界 / 必ず直す / `sample.txt:1`**\n失敗します。\n" + quotedEvidence
 	event, err := core.EncodeJSON(object{"session_id": "session", "last_assistant_message": report}, false)
 	if err != nil {
 		t.Fatal(err)
@@ -205,6 +218,7 @@ func TestReviewCLI(t *testing.T) {
 	}
 	fixed := s.commit(t, "fixed")
 	s.gate(t, 0, "dispose", parent, "claude-R1", "--fixed", fixed[:7])
+	s.verifySecondFinding(t, parent)
 	if msg := finish(1); !strings.Contains(msg, "unconfirmed-fix") {
 		t.Fatal(msg)
 	}
@@ -305,4 +319,138 @@ printf 'checked reviewed worktree\n'
 		}
 	}
 	t.Fatalf("no land receipt for %s in %v", head, paths)
+}
+
+func TestExternalReview(t *testing.T) {
+	s := newSandbox(t)
+	if err := os.Remove(filepath.Join(s.bin, "herdr")); err != nil {
+		t.Fatal(err)
+	}
+	s.git(t, "init", "-q", "--template=", "-b", "main")
+	base := s.commit(t, "base")
+	s.git(t, "remote", "add", "origin", ".")
+	s.git(t, "remote", "set-url", "--push", "origin", filepath.Join(s.root, "github.com/example/project.git"))
+	s.git(t, "update-ref", "refs/remotes/origin/main", base)
+	s.git(t, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+	s.git(t, "switch", "-qc", "feature")
+	first := s.commit(t, "change")
+	started := obj(decode(t, s.gate(t, 0, "start", "--external", "--full")))
+	parent := str(started["review_run"])
+	entry := obj(array(started["reviewers"])[0])
+	child := str(entry["run_dir"])
+	pending := func() []any { return array(obj(decode(t, s.gate(t, 0, "pending", parent)))["reviewers"]) }
+	header := str(entry["report_header"])
+	if obj(pending()[0])["report_header"] != header {
+		t.Fatal("pending changed request")
+	}
+	if header == "" || entry["kind"] != "claude" || !regular(str(entry["brief"])) || s.git(t, "-C", str(entry["checkout"]), "rev-parse", "HEAD") != first {
+		t.Fatal(entry)
+	}
+	file := filepath.Join(s.root, "response.md")
+	submit := func(code int, text string) {
+		t.Helper()
+		write(t, file, text)
+		s.gate(t, code, "finish", child, "--file", file, "--summary", "reviewed")
+	}
+	s.gate(t, 1, "finish", parent, "--summary", "early")
+	submit(1, "判定: 合格 — 対象 "+first)
+	submit(1, header+"\n判定: 合格 — 対象 "+base)
+	submit(1, header+"\n判定: 要修正 — 対象 "+first)
+	submit(1, header+"\n"+header+"-other\n判定: 合格 — 対象 "+first)
+	submit(1, header+"\n判定: 要修正 — 対象 "+first+"\n**R1.1 / 境界 / 必ず直す / sample.txt:1**\n**R2 / 任意 / sample.txt:2**")
+	sample := filepath.Join(str(entry["checkout"]), "sample.txt")
+	write(t, sample, "changed\n")
+	submit(1, header+"\n判定: 合格 — 対象 "+first)
+	s.git(t, "-C", str(entry["checkout"]), "add", "sample.txt")
+	write(t, sample, "change\n")
+	submit(1, header+"\n判定: 合格 — 対象 "+first)
+	s.git(t, "-C", str(entry["checkout"]), "add", "sample.txt")
+	submit(0, header+"\n判定: 要修正 — 対象 "+first+"\n**R1 / 境界 / 必ず直す / `sample.txt:1`**\n失敗します。\n"+quotedEvidence)
+	submit(1, header+"\n判定: 合格 — 対象 "+first)
+	s.gate(t, 1, "finish", parent, "--summary", "unresolved")
+	next := s.commit(t, "fixed")
+	s.gate(t, 0, "dispose", parent, "claude-R1", "--fixed", next)
+	s.verifySecondFinding(t, parent)
+	// Simulate an interrupted archive: the previous answer is in both places.
+	archive := filepath.Join(child, "followups", "interrupted")
+	for _, name := range []string{"report.md", "status.json"} {
+		data, err := os.ReadFile(filepath.Join(child, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(archive, name), string(data))
+	}
+	if n := len(rounds(child)); n != 1 {
+		t.Fatalf("duplicate report: %d", n)
+	}
+	asked := obj(decode(t, s.gate(t, 0, "rereview", parent)))
+	again := obj(array(asked["reviewers"])[0])
+	if obj(pending()[0])["report_header"] != again["report_header"] || again["report_header"] == header || !regular(str(again["brief"])) {
+		t.Fatal(again)
+	}
+	// The child has a new assignment but an old report may still exist.
+	old, err := os.ReadFile(filepath.Join(archive, "report.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(child, "report.md"), string(old))
+	if n := len(rounds(child)); n != 1 {
+		t.Fatalf("stale report: %d", n)
+	}
+	s.gate(t, 1, "finish", parent, "--summary", "not yet")
+	submit(1, header+"\n判定: 合格 — 対象 "+next)
+	submit(1, str(again["report_header"])+"\n"+header+"\n判定: 合格 — 対象 "+next)
+	submit(1, str(again["report_header"])+"\n判定: 要修正 — 対象 "+next+"\n| R1 | 閉じた |\n**R2.1 / 境界 / 必ず直す / sample.txt:1**")
+	if len(array(read(parent, requestsFile)["requests"])) != 1 {
+		t.Fatal("missing coverage for pending request")
+	}
+	submit(0, str(again["report_header"])+"\n判定: 合格 — 対象 "+next+"\n| R1 | 閉じた | 確認した |\n")
+	if result := obj(decode(t, s.gate(t, 0, "finish", parent, "--summary", "verified"))); result["reviewed_head"] != next {
+		t.Fatal(result)
+	}
+	if len(pending()) != 0 {
+		t.Fatal("completed request remains")
+	}
+	s.verifyLand(t, parent, base, next)
+}
+
+func TestExternalReportEvidence(t *testing.T) {
+	head := strings.Repeat("a", 64)
+	text := "判定: 要修正 — 対象 " + head + "\n```text\n**R2 / 任意 / sample.txt:1**\n```\n**R2 / 境界 / 必ず直す / sample.txt:2**"
+	report := parseReport(text, "test", 1)
+	if report.Target != head || len(report.Findings) != 1 || report.Findings[0].Severity != must {
+		t.Fatal(report)
+	}
+}
+
+func TestFindingsAroundExamples(t *testing.T) {
+	for _, prefix := range []string{"", "- ", "1. ", "> ", "* "} {
+		end := "  "
+		if prefix == "> " {
+			end = prefix
+		}
+		text := "判定: 要修正 — 対象 abcdef1\n**R1 / 境界 / 必ず直す / a.go:1**\n" + prefix + "```sh\n" + end + "**R2 / 任意 / demo.go:1**\n" + end + "```\n**R2 / 境界 / 必ず直す / a.go:2**"
+		got := parseReport(text, "test", 1)
+		if len(got.Findings) != 2 || got.Findings[1].Severity != must {
+			t.Fatal(prefix, got)
+		}
+	}
+}
+
+func TestFindingsAfterQuotedFences(t *testing.T) {
+	for _, prefix := range []string{"", "> ", "> > "} {
+		text := "判定: 要修正 — 対象 abcdef1\n**R1 / 境界 / 必ず直す / a.go:1**\n" + prefix + "```markdown\n" + prefix + "> ```sh\n" + prefix + "> echo test\n" + prefix + "> ```\n" + prefix + "```\n**R2 / 境界 / 必ず直す / a.go:2**\n```\ntest\n```"
+		got := parseReport(text, "test", 1)
+		if len(got.Findings) != 2 || got.Findings[1].Severity != must {
+			t.Fatal(prefix, got)
+		}
+	}
+}
+
+func TestFindingsBetweenSeparateQuotes(t *testing.T) {
+	text := "判定: 要修正 — 対象 abcdef1\n> ~~~sh\n> echo demo\n\n**R1 / 境界 / 必ず直す / a.go:1**\n\n> ~~~\n> sample\n> ~~~"
+	got := parseReport(text, "test", 1)
+	if len(got.Findings) != 1 || got.Findings[0].Severity != must {
+		t.Fatal(got)
+	}
 }

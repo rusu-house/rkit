@@ -84,6 +84,7 @@ func coordinator(explicit string) (string, error) {
 }
 
 type request struct {
+	external bool
 	diff
 	human                              object
 	root, pane, session, over, context string
@@ -156,9 +157,15 @@ func start(a args.Args) error {
 			return prev.limit(done)
 		}
 	}
-	req.pane, err = coordinator(a.Get("--coordinator-pane"))
-	if err != nil {
-		return err
+	req.external = a.Has("--external")
+	if req.external && a.Has("--coordinator-pane") {
+		return refuse("--external conflicts with --coordinator-pane")
+	}
+	if !req.external {
+		req.pane, err = coordinator(a.Get("--coordinator-pane"))
+		if err != nil {
+			return err
+		}
 	}
 	req.session = origin.CallerSession()
 	parent, err := req.create()

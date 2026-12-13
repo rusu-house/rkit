@@ -22,7 +22,7 @@ const (
 var (
 	conditions     = map[string]string{"目的が未達": must, "普段の操作": must, "境界": must, "特別な条件": should}
 	verdictLine    = regexp.MustCompile(`^[\s\p{Z}>*#-]*(?:(?:DONE|PARTIAL|BLOCKED)[\s\p{Z}]*[—–:：-]+[\s\p{Z}]*)?\**判定[\s\p{Z}*_]*[:：][\s\p{Z}*_]*(合格|要修正|判定不能)\**(?:$|[\s\p{Z}—–（(。、-])`)
-	targetLine     = regexp.MustCompile("対象[\\s\\p{Z}]*[:：]?[\\s\\p{Z}]*`?([0-9a-fA-F]{4,40})")
+	targetLine     = regexp.MustCompile("対象[\\s\\p{Z}]*[:：]?[\\s\\p{Z}]*`?([0-9a-fA-F]{4,})")
 	separator      = regexp.MustCompile(`[\s\p{Z}]+[/—–][\s\p{Z}]+|[\s\p{Z}]*·[\s\p{Z}]*|／|｜|\|`)
 	label          = regexp.MustCompile(`^[A-Z]{1,3}(?:\d{1,4}|\d{0,4}-[A-Z]{0,2}\d{1,3})$`)
 	location       = regexp.MustCompile(`[A-Za-z0-9_./-]+\.[A-Za-z0-9]+:\d+(?:-\d+)?`)
@@ -173,12 +173,48 @@ func parseHeading(line string) item {
 	return f
 }
 
+var fenceStart = regexp.MustCompile("^(?:>[ \t]*)*(?:(?:[-+*]|[0-9]+[.)])[ \t]+)?(```+|~~~+)")
+
+// Ignore examples through a matching closing fence or the end of their quote.
+func skipExamples(lines []string) {
+	start := -1
+	fence := ""
+	quoteDepth := 0
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		end := strings.TrimLeft(trimmed, "> \t")
+		depth := strings.Count(trimmed[:len(trimmed)-len(end)], ">")
+		// Leaving a blockquote ends its fenced example. Never pair the
+		// opening marker with one in a subsequent, unrelated quote.
+		if start >= 0 && depth < quoteDepth {
+			clear(lines[start:i])
+			start = -1
+		}
+		if start < 0 {
+			if m := fenceStart.FindStringSubmatch(trimmed); m != nil {
+				start, fence = i, m[1]
+				quoteDepth = depth
+			}
+			continue
+		}
+		// A quoted fence may be sample text inside an outer block.
+		if depth != quoteDepth {
+			continue
+		}
+		if strings.HasPrefix(end, fence) && strings.Trim(end, fence[:1]) == "" {
+			clear(lines[start : i+1])
+			start = -1
+		}
+	}
+}
+
 func parseReport(text, reviewer string, round int) report {
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	r := report{Closures: []mark{}, Findings: []item{}, Notes: []object{}}
 	var headings []heading
 	detailed := map[string]int{}
 	opening := 0
+	skipExamples(lines)
 	for i, line := range lines {
 		if r.Verdict == "" && opening < 5 && strings.TrimSpace(line) != "" && !strings.HasPrefix(line, "# ") {
 			opening++

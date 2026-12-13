@@ -60,7 +60,16 @@ func (r reviewRun) finish(a args.Args) error {
 	result := object{"run_dir": r.dir, "state": "completed"}
 	var evidence []string
 	if r.execution() {
-		if err := r.saveReport(a); err != nil {
+		if r.trigger["external"] == true {
+			guard, err := core.Lock(filepath.Join(r.dir, ".rereview.lock"), true)
+			if err != nil {
+				return err
+			}
+			defer guard.Close()
+			if err := r.importExternal(a); err != nil {
+				return err
+			}
+		} else if err := r.saveReport(a); err != nil {
 			return err
 		}
 		evidence = append(evidence, "report.md")
@@ -86,8 +95,12 @@ func (r reviewRun) finish(a args.Args) error {
 				return refusal(explain(r.dir, reasons))
 			}
 		}
+		covered := r.covered()
+		if r.trigger["external"] == true && (covered == "" || covered != r.tip()) {
+			return refuse("External reviews do not cover the current commit. Check pending requests and run review rereview.")
+		}
 		summary := r.atFinish(unverified)
-		result["findings"], result["reviewed_head"] = summary, r.covered()
+		result["findings"], result["reviewed_head"] = summary, covered
 		if a.Has("--unverified") && summary["error"] != nil {
 			return refuse("Cannot finish review. Failed to record --unverified reason: %s", summary["error"])
 		}

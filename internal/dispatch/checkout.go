@@ -53,7 +53,8 @@ func Advance(source, dir, head string) (bool, error) {
 	return err == nil, nil
 }
 
-func checkout(source, dir string, trigger object) error {
+// ReviewCheckout prepares an isolated checkout at the requested review commit.
+func ReviewCheckout(source, dir string, trigger object) error {
 	head, base := str(trigger["head"]), str(trigger["base_sha"])
 	if !commitID.MatchString(head) || !commitID.MatchString(base) {
 		return unknownCommit

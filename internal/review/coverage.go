@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 const requestsFile = "artifacts/rereview.json"
@@ -57,6 +58,13 @@ func (r reviewRun) reach(requests []any, rv reviewer) []string {
 			continue
 		}
 		head := str(req["head"])
+		if r.trigger["external"] == true {
+			receipt := str(req["report_header"])
+			text, err := readText(filepath.Join(rv.dir, rv.Rounds[n-1].Report))
+			if err != nil || receipt == "" || !strings.HasPrefix(text, "# "+receipt+"\n") || !strings.HasPrefix(head, rv.Rounds[n-1].Target) {
+				continue
+			}
+		}
 		if slices.Contains(heads, str(req["since"])) && !slices.Contains(heads, head) {
 			heads = append(heads, head)
 		}

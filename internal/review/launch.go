@@ -3,6 +3,7 @@ package review
 import (
 	assets "ai-harness"
 	"ai-harness/internal/core"
+	"ai-harness/internal/dispatch"
 	"ai-harness/internal/run"
 	"errors"
 	"fmt"
@@ -71,6 +72,9 @@ func (q request) parent() (string, error) {
 	}
 	trigger := q.trigger()
 	trigger["reviewer_slots"] = slots
+	if q.external {
+		trigger["external"] = true
+	}
 	if q.over != "" {
 		trigger["over_limit"] = core.Sanitize(q.over, 500)
 	}
@@ -104,8 +108,14 @@ func (q request) launch(parent string) error {
 		if err != nil {
 			entry["kind"] = route["kind"]
 			entry["error"] = core.Sanitize(err.Error(), 300)
-			entry["retry"] = quote(executable()) + " worker start " + quote(dir) + " --role reviewer"
+			if !q.external {
+				entry["retry"] = quote(executable()) + " worker start " + quote(dir) + " --role reviewer"
+			}
 			result = refusal("")
+		} else if q.external {
+			for k, v := range worker {
+				entry[k] = v
+			}
 		} else {
 			for _, key := range []string{"kind", "model", "effort", "pane_id", "name"} {
 				entry[key] = worker[key]
@@ -126,6 +136,9 @@ func (q request) launchChild(parent, id string, i int, scope string) (object, er
 	}
 	trigger := q.trigger()
 	trigger["worker_routing"], trigger["focus"] = q.team[i], q.focus[i]
+	if q.external {
+		trigger["external"] = true
+	}
 	err := q.init(id, filepath.Join(q.root, parent), objective, "報告の先頭（終了ステータスを 1 行目に書く場合はその次の行）に判定（合格・要修正・判定不能）があり、指摘ごとに ID・重大度・path:line・証拠がある報告", trigger)
 	if err != nil {
 		return nil, err
@@ -141,6 +154,13 @@ func (q request) launchChild(parent, id string, i int, scope string) (object, er
 	}
 	if err := core.AtomicText(guide, []byte("重点: "+focus+"\n\n"+playbook("first-review"))); err != nil {
 		return nil, err
+	}
+	if q.external {
+		target := filepath.Join(dir, "checkout")
+		if err := dispatch.ReviewCheckout(q.cwd, target, trigger); err != nil {
+			return nil, err
+		}
+		return externalAssignment(dir, target, q.head, filepath.Join(dir, "run.json"), q.team[i])
 	}
 	data, err := exec.Command(executable(), "dispatch-worker", "dispatch", dir, "--role", "reviewer", "--coordinator-pane", q.pane).Output()
 	if failure, ok := err.(*exec.ExitError); ok {

@@ -139,11 +139,32 @@ func rounds(child string) []string {
 		return cmp.Or(cmp.Compare(a.rev, b.rev), cmp.Compare(a.at, b.at), cmp.Compare(a.path, b.path))
 	})
 	var paths []string
+	// A crash between preserving and removing the previous report can
+	// leave two files for one assignment. Only count completed, matching
+	// receipts once, even if the new status has already been published.
+	external := obj(read(child, "run.json")["trigger"])["external"] == true
+	seen := map[string]bool{}
+	add := func(path string) {
+		if external {
+			dir := filepath.Dir(filepath.Join(child, path))
+			status := read(dir, "status.json")
+			header := str(obj(status["worker"])["report_header"])
+			if status["state"] != "completed" || header == "" || seen[header] {
+				return
+			}
+			text, err := readText(filepath.Join(child, path))
+			if err != nil || !strings.HasPrefix(text, "# "+header+"\n") {
+				return
+			}
+			seen[header] = true
+		}
+		paths = append(paths, path)
+	}
 	for _, entry := range old {
-		paths = append(paths, entry.path)
+		add(entry.path)
 	}
 	if regular(filepath.Join(child, "report.md")) {
-		paths = append(paths, "report.md")
+		add("report.md")
 	}
 	return paths
 }

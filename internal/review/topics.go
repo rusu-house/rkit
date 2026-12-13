@@ -8,12 +8,16 @@ var ReviewCLI = args.Topic{Name: "review", Summary: "Assess changes and manage c
 	Children: []args.Topic{
 		{Name: "start", Summary: "Request review of committed changes",
 			Values:   "--cwd --base --context --coordinator-pane --focus --reviewer --over-limit",
-			Switches: "--full --playbook",
-			Notes: `Run in Herdr for independent review. Use --full for all reviewers or --reviewer AGENT|auto.
+			Switches: "--full --playbook --external",
+			Notes: `Run in Herdr or use --external to prepare copies for independent agents without starting them.
+With --external, give each reviewer its checkout and brief. Keep the report_header as the first line of its report.
+Recover outstanding requests with review pending PARENT.
+Import each report with review finish CHILD --file FILE --summary TEXT. Finish the parent after resolving findings. Use --full for all reviewers or --reviewer AGENT|auto.
 With --focus supply one value per reviewer, comma-separated: read or run.
 Use --over-limit only with the user's approval to continue.`,
 			Example: "rkit review start --base origin/main --full",
 		},
+		{Name: "pending", Summary: "Show outstanding external review requests without resending them", Pos: "DIR", Example: `rkit review pending "$parent"`},
 		{Name: "assess", Summary: "Check whether a human review is needed",
 			Values:  "--cwd --base",
 			Notes:   "Exit 1 means a human review is required. Check the enforcement setting in the result.",

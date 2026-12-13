@@ -11,6 +11,17 @@ import (
 // A follow-up invalidates the existing report. Preserve the child and closed
 // parent snapshots before moving either run out of its completed state.
 func PrepareFollowup(dir string, expectedRevision int64, identity obj, brief string, reopenParent bool) (obj, error) {
+	return prepareFollowup(dir, expectedRevision, identity, brief, reopenParent, nil)
+}
+
+// PrepareExternalReview preserves the same round history without claiming delivery to a pane.
+func PrepareExternalReview(dir string, expectedRevision int64, brief string, next obj) (obj, error) {
+	if next == nil {
+		return nil, errors.New("Missing review assignment")
+	}
+	return prepareFollowup(dir, expectedRevision, nil, brief, true, next)
+}
+func prepareFollowup(dir string, expectedRevision int64, identity obj, brief string, reopenParent bool, external obj) (obj, error) {
 	r, err := readRun(dir)
 	if err != nil {
 		return nil, err
@@ -52,9 +63,8 @@ func PrepareFollowup(dir string, expectedRevision int64, identity obj, brief str
 	if err != nil {
 		return nil, err
 	}
-	current, e := ContextIdentity(s)
 	outcome := object(s["followup_request"])["outcome"]
-	if mode(r) != "execution" || !slices.Contains([]string{"completed", "blocked", "waiting"}, str(s["state"])) || rev(s) != expectedRevision || e != nil || !reflect.DeepEqual(current, identity) || outcome == "pending" || outcome == "uncertain" {
+	if mode(r) != "execution" || !slices.Contains([]string{"completed", "blocked", "waiting"}, str(s["state"])) || rev(s) != expectedRevision || outcome == "pending" || outcome == "uncertain" {
 		return nil, errors.New("Cannot safely send a follow-up to this session")
 	}
 	id := str(r["run_id"])
@@ -62,7 +72,13 @@ func PrepareFollowup(dir string, expectedRevision int64, identity obj, brief str
 		return nil, errors.New("Child identity differs from the parent record")
 	}
 	session, worker := object(s["worker_session"]), object(s["worker"])
-	if !truth(session["session_id"]) || !reflect.DeepEqual(session["assignment_id"], worker["assignment_id"]) || worker["dispatch_phase"] != "assigned" {
+	if external != nil {
+		if object(r["trigger"])["external"] != true || object(r["trigger"])["type"] != "local.review" || parent == "" || worker["external"] != true || s["state"] != "completed" {
+			return nil, errors.New("Expected a completed external review")
+		}
+	} else if current, e := ContextIdentity(s); e != nil || !reflect.DeepEqual(current, identity) {
+		return nil, errors.New("Cannot safely send a follow-up to this session")
+	} else if !truth(session["session_id"]) || !reflect.DeepEqual(session["assignment_id"], worker["assignment_id"]) || worker["dispatch_phase"] != "assigned" {
 		return nil, errors.New("Missing delivery record for the existing session")
 	}
 	token, err := core.UUID()
@@ -85,9 +101,18 @@ func PrepareFollowup(dir string, expectedRevision int64, identity obj, brief str
 		delete(s, k)
 	}
 	touch(s)
-	s["state"], s["actor"], s["summary"], s["next_action"] = "waiting", "coordinator", "Follow-up saved in inbox", "Worker acknowledged inbox delivery"
+	s["state"], s["actor"] = "waiting", "coordinator"
 	s["lease_owner"], s["lease_expires_at"] = nil, nil
-	s["followup_request"] = obj{"token": token, "session_id": session["session_id"], "outcome": "pending", "delivery": "inbox", "requested_at": core.Timestamp(), "brief": brief, "archive": archived}
+	request := obj{"token": token, "requested_at": core.Timestamp(), "brief": brief, "archive": archived}
+	if external != nil {
+		s["worker"] = external
+		s["summary"], s["next_action"] = "External review requested", "Import the independent report with review finish --file"
+		request["outcome"], request["delivery"] = "prepared", "external"
+	} else {
+		s["summary"], s["next_action"] = "Follow-up saved in inbox", "Worker acknowledged inbox delivery"
+		request["session_id"], request["outcome"], request["delivery"] = session["session_id"], "pending", "inbox"
+	}
+	s["followup_request"] = request
 	d := display{evidence: []string{archived}}
 	if parent != "" {
 		if err := followupParent(parent, ps, dir, r, s, d); err != nil {

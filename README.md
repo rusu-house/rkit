@@ -16,7 +16,7 @@ macOS と Linux の arm64、x86_64 に対応しています。Git と、Claude C
 | Claude Code のみ | [claude.json](examples/claude.json) | 計画から実装、レビューまで Claude Code を使用 |
 | Claude Code と Codex を併用 | [mixed.json](examples/mixed.json) | Claude Code が計画と進行管理、Codex が実装。レビューには両方を使用 |
 
-別のエージェントに作業を任せるには [Herdr](https://herdr.dev/tui/docs/install/) が必要です。Herdr を使わない場合は、メインのエージェントがそのまま作業を進めます。
+[Herdr](https://herdr.dev/tui/docs/install/) を使うと、別のペインでエージェントを起動できます。作業の記録、検査、独立レビューは Herdr がなくても利用できます。
 
 Codex の通常起動時は、フックの登録内容と承認状態をローカルで確認します。実際にフックが呼ばれるか調べるには `rkit doctor` を実行してください。診断ではモデルを呼び出すため、トークンを消費します。
 
@@ -113,6 +113,16 @@ rkit session done "$dir" "ログインの回帰テストに合格"
 - `off` で共通の検査を無効にできます。
 
 `rkit session verify "$dir"` で内容を確認し、`rkit session verify "$dir" -- make check` のように明示して実行します。`rkit session stats` で成功数、失敗数、合計実行時間を確認できます。ローカルの Git 参照、実行環境、作業記録は信頼できることが前提です。`inputs` に挙げていない依存ファイルの変更や、GitHub 上のマージは制限しません。
+
+### Herdr を使わずに独立レビューを依頼する
+
+GitHub リポジトリの作業ブランチで変更をコミットし、`rkit review start --external --base origin/main` を実行します。rkit は設定に従い、レビューするエージェントごとに専用の作業用コピーと依頼書を用意します。エージェントの起動や外部への送信は行いません。
+
+1. `reviewers` の各エージェントに、独立したセッションで `checkout` を開き、`brief` を読むよう依頼します。報告の先頭には `report_header` をそのまま、その次の行には判定と対象のコミット ID を記載してもらいます。
+2. 受け取った報告をファイルに保存し、各 `run_dir` に対して `rkit review finish "$child" --file report.md --summary "レビュー結果を受領"` を実行します。
+3. 親の `review_run` を使って `rkit review findings "$parent"` で指摘を確認します。修正をコミットしたら `review dispose` で対応を記録し、`rkit review rereview "$parent"` で新しい依頼を作ります。全員の確認が済んだら `rkit review finish "$parent" --summary "指摘への対応を確認"` で確定します。
+
+中断したら `rkit review pending "$parent"` で未回答の依頼を確認できます。報告と依頼の取り違えは rkit が検出します。誰がレビューしたかは依頼した側で確認してください。
 
 ### Herdr で作業を引き継ぐ
 
