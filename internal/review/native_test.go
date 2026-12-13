@@ -30,6 +30,10 @@ case "$0" in
    echo run >> "$HOME/claude-count"
    printf '{"type":"result","subtype":"success","is_error":false,"result":"%s\\n判定: 合格 — 対象 %s"}\n' "$header" "$head" ;;
  */codex)
+   case "$*" in
+     *"-a never "*"--enable hooks "*"permissions.rkit-review-copy.network.enabled=false "*" -c approval_policy=never exec --ephemeral --json -") ;;
+     *) exit 2 ;;
+   esac
    if test -f "$HOME/fail"; then header=wrong; fi
    printf '{"type":"item.completed","item":{"type":"agent_message","text":"%s\\n判定: 合格 — 対象 %s"}}\n' "$header" "$head"
    echo '{"type":"turn.completed"}' ;;

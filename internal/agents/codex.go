@@ -222,7 +222,9 @@ func init() {
 	workers.Register(adapter.Codex, workerAdapter{
 		batch: func(a []string) []string {
 			a = slices.DeleteFunc(a, func(s string) bool { return s == "--no-alt-screen" })
-			return append(a, "exec", "--ephemeral", "--json", "-")
+			// codex exec can request client approval despite the top-level
+			// -a never. Pin the same policy in the batch configuration.
+			return append(a, "-c", "approval_policy=never", "exec", "--ephemeral", "--json", "-")
 		}, report: codexReport,
 		permissions: func(l launch, _ string) ([]string, error) { return l.codex() },
 		environment: func(_ bool) (map[string]string, error) {
