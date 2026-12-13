@@ -42,7 +42,7 @@ func (q request) trigger() object {
 	for i, route := range q.team {
 		kinds[i] = str(route["kind"])
 	}
-	return object{"type": "local.review", "private_checkout": true, "branch": q.branch, "base": q.base, "base_sha": q.fork, "head": q.head, "reviewers": kinds, "playbook": "first-review", "target": q.target, "human_review": q.human}
+	return object{"type": "local.review", "private_checkout": true, "branch": q.branch, "base": q.base, "base_sha": q.fork, "head": q.head, "reviewers": kinds, "playbook": "first-review", "target": q.target, "human_review": q.human, "native": q.native}
 }
 func (q request) init(id, parent, objective, acceptance string, trigger object) error {
 	data, err := core.EncodeJSON(trigger, false)
@@ -122,6 +122,9 @@ func (q request) launch(parent string) error {
 			}
 		}
 		launched = append(launched, entry)
+	}
+	if q.native && result == nil {
+		result = runReviewers(launched)
 	}
 	emit(object{"review_run": filepath.Join(q.root, parent), "head": q.head, "target": q.target, "human_review": q.human, "diff": diff, "reviewers": launched}, true)
 	return result

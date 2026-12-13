@@ -59,6 +59,11 @@ func (r reviewRun) rechecks(head string) ([]recheck, error) {
 
 func (r reviewRun) rereview(a args.Args) error {
 	cwd, branch := str(r.spec["cwd"]), str(r.trigger["branch"])
+	if r.trigger["native"] == true {
+		if err := nativeCoordinator(); err != nil {
+			return err
+		}
+	}
 	head := r.tip()
 	if head == "" {
 		return refuse("Branch %s missing in author worktree: %s", branch, cwd)
@@ -114,6 +119,9 @@ func (r reviewRun) rereview(a args.Args) error {
 			result = refusal("")
 		}
 		sent = append(sent, entry)
+	}
+	if r.trigger["native"] == true && result == nil {
+		result = runReviewers(sent)
 	}
 	emit(object{"review_run": r.dir, "head": head, "reviewers": sent}, true)
 	return result
@@ -177,6 +185,7 @@ func (c recheck) ask(cwd, branch, path, note string, record func(string) error) 
 		if err != nil {
 			return nil, err
 		}
+		next["review_since"] = c.since
 		// A pending request must always have a durable coverage record.
 		// An interrupted preparation without a report cannot establish coverage.
 		if err = record(str(next["report_header"])); err != nil {

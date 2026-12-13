@@ -53,6 +53,10 @@ func (r reviewRun) importExternal(a args.Args) error {
 	if err != nil {
 		return err
 	}
+	return r.acceptReport(w, text)
+}
+
+func (r reviewRun) acceptReport(w object, text string) error {
 	header, body, ok := strings.Cut(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	if !ok || header != w["report_header"] {
 		return refuse("Use the exact report_header from the current review request as the first line")
@@ -83,7 +87,7 @@ func (r reviewRun) importExternal(a args.Args) error {
 }
 
 // Read only. Reprinting a request must not invalidate an answer in flight.
-func (r reviewRun) pending() error {
+func (r reviewRun) pending(retry bool) error {
 	if r.trigger["external"] != true {
 		return refuse("Expected a review started with --external")
 	}
@@ -106,8 +110,18 @@ func (r reviewRun) pending() error {
 		item["run_dir"], item["head"] = slot.dir, w["head"]
 		entries = append(entries, item)
 	}
+	var err error
+	if retry {
+		if r.trigger["native"] != true {
+			return refuse("Retry requires a review started with --native")
+		}
+		if len(entries) == 0 {
+			return refuse("No pending reviewers")
+		}
+		err = runReviewers(entries)
+	}
 	emit(object{"review_run": r.dir, "reviewers": entries}, true)
-	return nil
+	return err
 }
 
 // An optional suggestion cannot account for a request for changes. On a

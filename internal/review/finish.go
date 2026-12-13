@@ -60,6 +60,9 @@ func (r reviewRun) finish(a args.Args) error {
 	result := object{"run_dir": r.dir, "state": "completed"}
 	var evidence []string
 	if r.execution() {
+		if r.trigger["native"] == true {
+			return refuse("Use review retry on the parent to collect pending native reports")
+		}
 		if r.trigger["external"] == true {
 			guard, err := core.Lock(filepath.Join(r.dir, ".rereview.lock"), true)
 			if err != nil {
@@ -109,7 +112,7 @@ func (r reviewRun) finish(a args.Args) error {
 		}
 	}
 	summary := a.Get("--summary")
-	_, err := run.Checkpoint(r.dir, map[string][]string{"--state": {"completed"}, "--actor": {"coordinator"}, "--summary": {summary}, "--done": {summary}, "--evidence": evidence, "--blocker": {}})
+	err := r.complete(summary, evidence)
 	if err != nil {
 		return err
 	}
@@ -120,4 +123,9 @@ func (r reviewRun) finish(a args.Args) error {
 		}
 	}
 	return nil
+}
+
+func (r reviewRun) complete(summary string, evidence []string) error {
+	_, err := run.Checkpoint(r.dir, map[string][]string{"--state": {"completed"}, "--actor": {"coordinator"}, "--summary": {summary}, "--done": {summary}, "--evidence": evidence, "--blocker": {}})
+	return err
 }

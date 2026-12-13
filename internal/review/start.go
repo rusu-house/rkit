@@ -84,7 +84,7 @@ func coordinator(explicit string) (string, error) {
 }
 
 type request struct {
-	external bool
+	external, native bool
 	diff
 	human                              object
 	root, pane, session, over, context string
@@ -98,6 +98,15 @@ func callerError(err error) error {
 
 func start(a args.Args) error {
 	var req request
+	req.native = a.Has("--native")
+	if req.native {
+		if a.Has("--external") || a.Has("--coordinator-pane") {
+			return refuse("--native conflicts with --external and --coordinator-pane")
+		}
+		if err := nativeCoordinator(); err != nil {
+			return err
+		}
+	}
 	if a.Has("--focus") {
 		for _, s := range strings.Split(a.Get("--focus"), ",") {
 			focus := strings.TrimSpace(s)
@@ -157,7 +166,7 @@ func start(a args.Args) error {
 			return prev.limit(done)
 		}
 	}
-	req.external = a.Has("--external")
+	req.external = req.native || a.Has("--external")
 	if req.external && a.Has("--coordinator-pane") {
 		return refuse("--external conflicts with --coordinator-pane")
 	}
