@@ -260,7 +260,7 @@ func stats(o options) (obj, error) {
 		}
 		log := events(dir)
 		t.count(r, s, log, now)
-		if measuredTask(r) && t.inside(r["created_at"]) {
+		if measuredTask(r, s) && t.inside(r["created_at"]) {
 			tasks.add(measure(r, s, log))
 		}
 	}

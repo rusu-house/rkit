@@ -14,7 +14,7 @@ func TestMeasuredTotals(t *testing.T) {
 	if a.report()["usd_per_success"] != nil || a.correct.n != 3 || a.unattended.n != 2 {
 		t.Fatal(a)
 	}
-	if measuredTask(obj{"kind": "task", "trigger": obj{"type": "delivery.checks"}}) {
+	if measuredTask(obj{"kind": "task", "trigger": obj{"type": "delivery.checks"}}, nil) {
 		t.Fatal("double counted verification")
 	}
 }
@@ -32,7 +32,7 @@ func TestMixedChecks(t *testing.T) {
 	last := obj{"state": "passed", "fingerprint": "after", "attempt": 0, "exit_code": 0}
 	s := obj{"state": "completed", "verification": obj{"test": last}}
 	r["trigger"] = "manual"
-	if !measuredTask(r) || currentPass(r, s, "test", "after") {
+	if !measuredTask(r, s) || currentPass(r, s, "test", "after") {
 		t.Fatal("legacy ordinary success reused")
 	}
 	if _, missing := checkReport(r, s, "after"); len(missing) != 1 {
@@ -54,5 +54,35 @@ func TestMixedChecks(t *testing.T) {
 	log = append(log, obj{"type": "session.check", "command": "advisory", "result": obj{"state": "failed", "retry": true}}, obj{"type": "session.check", "command": "advisory", "result": obj{"state": "passed"}})
 	if measure(r, s, log)["recovered"] != true {
 		t.Fatal("later success ignored")
+	}
+}
+
+func TestLegacyEvidence(t *testing.T) {
+	const head = "0123456789012345678901234567890123456789"
+	r := obj{"kind": "task", "objective": "Verify " + head}
+	s := obj{"state": "completed"}
+	if !measuredTask(r, s) {
+		t.Fatal("excluded by title")
+	}
+	s["summary"] = "Delivery checks passed for " + head
+	if measuredTask(r, s) {
+		t.Fatal("included legacy delivery")
+	}
+	r["explicit_trigger_type"] = true
+	if !measuredTask(r, s) {
+		t.Fatal("excluded new task")
+	}
+	t.Setenv("PATH", t.TempDir())
+	for _, group := range []string{"verification", "baselines"} {
+		s[group] = obj{"check-fix": obj{"exit_code": 0}}
+		for _, path := range []string{"/bin/check-fix", "./link"} {
+			if !sameProbe(r, s, "check-fix", []string{path}, "other") {
+				t.Fatal(group, path)
+			}
+		}
+		if sameProbe(r, s, "check-fix", []string{"oracle", "other"}, "other") {
+			t.Fatal("different args")
+		}
+		delete(s, group)
 	}
 }

@@ -1,6 +1,7 @@
 package run
 
 import (
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"math"
@@ -11,8 +12,19 @@ import (
 )
 
 // A delivery verification session is not a second user task.
-func measuredTask(r obj) bool {
-	return r["kind"] == "task" && !truth(r["parent_run_dir"]) && object(r["trigger"])["type"] != "delivery.checks"
+func measuredTask(r, s obj) bool {
+	trigger := object(r["trigger"])
+	if r["kind"] != "task" || truth(r["parent_run_dir"]) || trigger["type"] == "delivery.checks" {
+		return false
+	}
+	if r["explicit_trigger_type"] != true && len(trigger) == 0 && s["state"] == "completed" {
+		head, ok := strings.CutPrefix(str(r["objective"]), "Verify ")
+		if ok && (len(head) == 40 || len(head) == 64) && s["summary"] == "Delivery checks passed for "+head {
+			_, err := hex.DecodeString(head)
+			return err != nil
+		}
+	}
+	return true
 }
 
 func amount(v any) (float64, bool) {
@@ -41,7 +53,7 @@ func metrics(dir string, o options) (obj, error) {
 		if err = coordinatorOnly(); err != nil {
 			return nil, err
 		}
-		if !measuredTask(r) || !Terminal(s["state"]) {
+		if !measuredTask(r, s) || !Terminal(s["state"]) {
 			return nil, errors.New("Record independent measurements after a task closes")
 		}
 		data := obj{}

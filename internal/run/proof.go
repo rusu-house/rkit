@@ -11,7 +11,6 @@ import (
 	"rkit/internal/agents"
 	"rkit/internal/core"
 	"slices"
-	"strings"
 	"syscall"
 )
 
@@ -238,13 +237,19 @@ func programID(cmd *exec.Cmd) string {
 	return digest(fmt.Sprintf("%d:%d", st.Dev, st.Ino))
 }
 
-func sameProbe(r, s obj, check string, argv []string) bool {
+func sameProbe(r, s obj, check string, argv []string, id string) bool {
 	words, ok := agents.Words(check)
 	if !ok || len(words) == 0 || len(argv) == 0 || !slices.Equal(words[1:], argv[1:]) {
 		return false
 	}
-	if id := programID(exec.Command(argv[0])); id != "" && (object(object(s["verification"])[check])["program"] == id || object(object(s["baselines"])[check])["program"] == id) {
-		return true
+	// Legacy records cannot establish independence by resolving today's PATH.
+	for _, group := range []string{"verification", "baselines"} {
+		if record, ok := object(s[group])[check]; ok {
+			previous := str(object(record)["program"])
+			if previous == "" || id == "" || previous == id {
+				return true
+			}
+		}
 	}
 	if words[0] == argv[0] {
 		return true
@@ -253,22 +258,9 @@ func sameProbe(r, s obj, check string, argv []string) bool {
 	if projectCommand(r, check) {
 		cwd = str(object(r["policy"])["root"])
 	}
-	file := func(dir, name string) os.FileInfo {
-		if !strings.Contains(name, "/") {
-			p, e := exec.LookPath(name)
-			if e != nil {
-				return nil
-			}
-			name = p
-		}
-		if !filepath.IsAbs(name) {
-			name = filepath.Join(dir, name)
-		}
-		info, _ := os.Stat(name)
-		return info
-	}
-	a, b := file(cwd, words[0]), file(str(r["cwd"]), argv[0])
-	return a != nil && b != nil && os.SameFile(a, b)
+	cmd := exec.Command(words[0])
+	cmd.Dir = cwd
+	return id != "" && programID(cmd) == id
 }
 
 // The oracle is supplied at audit time, not by the task being graded.
@@ -302,15 +294,16 @@ func auditTask(dir string, argv []string) error {
 	if err != nil {
 		return err
 	}
-	if !measuredTask(r) || s["run_id"] != r["run_id"] || s["state"] != "completed" || before != s["verified_snapshot"] {
+	if !measuredTask(r, s) || s["run_id"] != r["run_id"] || s["state"] != "completed" || before != s["verified_snapshot"] {
 		return errors.New("Audit requires the completed task's verified worktree")
 	}
+	cmd := exec.Command(argv[0], argv[1:]...)
+	id := programID(cmd)
 	for _, raw := range array(r["checks"]) {
-		if sameProbe(r, s, str(raw), argv) {
+		if sameProbe(r, s, str(raw), argv, id) {
 			return errors.New("Use an independent test for audit")
 		}
 	}
-	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	e := cmd.Run()
 	outcome := "correct"
