@@ -12,8 +12,7 @@ import (
 
 // A delivery verification session is not a second user task.
 func measuredTask(r obj) bool {
-	return r["kind"] == "task" && !truth(r["parent_run_dir"]) && object(r["trigger"])["type"] != "delivery.checks" &&
-		!(object(r["trigger"])["type"] == nil && strings.HasPrefix(str(r["objective"]), "Verify ") && oidPattern.MatchString(strings.TrimPrefix(str(r["objective"]), "Verify ")))
+	return r["kind"] == "task" && !truth(r["parent_run_dir"]) && object(r["trigger"])["type"] != "delivery.checks"
 }
 
 func amount(v any) (float64, bool) {
@@ -163,7 +162,7 @@ func measure(r, s obj, log []obj) obj {
 		case "session.check":
 			key := str(e["command"])
 			v := object(e["result"])
-			if v["retry"] == true {
+			if _, recovering := retries[key]; recovering || v["retry"] == true {
 				retries[key] = v["state"] == "passed"
 			}
 			if first[key] == nil || first[key]["state"] == "running" && first[key]["started_revision"] == v["started_revision"] {
@@ -205,7 +204,7 @@ func measure(r, s obj, log []obj) obj {
 		if v["state"] == "failed" {
 			m["first_pass"] = false
 		}
-		if v["state"] != "passed" || str(v["fingerprint"]) == "" {
+		if v["state"] != "passed" || str(v["fingerprint"]) == "" || !validComparison(r, s, key, str(v["fingerprint"]), v) {
 			continue
 		}
 		if snapshot != "" && snapshot != str(v["fingerprint"]) {

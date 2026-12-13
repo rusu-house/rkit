@@ -252,9 +252,6 @@ func initRecord(dir string, o options, policy obj) (bool, error) {
 	if m == "coordination" {
 		s["children"] = obj{}
 	}
-	if r["kind"] == "task" && len(object(trigger)) == 0 {
-		r["trigger"] = obj{"type": "task"}
-	}
 	if err := declareProofs(r, o); err != nil {
 		return false, err
 	}

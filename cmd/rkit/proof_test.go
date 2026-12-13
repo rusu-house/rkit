@@ -95,3 +95,31 @@ func TestRejectInvalidBaseline(t *testing.T) {
 		}
 	}
 }
+
+func TestAuditChangedPath(t *testing.T) {
+	root := repo(t)
+	t.Setenv("RKIT_STATE_DIR", t.TempDir())
+	t.Setenv("RKIT_ROLE", "")
+	t.Setenv("RKIT_RUN_DIR", "")
+	bin := t.TempDir()
+	probe := filepath.Join(bin, "check-fix")
+	if err := os.WriteFile(probe, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	original := os.Getenv("PATH")
+	t.Setenv("PATH", bin+":"+original)
+	call := func(code int, args ...string) string {
+		t.Helper()
+		got := invoke(t, root, candidate, "", append([]string{"session"}, args...)...)
+		if got.code != code {
+			t.Fatalf("%v: wanted %d, got %+v", args, code, got)
+		}
+		return strings.TrimSpace(got.stdout)
+	}
+	dir := call(0, "new", "Verify 0123456789012345678901234567890123456789", "--prove", "check-fix")
+	call(0, "verify", dir, "--", "check-fix")
+	call(0, "done", dir, "checked")
+	t.Setenv("PATH", original)
+	call(2, "audit", dir, "--", probe)
+	call(0, "audit", dir, "--", "true")
+}

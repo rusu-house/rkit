@@ -31,6 +31,7 @@ func TestMixedChecks(t *testing.T) {
 	r := obj{"kind": "task", "objective": "Verify 0123456789012345678901234567890123456789", "trigger": obj{"type": "task"}, "original": "before", "checks": []any{"test"}, "proofs": obj{"test": "regression"}}
 	last := obj{"state": "passed", "fingerprint": "after", "attempt": 0, "exit_code": 0}
 	s := obj{"state": "completed", "verification": obj{"test": last}}
+	r["trigger"] = "manual"
 	if !measuredTask(r) || currentPass(r, s, "test", "after") {
 		t.Fatal("legacy ordinary success reused")
 	}
@@ -49,5 +50,9 @@ func TestMixedChecks(t *testing.T) {
 	log := []obj{{"type": "session.check", "command": "advisory", "result": obj{"state": "failed"}}, {"type": "session.check", "command": "test", "result": last}}
 	if measure(r, s, log)["recovered"] != nil {
 		t.Fatal("unrelated failure counted as recovery")
+	}
+	log = append(log, obj{"type": "session.check", "command": "advisory", "result": obj{"state": "failed", "retry": true}}, obj{"type": "session.check", "command": "advisory", "result": obj{"state": "passed"}})
+	if measure(r, s, log)["recovered"] != true {
+		t.Fatal("later success ignored")
 	}
 }

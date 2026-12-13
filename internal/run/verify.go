@@ -273,6 +273,7 @@ func runCheck(dir string, r obj, key string, argv []string, resume bool) (int, e
 	if kind == "equivalent" {
 		cmd.Stdout = capture
 	}
+	record["program"] = programID(cmd)
 	start := time.Now()
 	runErr := cmd.Run()
 	record["duration_ms"] = time.Since(start).Milliseconds()

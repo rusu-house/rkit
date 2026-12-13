@@ -37,9 +37,6 @@ func nativeUsage(kind string, data []byte, incomplete bool) object {
 		u, _ := row["usage"].(object)
 		keys := []string{"input_tokens", "output_tokens"}
 		if host.usageEvent == "result" {
-			if turns > 1 {
-				return unknown
-			}
 			for _, k := range []string{"cache_creation_input_tokens", "cache_read_input_tokens"} {
 				if _, ok := u[k]; ok {
 					keys = append(keys, k)

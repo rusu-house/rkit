@@ -12,6 +12,7 @@ import (
 	"rkit/internal/core"
 	"slices"
 	"strings"
+	"syscall"
 )
 
 var proofKinds = []string{"prove", "regression", "equivalent"}
@@ -105,8 +106,9 @@ func captureBaseline(dir string, r obj, key, kind string, argv []string) (int, e
 	}
 	capture := newOutput()
 	cmd.Stdout, cmd.Stderr = capture, os.Stderr
+	id := programID(cmd)
 	runErr := cmd.Run()
-	record := obj{"fingerprint": before, "at": core.Timestamp(), "exit_code": cmd.ProcessState.ExitCode()}
+	record := obj{"program": id, "fingerprint": before, "at": core.Timestamp(), "exit_code": cmd.ProcessState.ExitCode()}
 	if kind == "regression" {
 		if cmd.ProcessState.ExitCode() != 1 {
 			return 1, errors.New("Expected the regression probe to reproduce the defect (exit 1)")
@@ -215,10 +217,34 @@ func continueChecks(dir string, commands []string) (code int, err error) {
 	return 0, nil
 }
 
-func sameProbe(r obj, check string, argv []string) bool {
+// Persist an opaque executable identity at verification time. A later
+// audit can run under a different PATH, including through a symlink.
+func programID(cmd *exec.Cmd) string {
+	file := cmd.Path
+	if file == "" || cmd.Err != nil {
+		return ""
+	}
+	if cmd.Dir != "" && !filepath.IsAbs(file) {
+		file = filepath.Join(cmd.Dir, file)
+	}
+	info, err := os.Stat(file)
+	if err != nil {
+		return ""
+	}
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return ""
+	}
+	return digest(fmt.Sprintf("%d:%d", st.Dev, st.Ino))
+}
+
+func sameProbe(r, s obj, check string, argv []string) bool {
 	words, ok := agents.Words(check)
 	if !ok || len(words) == 0 || len(argv) == 0 || !slices.Equal(words[1:], argv[1:]) {
 		return false
+	}
+	if id := programID(exec.Command(argv[0])); id != "" && (object(object(s["verification"])[check])["program"] == id || object(object(s["baselines"])[check])["program"] == id) {
+		return true
 	}
 	if words[0] == argv[0] {
 		return true
@@ -280,7 +306,7 @@ func auditTask(dir string, argv []string) error {
 		return errors.New("Audit requires the completed task's verified worktree")
 	}
 	for _, raw := range array(r["checks"]) {
-		if sameProbe(r, str(raw), argv) {
+		if sameProbe(r, s, str(raw), argv) {
 			return errors.New("Use an independent test for audit")
 		}
 	}
