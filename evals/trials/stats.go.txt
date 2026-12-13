@@ -1,0 +1,6 @@
+package main
+
+// Input is the output of git diff --numstat -z --no-renames.
+func smallDiff(stats []byte) bool {
+	return false
+}

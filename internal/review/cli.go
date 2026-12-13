@@ -142,7 +142,7 @@ func execute(cmd string, a args.Args) error {
 		if err != nil {
 			return err
 		}
-		emit(object{"base_sha": d.fork, "head": d.head, "target": d.target, "human_review": human}, false)
+		emit(object{"base_sha": d.fork, "head": d.head, "target": d.target, "human_review": human, "recommendations": recommendations(human, singleSeat(d, human))}, false)
 		if human["required"] == true {
 			return refusal("")
 		}

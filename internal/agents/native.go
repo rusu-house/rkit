@@ -28,7 +28,7 @@ func (b *boundedOutput) Write(p []byte) (int, error) {
 	return b.buf.Write(p)
 }
 
-// ErrTemporary is only returned for a transient launch failure or EX_TEMPFAIL.
+// ErrTemporary covers transient launches, EX_TEMPFAIL and explicit service outages.
 var ErrTemporary = errors.New("Temporary agent CLI failure")
 
 // RunNative uses the same generated role permissions as an interactive worker.
@@ -66,8 +66,8 @@ func RunMetered(ctx context.Context, route object, dir, repo string, w object, p
 	}
 	cmd.Env = append(cmd.Env, "RKIT_ROLE="+str(route["role"]))
 	cmd.Stdin = strings.NewReader(prompt)
-	var out boundedOutput
-	cmd.Stdout = &out
+	var out, diagnostic boundedOutput
+	cmd.Stdout, cmd.Stderr = &out, &diagnostic
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
 		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
@@ -87,6 +87,21 @@ func RunMetered(ctx context.Context, route object, dir, repo string, w object, p
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
+	if out.overflow || !utf8.Valid(out.buf.Bytes()) {
+		return "", errors.New("Invalid or oversized agent output")
+	}
+	result := ""
+	if err == nil {
+		result = strings.TrimSpace(host.report(out.buf.Bytes()))
+	}
+	if result == "" {
+		if diagnostic.overflow {
+			return "", errors.New("Oversized agent diagnostic")
+		}
+		if classified := providerFailure(out.buf.Bytes(), diagnostic.buf.Bytes()); classified != nil {
+			return "", classified
+		}
+	}
 	if err != nil {
 		var exit *exec.ExitError
 		if errors.Is(err, syscall.EAGAIN) || (errors.As(err, &exit) && exit.ExitCode() == 75) {
@@ -94,10 +109,6 @@ func RunMetered(ctx context.Context, route object, dir, repo string, w object, p
 		}
 		return "", errors.New("Agent CLI failed. Check installation, authentication and role settings")
 	}
-	if out.overflow || !utf8.Valid(out.buf.Bytes()) {
-		return "", errors.New("Invalid or oversized agent output")
-	}
-	result := strings.TrimSpace(host.report(out.buf.Bytes()))
 	if result == "" || len(result) > 128<<10 {
 		return "", errors.New("Missing, failed or oversized final message")
 	}

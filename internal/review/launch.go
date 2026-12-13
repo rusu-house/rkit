@@ -13,6 +13,7 @@ import (
 	"rkit/internal/dispatch"
 	"rkit/internal/run"
 	"strings"
+	"time"
 )
 
 var nonSlug = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
@@ -75,6 +76,8 @@ func (q request) parent() (string, error) {
 	}
 	trigger := q.trigger()
 	trigger["reviewer_slots"] = slots
+	// Parent creation is serialized under the repository review lock.
+	trigger["requested_at"] = time.Now().UTC().Format("2006-01-02T15:04:05.000000000Z")
 	if q.external {
 		trigger["external"] = true
 	}

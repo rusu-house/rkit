@@ -37,14 +37,30 @@ func smallDiff(stats []byte) bool {
 	return true
 }
 
-func deliveryTeam(d diff, human object) ([]object, error) {
+func singleSeat(d diff, human object) bool {
 	if human["required"] == false {
 		stats, err := git(d.cwd, "diff", "--numstat", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", d.fork, d.head, "--")
-		if err == nil && smallDiff(stats) {
-			return config.DefaultReviewTeam(true)
-		}
+		return err == nil && smallDiff(stats)
 	}
-	return config.DefaultReviewTeam(false)
+	return false
+}
+
+func deliveryTeam(d diff, human object) ([]object, error) {
+	return config.DefaultReviewTeam(singleSeat(d, human))
+}
+
+// Advice never relaxes project checks, review or publication permissions.
+func recommendations(human object, single bool) object {
+	risk, plan, models, team := "standard", "as_needed", "as_needed", "configured"
+	if human["required"] == false && single {
+		risk, plan, models = "minor", "skip", "configured"
+		if seats, err := config.DefaultReviewTeam(true); err == nil && len(seats) == 1 {
+			team, models = "single", "skip"
+		}
+	} else if human["required"] != false {
+		risk, plan, models = "high", "recommended", "recommended_if_available"
+	}
+	return object{"risk": risk, "detailed_plan": plan, "multiple_models": models, "delivery_review": team, "parallel": "estimate_with_worker_plan"}
 }
 
 func (q request) matches(r reviewRun) bool {

@@ -34,8 +34,14 @@ var Worker = args.Topic{Name: "worker", Summary: "Run agents directly or in Herd
 	Notes:   "Use the directory printed by rkit session new as DIR. Use exec without Herdr, or start from a Herdr pane.",
 	Example: `rkit worker resolve --role investigator`,
 	Children: []args.Topic{
+		{Name: "plan", Summary: "Estimate whether splitting independent work saves time (no execution)", Pos: "FILE",
+			Notes: `Use - for stdin. JSON fields: startup_seconds and merge_seconds (measured overhead per extra worker), limit (1..8, default 3), tasks (id, seconds, after, resources).
+List dependencies in after and exclusive resources such as write paths, servers or test pools in resources. An explicit [] means independent. Missing resources or work estimate keeps that task local.
+Estimates assume one coordinator can work alongside extra agents. Never grants permission, replaces review or starts a worker.`,
+			Example: `echo '{"startup_seconds":12,"merge_seconds":8,"tasks":[{"id":"api","seconds":90,"resources":["api"]},{"id":"ui","seconds":65,"resources":["ui"]}]}' | rkit worker plan -`},
 		{Name: "exec", Summary: "Run agents without Herdr and wait for reports", Pos: "DIR [DIR ...]",
 			Values: "--role --kind --task-class --timeout --parallel --from", Required: "--role",
+			Switches: "--retry",
 			Notes: `Use investigator or implementer from the Git root where you created the sessions.
 Each agent gets a separate copy of committed HEAD. Local edits are excluded.
 --parallel limits concurrent agents (default 1, max 8). --timeout is per CLI in seconds (default 900, max 7200).
@@ -43,7 +49,11 @@ Each agent gets a separate copy of committed HEAD. Local edits are excluded.
 Use --kind to select an agent or --task-class for measured routing.
 Monitor with worker wait DIR. Inspect report.md and the returned checkout, apply
 wanted edits and run session verify in the original repository. A report never
-completes a session. Retry a blocked task with the same role in a fresh copy.`,
+completes a session. Repeat the same command to reuse intact reports for this
+HEAD and retry unfinished investigations. Only temporary investigator failures
+are retried automatically (once). Inspect unfinished implementation copies
+before adding --retry to authorize a new attempt in a fresh copy. Old edits
+are retained separately. Use a new session to request new work.`,
 			Example: `dir=$(rkit session new "Trace a login failure")
 rkit worker exec "$dir" --role investigator`},
 		{Name: "start", Summary: "Start an agent in Herdr for an existing session", Pos: "DIR",

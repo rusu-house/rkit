@@ -7,6 +7,7 @@ import (
 	"rkit/internal/args"
 	"rkit/internal/core"
 	"rkit/internal/run"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -33,6 +34,7 @@ func collect(root, since string) object {
 	verdicts := map[string]map[string]int{}
 	unverified, skips := []object{}, []object{}
 	maxRounds := 0
+	teams := map[int]*teamStats{}
 	entries, _ := os.ReadDir(root)
 	for _, entry := range entries {
 		r := load(filepath.Join(root, entry.Name()))
@@ -50,6 +52,12 @@ func collect(root, since string) object {
 			reviews["open"]++
 		}
 		l := r.build()
+		if size := len(l.Reviewers); size > 0 {
+			if teams[size] == nil {
+				teams[size] = &teamStats{Slots: make([]slotStats, size)}
+			}
+			teams[size].add(l)
+		}
 		most := 0
 		for _, rv := range l.Reviewers {
 			most = max(most, len(rv.Rounds))
@@ -104,5 +112,110 @@ func collect(root, since string) object {
 			skips = append(skips, object{"command": cmd, "at": row["at"], "branch": row["branch"], "reason": row["reason"]})
 		}
 	}
-	return object{"ledger": root, "since": since, "reviews": reviews, "max_rounds": maxRounds, "first_verdicts": verdicts, "findings": findings, "must_fix": fixes, "unverified": unverified, "skips": skips}
+	return object{"ledger": root, "since": since, "reviews": reviews, "max_rounds": maxRounds, "first_verdicts": verdicts, "findings": findings, "must_fix": fixes, "unverified": unverified, "skips": skips, "by_team_size": teams}
+}
+
+// Compare first reports on the same commit, in configured order. A shared
+// path and starting line is a proxy for an overlap, not proof of one cause.
+// Usage covers every attempt, including incomplete reviews and follow-ups.
+type teamStats struct {
+	Reviews    int         `json:"reviews"`
+	Comparable int         `json:"comparable_first_rounds"`
+	Slots      []slotStats `json:"slots"`
+}
+
+type slotStats struct {
+	Reports   int               `json:"reports"`
+	Locations int               `json:"first_must_fix_locations"`
+	Added     int               `json:"new_vs_previous_slots"`
+	Exclusive int               `json:"exclusive_locations"`
+	Calls     int               `json:"recorded_native_calls"`
+	Duration  observed[int64]   `json:"native_duration_ms"`
+	Tokens    observed[int64]   `json:"native_tokens"`
+	Cost      observed[float64] `json:"native_cost_usd"`
+}
+
+type observed[T int64 | float64] struct {
+	Count int `json:"observed_reviews"`
+	Sum   *T  `json:"sum"`
+}
+
+func (m *observed[T]) add(v any) {
+	if n, ok := v.(T); ok {
+		if m.Sum == nil {
+			m.Sum = new(T)
+		}
+		*m.Sum += n
+		m.Count++
+	}
+}
+
+func (t *teamStats) add(l *ledger) {
+	t.Reviews++
+	for i, rv := range l.Reviewers {
+		seat := &t.Slots[i]
+		seat.Reports += len(rv.Rounds)
+		if rv.dir == "" {
+			continue
+		}
+		usage := run.NativeMetrics(rv.dir)
+		calls, _ := usage["native_calls"].(int)
+		seat.Calls += calls
+		seat.Duration.add(usage["native_duration_ms"])
+		seat.Tokens.add(usage["native_tokens"])
+		seat.Cost.add(usage["native_cost_usd"])
+	}
+	head := str(l.Head)
+	if !fullSHA.MatchString(head) {
+		return
+	}
+	sites := map[string]map[string]bool{}
+	counts := map[string]int{}
+	for _, rv := range l.Reviewers {
+		if len(rv.Rounds) == 0 || sites[rv.ID] != nil {
+			return
+		}
+		first := rv.Rounds[0]
+		if first.Number != 1 || len(first.Target) < 7 || !strings.HasPrefix(head, strings.ToLower(first.Target)) || first.Verdict != pass && first.Verdict != "要修正" {
+			return
+		}
+		sites[rv.ID] = map[string]bool{}
+	}
+	for _, f := range l.Findings {
+		if f.Round != 1 || f.Severity != must {
+			continue
+		}
+		_, span, _ := strings.Cut(f.Location, ":")
+		start, _, _ := strings.Cut(span, "-")
+		line, err := strconv.Atoi(start)
+		path := fileOf(f.Location)
+		if path == "" || err != nil || line <= 0 || sites[f.Reviewer] == nil {
+			return
+		}
+		key := path + ":" + strconv.Itoa(line)
+		if !sites[f.Reviewer][key] {
+			sites[f.Reviewer][key] = true
+			counts[key]++
+		}
+	}
+	for _, rv := range l.Reviewers {
+		if (rv.Rounds[0].Verdict == pass) != (len(sites[rv.ID]) == 0) {
+			return
+		}
+	}
+	t.Comparable++
+	seen := map[string]bool{}
+	for i, rv := range l.Reviewers {
+		seat := &t.Slots[i]
+		for key := range sites[rv.ID] {
+			seat.Locations++
+			if !seen[key] {
+				seat.Added++
+				seen[key] = true
+			}
+			if counts[key] == 1 {
+				seat.Exclusive++
+			}
+		}
+	}
 }

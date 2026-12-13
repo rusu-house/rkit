@@ -1,0 +1,50 @@
+package main
+
+import "errors"
+
+func DefaultReviewTeam(smallRoutine bool) ([]object, error) {
+	if smallRoutine {
+		cfg, err := Load()
+		if err != nil {
+			return nil, err
+		}
+		if cfg["review_selection"] == "one-or-all" {
+			return ReviewTeam([]string{"auto"}, true)
+		}
+	}
+	return ReviewTeam(nil, false)
+}
+
+// ReviewTeam distinguishes an omitted selector from an explicit empty name.
+func ReviewTeam(selectors []string, routine bool) ([]object, error) {
+	team, err := Resolve("reviewer", "", "", "", "", true)
+	if err != nil || len(selectors) == 0 {
+		return team, err
+	}
+	cfg, err := Load()
+	if err != nil {
+		return nil, err
+	}
+	if cfg["review_selection"] != "one-or-all" {
+		return nil, errors.New("Set review_selection to one-or-all to select a reviewer")
+	}
+	selected := selectors[0]
+	// Only an explicitly routine change can reduce automatic review to one seat.
+	// Unknown risk keeps every configured reviewer.
+	if selected == "auto" {
+		if routine {
+			return team[:min(1, len(team))], nil
+		}
+		return team, nil
+	}
+	var matches []object
+	for _, v := range team {
+		if v["kind"] == selected {
+			matches = append(matches, v)
+		}
+	}
+	if len(matches) == 1 {
+		return matches, nil
+	}
+	return nil, errors.New("Specify one configured agent with --reviewer")
+}
