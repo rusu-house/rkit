@@ -135,7 +135,29 @@ rkit worker exec "$c" --role implementer --from "$a"
 
 ### Herdr を使わずに独立レビューを依頼する
 
-GitHub リポジトリの作業ブランチで変更をコミットし、`rkit review start --external --base origin/main` を実行します。rkit は設定に従い、レビューするエージェントごとに専用の作業用コピーと依頼書を用意します。エージェントの起動や外部への送信は行いません。
+GitHub リポジトリの作業ブランチで変更をコミットし、次のコマンドを実行します。
+
+```sh
+rkit review start --native --base origin/main
+```
+
+設定済みのレビューエージェントがそれぞれ専用の作業コピーで差分を確認します。Codex や Claude Code の利用料が発生する場合があります。報告は依頼ごとの識別子とコミット ID を照合して保存します。コマンドの成功は報告の受領を示します。合否と指摘は別に確認してください。
+
+出力の `review_run` を `parent` に設定します。中断した場合は `rkit review pending "$parent"` で未回答の依頼を確認し、`rkit review retry "$parent"` で未回答分だけを再実行できます。
+
+```sh
+rkit review findings "$parent" --markdown
+# 修正が必要なら、コミット後に review dispose で対応を記録して再レビュー
+rkit review rereview "$parent"
+# 全員の報告を確認し、指摘への対応が済んだら確定
+rkit review finish "$parent" --summary "指摘への対応を確認"
+```
+
+再レビューも同じ方式で実行します。各 CLI の制限時間は 15 分です。失敗しても別のエージェントには切り替えません。
+
+#### 自分でエージェントを起動する場合
+
+`rkit review start --external --base origin/main` を実行します。rkit は設定に従い、レビューするエージェントごとに専用の作業用コピーと依頼書を用意します。エージェントの起動や外部への送信は行いません。
 
 1. `reviewers` の各エージェントに、独立したセッションで `checkout` を開き、`brief` を読むよう依頼します。報告の先頭には `report_header` をそのまま、その次の行には判定と対象のコミット ID を記載してもらいます。
 2. 受け取った報告をファイルに保存し、各 `run_dir` に対して `rkit review finish "$child" --file report.md --summary "レビュー結果を受領"` を実行します。

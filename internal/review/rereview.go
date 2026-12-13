@@ -59,6 +59,11 @@ func (r reviewRun) rechecks(head string) ([]recheck, error) {
 
 func (r reviewRun) rereview(a args.Args) error {
 	cwd, branch := str(r.spec["cwd"]), str(r.trigger["branch"])
+	if r.trigger["native"] == true {
+		if err := nativeCoordinator(); err != nil {
+			return err
+		}
+	}
 	head := r.tip()
 	if head == "" {
 		return refuse("Branch %s missing in author worktree: %s", branch, cwd)
@@ -114,6 +119,9 @@ func (r reviewRun) rereview(a args.Args) error {
 			result = refusal("")
 		}
 		sent = append(sent, entry)
+	}
+	if r.trigger["native"] == true && result == nil {
+		result = runReviewers(sent)
 	}
 	emit(object{"review_run": r.dir, "head": head, "reviewers": sent}, true)
 	return result

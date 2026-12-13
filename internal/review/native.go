@@ -1,0 +1,118 @@
+package review
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"rkit/internal/agents"
+	"rkit/internal/core"
+	"rkit/internal/run"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+func nativeCoordinator() error {
+	if os.Getenv("RKIT_ROLE") != "" || os.Getenv("RKIT_RUN_DIR") != "" {
+		return refuse("Only the coordinator can launch reviewers")
+	}
+	return nil
+}
+
+// Each slot already has its own checkout, route and request ID. Never
+// substitute another provider, or discard a sibling's successful report.
+func runReviewers(entries []object) error {
+	if err := nativeCoordinator(); err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, 4)
+	for _, entry := range entries {
+		if entry["error"] != nil {
+			continue
+		}
+		slots <- struct{}{}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() { <-slots }()
+			dir := str(entry["run_dir"])
+			if err := load(dir).collectNative(ctx, str(entry["report_header"])); err != nil {
+				entry["error"] = core.Sanitize(err.Error(), 500)
+			} else {
+				entry["report"] = filepath.Join(dir, "report.md")
+				entry["state"] = "completed"
+			}
+		}()
+	}
+	wg.Wait()
+	for _, entry := range entries {
+		if entry["error"] != nil {
+			return refuse("Review incomplete. Inspect review pending PARENT before retrying.")
+		}
+	}
+	return nil
+}
+
+func (r reviewRun) collectNative(ctx context.Context, header string) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	lock, err := core.Lock(filepath.Join(r.dir, ".rereview.lock"), false)
+	if err != nil {
+		return fmt.Errorf("Cannot claim reviewer: %w", err)
+	}
+	defer lock.Close()
+	s := read(r.dir, "status.json")
+	w := obj(s["worker"])
+	route := obj(r.trigger["worker_routing"])
+	head := str(w["head"])
+	tree := filepath.Join(r.dir, "checkout")
+	parent := load(str(r.spec["parent_run_dir"]))
+	if parent.trigger["native"] != true || parent.trigger["type"] != "local.review" || parent.spec["cwd"] != r.spec["cwd"] || run.Terminal(read(parent.dir, "status.json")["state"]) {
+		return refuse("Not an active native review")
+	}
+	if !r.execution() || r.trigger["native"] != true || r.trigger["external"] != true ||
+		s["state"] != "waiting" || w["external"] != true || w["private_review_copy"] != true || w["cwd"] != tree ||
+		route["role"] != "reviewer" || route["write"] != false || w["kind"] != route["kind"] ||
+		header == "" || w["report_header"] != header || !fullSHA.MatchString(head) {
+		return refuse("Not a pending native reviewer")
+	}
+	if value(tree, "rev-parse", "HEAD") != head {
+		return refuse("Restore the review checkout before retrying")
+	}
+	if dirty, err := git(tree, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=none"); err != nil || len(dirty) > 0 {
+		return refuse("Restore the review checkout before retrying")
+	}
+	brief := filepath.Join(r.dir, "run.json")
+	if obj(s["followup_request"])["delivery"] == "external" {
+		brief = filepath.Join(r.dir, "artifacts/re-review.md")
+	}
+	instructions := strings.NewReplacer("{assignment_id}", str(w["assignment_id"]), "{run_json}", brief).Replace(str(route["brief"]))
+	prompt := fmt.Sprintf(`%s
+Read %s and follow its review instructions in this private checkout. Do not edit tracked files, delegate, or publish.
+Return the report as the final response, without code fences around it. Use this exact first line:
+%s
+The next line must give your verdict (合格, 要修正 or 判定不能) and target, in this format:
+判定: <verdict> — 対象 %s
+`, instructions, brief, header, head)
+	limited, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	defer cancel()
+	report, err := agents.RunNative(limited, route, r.dir, str(r.spec["cwd"]), w, prompt)
+	if err != nil {
+		return err
+	}
+	current := read(r.dir, "status.json")
+	if current["state"] != "waiting" || obj(current["worker"])["report_header"] != header {
+		return run.ErrRevisionChanged
+	}
+	if err = r.acceptReport(w, report); err != nil {
+		return err
+	}
+	return r.complete("Independent review received", []string{"report.md"})
+}

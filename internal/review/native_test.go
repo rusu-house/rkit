@@ -1,0 +1,93 @@
+package review
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+const fakeReviewCLI = `#!/bin/sh
+set -eu
+test "$RKIT_ROLE" = reviewer
+test -z "${HERDR_ENV:-}${HERDR_PANE_ID:-}"
+header=
+while IFS= read -r line; do
+ case "$line" in
+  "Review review-"*) header=$line ;;
+  *artifacts/re-review.md*) echo second > "$HOME/round" ;;
+ esac
+done
+test -n "$header"
+head=$(git rev-parse HEAD)
+case "$0" in
+ */claude)
+   echo run >> "$HOME/claude-count"
+   printf '{"type":"result","subtype":"success","is_error":false,"result":"%s\\n判定: 合格 — 対象 %s"}\n' "$header" "$head" ;;
+ */codex)
+   if test -f "$HOME/fail"; then header=wrong; fi
+   printf '{"type":"item.completed","item":{"type":"agent_message","text":"%s\\n判定: 合格 — 対象 %s"}}\n' "$header" "$head"
+   echo '{"type":"turn.completed"}' ;;
+esac
+`
+
+func TestNativeReview(t *testing.T) {
+	s := newSandbox(t)
+	s.env = append(s.env, "HERDR_ENV=1", "HERDR_PANE_ID=unused")
+	write(t, filepath.Join(s.root, "shared/agents/worker-roles.json"), `{
+ "roles":{"reviewer":{"profile":"review"}},
+ "profiles":{"review":[{"kind":"claude","model":"fixture","write":false},{"kind":"codex","model":"fixture","write":false}]},
+ "models":{"claude":"fixture","codex":"fixture"}
+ }`)
+	for _, name := range []string{"claude", "codex"} {
+		if err := os.WriteFile(filepath.Join(s.bin, name), []byte(fakeReviewCLI), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.git(t, "init", "-q", "--template=", "-b", "main")
+	base := s.commit(t, "base")
+	s.git(t, "remote", "add", "origin", ".")
+	s.git(t, "remote", "set-url", "--push", "origin", filepath.Join(s.root, "github.com/example/project.git"))
+	s.git(t, "update-ref", "refs/remotes/origin/main", base)
+	s.git(t, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+	s.git(t, "switch", "-qc", "feature")
+	s.commit(t, "change")
+	s.gate(t, 1, "start", "--native", "--external")
+	s.gate(t, 1, "start", "--native", "--coordinator-pane", "p")
+	fail := filepath.Join(s.root, "fail")
+	write(t, fail, "wrong header")
+	out, _ := s.invoke(t, 1, "", nil, "rkit", "review", "start", "--native", "--full")
+	started := obj(decode(t, out))
+	parent := str(started["review_run"])
+	pending := func() []any { return array(obj(decode(t, s.gate(t, 0, "pending", parent)))["reviewers"]) }
+	left := pending()
+	if len(left) != 1 || obj(left[0])["kind"] != "codex" {
+		t.Fatal(out, left)
+	}
+	s.gate(t, 1, "finish", parent, "--summary", "too early")
+	if err := os.Remove(fail); err != nil {
+		t.Fatal(err)
+	}
+	s.gate(t, 0, "retry", parent)
+	if len(pending()) != 0 {
+		t.Fatal("still pending")
+	}
+	if data, err := os.ReadFile(filepath.Join(s.root, "claude-count")); err != nil || string(data) != "run\n" {
+		t.Fatal("replayed successful slot", string(data), err)
+	}
+	head := s.commit(t, "changed again")
+	s.gate(t, 1, "finish", parent, "--summary", "old head")
+	out = s.gate(t, 0, "rereview", parent)
+	if !strings.Contains(out, "report.md") || len(pending()) != 0 {
+		t.Fatal(out)
+	}
+	if _, err := os.Stat(filepath.Join(s.root, "round")); err != nil {
+		t.Fatal(err)
+	}
+	if got := obj(decode(t, s.gate(t, 0, "finish", parent, "--summary", "reviewed"))); got["reviewed_head"] != head {
+		t.Fatal(got)
+	}
+	if _, err := os.Stat(filepath.Join(s.root, "calls")); !os.IsNotExist(err) {
+		t.Fatal("used Herdr")
+	}
+}
