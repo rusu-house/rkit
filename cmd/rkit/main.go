@@ -151,7 +151,8 @@ Examples:
   rkit --dry-run
   rkit session new "Trace a login failure"
   rkit worker --help
-  rkit worker start --help
+  rkit worker exec --help
+  rkit pr ship --help
 
 Use -h or --help at any level. Use --version to print the installed version.
 `)

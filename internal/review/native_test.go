@@ -173,3 +173,78 @@ func TestSmallDiff(t *testing.T) {
 		}
 	}
 }
+
+func shipFixture(t *testing.T) sandbox {
+	t.Helper()
+	s := newSandbox(t)
+	if err := os.WriteFile(filepath.Join(s.bin, "claude"), []byte(fakeReviewCLI), 0700); err != nil {
+		t.Fatal(err)
+	}
+	s.git(t, "init", "-q", "--template=", "-b", "main")
+	base := s.commit(t, "base")
+	s.git(t, "remote", "add", "origin", "https://github.com/example/project.git")
+	s.git(t, "update-ref", "refs/remotes/origin/main", base)
+	s.git(t, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+	s.git(t, "switch", "-qc", "feature")
+	s.commit(t, "change")
+	return s
+}
+
+func TestShipContext(t *testing.T) {
+	s := shipFixture(t)
+	path := filepath.Join(s.root, "brief.md")
+	for _, criteria := range []string{"first scope", "revised scope"} {
+		write(t, path, criteria)
+		s.invoke(t, 0, "", nil, "rkit", "pr", "ship", "--check", "git diff --check", "--context", path)
+		b, err := os.ReadFile(filepath.Join(s.root, "claude-prompt"))
+		if err != nil || !strings.Contains(string(b), criteria) {
+			t.Fatal("stale instructions", err)
+		}
+	}
+}
+
+func TestShipOpenFinding(t *testing.T) {
+	s := shipFixture(t)
+	path := filepath.Join(s.bin, "claude")
+	failed := strings.Replace(fakeReviewCLI, "判定: 合格 — 対象 %s", `判定: 要修正 — 対象 %s\\n**R1 / 普段の操作 / 必ず直す / sample.txt:1**\\nincorrect result`, 1)
+	if err := os.WriteFile(path, []byte(failed), 0700); err != nil {
+		t.Fatal(err)
+	}
+	s.invoke(t, 1, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+	if err := os.WriteFile(path, []byte(fakeReviewCLI), 0700); err != nil {
+		t.Fatal(err)
+	}
+	s.invoke(t, 0, "", nil, "rkit", "review", "start", "--full")
+	_, msg := s.invoke(t, 1, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+	if !strings.Contains(msg, "Open must-fix") {
+		t.Fatal(msg)
+	}
+}
+
+func TestShipRecovery(t *testing.T) {
+	s := shipFixture(t)
+	path := filepath.Join(s.bin, "git")
+	orig, err := os.Readlink(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	wrapper := "#!/bin/sh\ncase \"$*\" in *'--no-write-fetch-head'*) exit 1;; esac\nexec \"" + orig + "\" \"$@\"\n"
+	if err = os.WriteFile(path, []byte(wrapper), 0700); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := s.invoke(t, 1, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+	parent := str(obj(decode(t, out))["review_run"])
+	if err = os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Symlink(orig, path); err != nil {
+		t.Fatal(err)
+	}
+	result, _ := s.invoke(t, 0, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+	if parent == "" || !strings.Contains(result, parent) || read(parent, "status.json")["state"] != "completed" {
+		t.Fatal(result)
+	}
+}

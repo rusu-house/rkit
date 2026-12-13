@@ -1,6 +1,7 @@
 package review
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -42,7 +43,7 @@ func (q request) trigger() object {
 	for i, route := range q.team {
 		kinds[i] = str(route["kind"])
 	}
-	return object{"type": "local.review", "private_checkout": true, "branch": q.branch, "base": q.base, "base_sha": q.fork, "head": q.head, "reviewers": kinds, "playbook": "first-review", "target": q.target, "human_review": q.human, "native": q.native}
+	return object{"context_sha256": fmt.Sprintf("%x", sha256.Sum256([]byte(q.context))), "type": "local.review", "private_checkout": true, "branch": q.branch, "base": q.base, "base_sha": q.fork, "head": q.head, "reviewers": kinds, "playbook": "first-review", "target": q.target, "human_review": q.human, "native": q.native}
 }
 func (q request) init(id, parent, objective, acceptance string, trigger object) error {
 	data, err := core.EncodeJSON(trigger, false)
@@ -95,9 +96,13 @@ func playbook(name string) string {
 	return string(b)
 }
 
+func (q request) scope() string {
+	diff := diffCommand(q.fork, q.head)
+	return fmt.Sprintf("レビュー専用の作業用コピーで `%s`（ブランチ %s、base %s）をレビューする。元の作業ツリーとレビュー対象のソースは変更せず、コピー上で検証する。", diff, q.branch, q.base)
+}
 func (q request) launch(parent string) error {
 	diff := diffCommand(q.fork, q.head)
-	scope := fmt.Sprintf("レビュー専用の作業用コピーで `%s`（ブランチ %s、base %s）をレビューする。元の作業ツリーとレビュー対象のソースは変更せず、コピー上で検証する。", diff, q.branch, q.base)
+	scope := q.scope()
 	launched := []object{}
 	var result error
 	for i, route := range q.team {
@@ -131,6 +136,34 @@ func (q request) launch(parent string) error {
 }
 func (q request) launchChild(parent, id string, i int, scope string) (object, error) {
 	dir := filepath.Join(q.root, id)
+	if q.native {
+		if err := core.PrivateDir(dir); err != nil {
+			return nil, err
+		}
+		lock, err := core.Lock(filepath.Join(dir, ".rereview.lock"), false)
+		if err != nil {
+			return nil, err
+		}
+		defer lock.Close()
+		// Never replace a live assignment or a received report. A failed initial
+		// checkout has no worker ID; retain the partial copy for inspection.
+		status := read(dir, "status.json")
+		if status != nil && (status["state"] != "queued" || status["worker"] != nil) || regular(filepath.Join(dir, "report.md")) {
+			return nil, errors.New("Review slot is already assigned")
+		}
+		tree := filepath.Join(dir, "checkout")
+		if _, err = os.Lstat(tree); err == nil {
+			tmp, err := os.MkdirTemp(dir, "interrupted-")
+			if err != nil {
+				return nil, err
+			}
+			if err = os.Rename(tree, filepath.Join(tmp, "checkout")); err != nil {
+				return nil, err
+			}
+		} else if !os.IsNotExist(err) {
+			return nil, err
+		}
+	}
 	guide := filepath.Join(dir, "artifacts/playbook.md")
 	context := filepath.Join(dir, "artifacts/context.md")
 	objective := scope + run.Resolve(guide) + " を読み、その手順と報告形式に従う。エージェントの標準のレビュー観点や報告形式と異なる場合は、このファイルを優先する。"

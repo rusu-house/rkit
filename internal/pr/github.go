@@ -32,7 +32,7 @@ func parseURL(url string) (pull, error) {
 }
 
 func (p pull) query(query, cursor string, fields ...string) (object, error) {
-	args := []string{"api", "graphql", "-f", "query=" + query, "-f", "owner=" + p.owner, "-f", "name=" + p.repo}
+	args := []string{"api", "graphql", "--hostname", "github.com", "-f", "query=" + query, "-f", "owner=" + p.owner, "-f", "name=" + p.repo}
 	args = append(args, fields...)
 	if cursor != "" {
 		args = append(args, "-f", "cursor="+cursor)
@@ -110,7 +110,8 @@ func (p pull) reviews() (object, error) {
 	decision, hasDecision := pr["reviewDecision"]
 	canProbe := pr["isCrossRepository"] == false && pr["mergeable"] == "MERGEABLE" && pr["mergeStateStatus"] == "CLEAN" && reviews != nil && number(requests, -1) == 0 && hasDecision && (decision == nil || decision == "APPROVED")
 	return object{
-		"head_name": pr["headRefName"], "base_name": pr["baseRefName"], "draft": pr["isDraft"],
+		"complete_reviews": at(pr, "reviews", "pageInfo", "hasPreviousPage") == false,
+		"head_name":        pr["headRefName"], "base_name": pr["baseRefName"], "draft": pr["isDraft"],
 		"viewer": viewer, "state": pr["state"], "head": pr["headRefOid"], "mergeable": pr["mergeable"],
 		"author": at(pr, "author", "login"), "reviews": reviews, "threads": threads, "base": pr["baseRefOid"],
 		"merge_state": pr["mergeStateStatus"], "review_decision": decision, "review_requests": requests, "can_probe": canProbe,

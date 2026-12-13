@@ -51,6 +51,18 @@ func (q request) matches(r reviewRun) bool {
 	if r.spec["cwd"] != q.cwd || r.trigger["native"] != true || r.trigger["base_sha"] != q.fork || r.trigger["target"] != q.target {
 		return false
 	}
+	if digest := r.trigger["context_sha256"]; digest != nil {
+		if q.trigger()["context_sha256"] != digest {
+			return false
+		}
+	} else {
+		for _, slot := range r.reviewers() {
+			b, err := os.ReadFile(filepath.Join(slot.dir, "artifacts/context.md"))
+			if err != nil && !os.IsNotExist(err) || string(b) != q.context {
+				return false
+			}
+		}
+	}
 	slots := array(r.trigger["reviewer_slots"])
 	if len(slots) != len(q.team) {
 		return false
@@ -80,7 +92,7 @@ func (r reviewRun) approved(head string) error {
 }
 
 // Delivery requires independent reports even for a documentation-only PR.
-func Delivery(cwd, branch, base, head, repo, context string) (string, error) {
+func Delivery(cwd, branch, base, head, repo, context string, human object) (string, error) {
 	if err := nativeCoordinator(); err != nil {
 		return "", err
 	}
@@ -92,10 +104,7 @@ func Delivery(cwd, branch, base, head, repo, context string) (string, error) {
 			return "", err
 		}
 	}
-	q.human, err = Assess(cwd, base, head)
-	if err != nil {
-		return "", err
-	}
+	q.human = human
 	q.team, err = deliveryTeam(q.diff, q.human)
 	if err != nil {
 		return "", err
@@ -109,15 +118,10 @@ func Delivery(cwd, branch, base, head, repo, context string) (string, error) {
 	r, done := counted(q.root, cwd, branch, head)
 	if r.dir != "" && read(r.dir, "status.json")["state"] != "completed" {
 		if !q.matches(r) {
-			return "", fmt.Errorf("Resolve the outstanding review first: %s", r.dir)
+			return "", fmt.Errorf("Review settings, base or context changed. Resolve the outstanding review first: %s", r.dir)
 		}
-		for _, slot := range r.reviewers() {
-			if read(slot.dir, "status.json")["state"] != "completed" {
-				if err = r.pending(true); err != nil {
-					return "", err
-				}
-				break
-			}
+		if err = q.resume(r); err != nil {
+			return "", err
 		}
 		if r.covered() != head {
 			if err = r.rereview(args.Args{}); err != nil {
@@ -139,6 +143,9 @@ func Delivery(cwd, branch, base, head, repo, context string) (string, error) {
 		}
 		r = load(filepath.Join(q.root, id))
 	}
+	if err = otherBlockers(q.root, branch, cwd, base, head, r.dir); err != nil {
+		return "", err
+	}
 	if err = r.approved(head); err != nil {
 		return "", err
 	}
@@ -156,6 +163,9 @@ func Delivery(cwd, branch, base, head, repo, context string) (string, error) {
 
 func CheckDelivery(dir, cwd, branch, base, head, repo string) error {
 	r := load(dir)
+	if err := otherBlockers(Ledger(repo), branch, cwd, base, head, dir); err != nil {
+		return err
+	}
 	records, _ := ExactReviews([]string{Ledger(repo)}, cwd, head, base)
 	for _, rec := range records {
 		if rec.Dir == dir && rec.Base == base && r.spec["cwd"] == cwd && r.trigger["branch"] == branch && r.tip() == head {
@@ -163,4 +173,48 @@ func CheckDelivery(dir, cwd, branch, base, head, repo string) error {
 		}
 	}
 	return errors.New("Missing completed review for this branch, base and commit")
+}
+
+// Only resume the stored request, never silently retarget a pending slot.
+func (q request) resume(r reviewRun) error {
+	q.head = str(r.trigger["head"])
+	q.base = str(r.trigger["base"])
+	pending := false
+	for i, slot := range r.reviewers() {
+		status := read(slot.dir, "status.json")
+		if status["state"] == "completed" {
+			continue
+		}
+		pending = true
+		if status == nil || status["state"] == "queued" && status["worker"] == nil {
+			parent := filepath.Base(r.dir)
+			if slot.RunID != childID(parent, i) || slot.dir != filepath.Join(q.root, slot.RunID) {
+				return errors.New("Unexpected review slot")
+			}
+			stored := obj(array(r.trigger["reviewer_slots"])[i])
+			q.focus[i] = str(stored["focus"])
+			q.team[i] = obj(stored["routing"])
+			if _, err := q.launchChild(parent, slot.RunID, i, q.scope()); err != nil {
+				return err
+			}
+		}
+	}
+	if pending {
+		return r.pending(true)
+	}
+	return nil
+}
+
+func otherBlockers(root, branch, cwd, base, head, except string) error {
+	for _, other := range branchReviews(root, branch) {
+		if other.dir == except || other.trigger["base_sha"] != base || !ancestor(cwd, str(other.trigger["head"]), head) {
+			continue
+		}
+		for _, b := range other.build().blockers() {
+			if b.Code == "open-must-fix" || b.Code == "unconfirmed-fix" {
+				return errors.New(explain(other.dir, []reason{b}))
+			}
+		}
+	}
+	return nil
 }

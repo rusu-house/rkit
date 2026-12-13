@@ -74,7 +74,7 @@ func ship(a args.Args) error {
 	if err = s.current(); err != nil {
 		return err
 	}
-	s.approval, err = review.Delivery(l.cwd, l.branch, s.base, s.head, s.repo, a.Get("--context"))
+	s.approval, err = review.Delivery(l.cwd, l.branch, s.base, s.head, s.repo, a.Get("--context"), risk)
 	if err != nil {
 		return err
 	}
@@ -131,7 +131,7 @@ func shipGH(args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "gh", args...)
-	cmd.Env = append(os.Environ(), "GH_PROMPT_DISABLED=1")
+	cmd.Env = append(os.Environ(), "GH_PROMPT_DISABLED=1", "GH_HOST=github.com")
 	out, err := cmd.Output()
 	if err != nil {
 		if e, ok := err.(*exec.ExitError); ok {
@@ -140,6 +140,11 @@ func shipGH(args ...string) (string, error) {
 		return "", err
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+func (s shipment) pushBranch() error {
+	_, err := gitText(s.cwd, "push", "--no-follow-tags", "--recurse-submodules=no", "origin", s.head+":refs/heads/"+s.branch)
+	return err
 }
 
 func (s shipment) publish(a args.Args) (pull, error) {
@@ -174,7 +179,7 @@ func (s shipment) publish(a args.Args) (pull, error) {
 	if err = s.current(); err != nil {
 		return pull{}, err
 	}
-	if _, err = gitText(s.cwd, "push", "origin", s.head+":refs/heads/"+s.branch); err != nil {
+	if err = s.pushBranch(); err != nil {
 		return pull{}, err
 	}
 	if len(rows) == 0 {
@@ -188,6 +193,44 @@ func (s shipment) publish(a args.Args) (pull, error) {
 		return pull{}, errors.New("Unexpected PR URL")
 	}
 	return p, nil
+}
+
+// GitHub may omit the aggregate decision when the branch does not require
+// approvals. Comments do not supersede a requested change or approval.
+func (s shipment) reviewDecisions(pr object) error {
+	reviews := array(pr["reviews"])
+	if reviews == nil || pr["complete_reviews"] != true {
+		return errors.New("Review history is incomplete")
+	}
+	latest := map[string]object{}
+	for _, raw := range reviews {
+		row := obj(raw)
+		switch row["state"] {
+		case "COMMENTED", "PENDING", "DISMISSED":
+			continue
+		case "APPROVED", "CHANGES_REQUESTED":
+		default:
+			return errors.New("Unknown GitHub review state")
+		}
+		who := strings.ToLower(str(at(row, "author", "login")))
+		if who == "" || str(at(row, "commit", "oid")) == "" {
+			return errors.New("Missing review author or commit")
+		}
+		latest[who] = row
+	}
+	approved := false
+	for who, row := range latest {
+		if row["state"] == "CHANGES_REQUESTED" {
+			return fmt.Errorf("Resolve changes requested by %s", who)
+		}
+		if at(row, "author", "__typename") == "User" && !strings.HasSuffix(who, "[bot]") && at(row, "commit", "oid") == s.head && !strings.EqualFold(who, str(pr["author"])) {
+			approved = true
+		}
+	}
+	if s.human && !approved {
+		return errors.New("Project policy requires human approval on this commit")
+	}
+	return nil
 }
 
 func (s shipment) ready(pr object, checks []object, allowEmpty bool) (bool, error) {
@@ -206,23 +249,21 @@ func (s shipment) ready(pr object, checks []object, allowEmpty bool) (bool, erro
 			return false, errors.New("Resolve outstanding PR threads before retrying")
 		}
 	}
-	if s.human && pr["review_decision"] != "APPROVED" {
-		return false, errors.New("Project policy requires human approval")
+	if err := s.reviewDecisions(pr); err != nil {
+		return false, err
 	}
-	if len(checks) == 0 && !allowEmpty {
-		return false, nil
-	}
-	pending := false
+	pending, ci := false, false
 	for _, c := range checks {
 		switch c["bucket"] {
 		case "pass":
+			ci = ci || !reviewBot(c)
 		case "pending":
 			pending = true
 		default:
 			return false, fmt.Errorf("Check %s did not pass: %v", c["name"], c["state"])
 		}
 	}
-	return !pending && pr["can_probe"] == true, nil
+	return (ci || allowEmpty) && !pending && pr["can_probe"] == true, nil
 }
 
 func (s shipment) merge(p pull, until time.Time, allowEmpty bool) error {
