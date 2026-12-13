@@ -154,8 +154,11 @@ func commandKey(command string) string {
 }
 
 func sessionInit(dir string, o options) (bool, error) {
-	if o.text("--kind") != "task" || o.text("--cwd") == "" {
+	if o.text("--kind") != "task" {
 		return Init(dir, o)
+	}
+	if o.text("--cwd") == "" {
+		return false, errors.New("A task requires a non-empty project directory")
 	}
 	if os.Getenv("GIT_DIR") != "" || os.Getenv("GIT_WORK_TREE") != "" || os.Getenv("GIT_INDEX_FILE") != "" {
 		return false, errors.New("Use the project's default Git worktree and index")
@@ -211,6 +214,16 @@ func policyIssue(r obj) error {
 		info, e := os.Lstat(file)
 		if e != nil || !info.Mode().IsRegular() || Resolve(file) != file || object(current["inputs"])[path] != oid {
 			return fmt.Errorf("Verification input changed: %s. Restore it or start a new session after the target is updated", path)
+		}
+		// A check may read from HEAD or the index instead of opening the file.
+		modeText, blob, _ := strings.Cut(str(oid), ":")
+		index, e := core.GitOutput(top, "--literal-pathspecs", "ls-files", "--stage", "-z", "--", path)
+		if e != nil || string(index) != modeText+" "+blob+" 0\t"+path+"\x00" {
+			return fmt.Errorf("Verification input differs in the index: %s", path)
+		}
+		head, e := core.GitOutput(top, "--no-replace-objects", "--literal-pathspecs", "ls-tree", "-z", "HEAD", "--", path)
+		if e != nil || string(head) != modeText+" blob "+blob+"\t"+path+"\x00" {
+			return fmt.Errorf("Verification input differs at HEAD: %s", path)
 		}
 		hash, e := core.GitOutput(top, "hash-object", "--no-filters", "--", path)
 		mode := "100644"
