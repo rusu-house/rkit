@@ -108,7 +108,7 @@ func checkReport(r, s obj, snapshot string) ([]obj, []string) {
 		state := "pending"
 		if last != nil {
 			state = str(last["state"])
-			if last["fingerprint"] != snapshot || number(last["attempt"], -1) != attempt(s) {
+			if state == "passed" && !validComparison(r, s, key, snapshot, last) || last["fingerprint"] != snapshot || number(last["attempt"], -1) != attempt(s) {
 				state = "stale"
 			}
 		}
@@ -243,7 +243,7 @@ func runCheck(dir string, r obj, key string, argv []string, resume bool) (int, e
 	if err != nil {
 		return 1, err
 	}
-	if resume && currentPass(s, key, before) {
+	if resume && currentPass(r, s, key, before) {
 		return 0, nil
 	}
 	kind := str(object(r["proofs"])[key])
@@ -251,7 +251,16 @@ func runCheck(dir string, r obj, key string, argv []string, resume bool) (int, e
 	if comparison(kind) && (baseline == nil || baseline["fingerprint"] != r["original"] || before == r["original"]) {
 		return 1, errors.New("Capture the original baseline and change the worktree before verification")
 	}
-	record, err := recordCheck(dir, r, key, obj{"state": "running", "fingerprint": before}, 0)
+	pending := obj{"state": "running", "fingerprint": before}
+	if comparison(kind) {
+		pending["proof"] = kind
+		pending["original"] = r["original"]
+	}
+	previous := object(object(s["verification"])[key])
+	if resume && (previous["state"] == "failed" || previous["state"] == "running") {
+		pending["retry"] = true
+	}
+	record, err := recordCheck(dir, r, key, pending, 0)
 	if err != nil {
 		return 1, err
 	}
@@ -272,6 +281,9 @@ func runCheck(dir string, r obj, key string, argv []string, resume bool) (int, e
 	record["exit_code"], record["state"] = code, "failed"
 	if err == nil && after != before {
 		err = errors.New("Worktree changed during verification. Run the check again")
+	}
+	if kind == "equivalent" {
+		record["sha256"] = capture.sum()
 	}
 	if err == nil && runErr == nil && kind == "equivalent" && (capture.n == 0 || baseline["sha256"] != capture.sum()) {
 		err = errors.New("Output differs from the baseline or is empty")

@@ -36,6 +36,7 @@ func truth(v any) bool {
 }
 
 type workerAdapter struct {
+	usageEvent  string
 	batch       func([]string) []string
 	report      func([]byte) string
 	environment func(bool) (map[string]string, error)

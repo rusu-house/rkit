@@ -18,3 +18,14 @@ func TestUsage(t *testing.T) {
 		}
 	}
 }
+
+func TestUsagePartial(t *testing.T) {
+	for _, data := range []string{`{
+ "type":"result","total_cost_usd":0.75,
+ "usage":{"input_tokens":2}
+ }`, `{"type":"result","total_cost_usd":0.75}`} {
+		if got := nativeUsage("claude", []byte(data), false); got["tokens"] != nil || got["cost_usd"] != 0.75 {
+			t.Fatal(got)
+		}
+	}
+}

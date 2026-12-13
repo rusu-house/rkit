@@ -61,6 +61,7 @@ func TestTaskProof(t *testing.T) {
 	call(0, "continue", dir, "--check", "./probe", "--check", "cat behavior", "--check", "test -f repaired")
 	call(0, "done", dir, "verified")
 	call(2, "audit", dir, "--", "./probe")
+	call(2, "audit", dir, "--", filepath.Join(root, "probe"))
 	call(2, "audit", dir, "--", "not-a-grader")
 	call(1, "audit", dir, "--", "test", "-f", "not-present")
 	if !strings.Contains(call(0, "metrics", dir), "incorrect") {

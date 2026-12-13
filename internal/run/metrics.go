@@ -13,7 +13,7 @@ import (
 // A delivery verification session is not a second user task.
 func measuredTask(r obj) bool {
 	return r["kind"] == "task" && !truth(r["parent_run_dir"]) && object(r["trigger"])["type"] != "delivery.checks" &&
-		!(strings.HasPrefix(str(r["objective"]), "Verify ") && oidPattern.MatchString(strings.TrimPrefix(str(r["objective"]), "Verify ")))
+		!(object(r["trigger"])["type"] == nil && strings.HasPrefix(str(r["objective"]), "Verify ") && oidPattern.MatchString(strings.TrimPrefix(str(r["objective"]), "Verify ")))
 }
 
 func amount(v any) (float64, bool) {
@@ -114,7 +114,7 @@ func measure(r, s obj, log []obj) obj {
 	var cost float64
 	calls := 0
 	knownTokens, knownCost := true, true
-	resumed, ready := false, false
+	retries := map[string]bool{}
 	var recoveries, failures, reuses int
 	for _, e := range log {
 		switch e["type"] {
@@ -160,13 +160,12 @@ func measure(r, s obj, log []obj) obj {
 			} else {
 				knownCost = false
 			}
-		case "checks.resume":
-			resumed, ready = true, false
-		case "checks.ready":
-			ready = true
 		case "session.check":
 			key := str(e["command"])
 			v := object(e["result"])
+			if v["retry"] == true {
+				retries[key] = v["state"] == "passed"
+			}
 			if first[key] == nil || first[key]["state"] == "running" && first[key]["started_revision"] == v["started_revision"] {
 				first[key] = v
 			}
@@ -184,8 +183,13 @@ func measure(r, s obj, log []obj) obj {
 	if calls > 0 && knownCost {
 		m["native_cost_usd"] = cost
 	}
-	if resumed && Terminal(s["state"]) {
-		m["recovered"] = ready && s["state"] == "completed"
+	if len(retries) > 0 && Terminal(s["state"]) {
+		m["recovered"] = s["state"] == "completed"
+		for _, passed := range retries {
+			if !passed {
+				m["recovered"] = false
+			}
+		}
 	}
 	// A first pass means all mandatory checks passed on the same snapshot
 	// on their first attempt, not just that the very first command succeeded.
@@ -216,7 +220,7 @@ func measure(r, s obj, log []obj) obj {
 	if s["state"] == "completed" && len(object(r["proofs"])) > 0 {
 		m["task_checks_passed"] = true
 		for key := range object(r["proofs"]) {
-			if object(object(s["verification"])[key])["state"] != "passed" {
+			if !currentPass(r, s, key, str(s["verified_snapshot"])) || s["verified_snapshot"] == nil {
 				m["task_checks_passed"] = false
 			}
 		}

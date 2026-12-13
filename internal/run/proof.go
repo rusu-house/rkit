@@ -11,6 +11,7 @@ import (
 	"rkit/internal/agents"
 	"rkit/internal/core"
 	"slices"
+	"strings"
 )
 
 var proofKinds = []string{"prove", "regression", "equivalent"}
@@ -145,9 +146,25 @@ func captureBaseline(dir string, r obj, key, kind string, argv []string) (int, e
 	return 0, event(dir, "session.baseline", "coordinator", obj{"kind": kind, "revision": rev(current)})
 }
 
-func currentPass(s obj, key, snapshot string) bool {
+func validComparison(r, s obj, key, snapshot string, last obj) bool {
+	kind := str(object(r["proofs"])[key])
+	if !comparison(kind) {
+		return true
+	}
+	baseline := object(object(s["baselines"])[key])
+	original := str(r["original"])
+	if original == "" || original == snapshot || baseline["fingerprint"] != original || last["original"] != original || last["proof"] != kind {
+		return false
+	}
+	if kind == "regression" {
+		return number(baseline["exit_code"], -1) == 1
+	}
+	return number(baseline["exit_code"], -1) == 0 && len(str(baseline["sha256"])) == 64 && baseline["sha256"] == last["sha256"]
+}
+
+func currentPass(r, s obj, key, snapshot string) bool {
 	last := object(object(s["verification"])[key])
-	return last["state"] == "passed" && last["fingerprint"] == snapshot && number(last["exit_code"], -1) == 0 && number(last["attempt"], -1) == attempt(s)
+	return validComparison(r, s, key, snapshot, last) && last["state"] == "passed" && last["fingerprint"] == snapshot && number(last["exit_code"], -1) == 0 && number(last["attempt"], -1) == attempt(s)
 }
 
 // Only argv supplied in this invocation can run. Validate the entire list first.
@@ -178,19 +195,6 @@ func continueChecks(dir string, commands []string) (code int, err error) {
 	if Terminal(s["state"]) || s["run_id"] != r["run_id"] {
 		return 1, errors.New("Session closed or changed")
 	}
-	// Only retries of unfinished work count as recovery.
-	retry := false
-	for _, record := range object(s["verification"]) {
-		state := object(record)["state"]
-		if state == "running" || state == "failed" {
-			retry = true
-		}
-	}
-	if retry {
-		if err = event(dir, "checks.resume", "coordinator", obj{"revision": rev(s)}); err != nil {
-			return 1, err
-		}
-	}
 	for _, c := range commands {
 		argv, _ := agents.Words(c)
 		if code, err = runCheck(dir, r, declared[commandKey(c)], argv, true); code != 0 || err != nil {
@@ -208,7 +212,37 @@ func continueChecks(dir string, commands []string) (code int, err error) {
 	if _, pending := checkReport(r, s, snapshot); len(pending) > 0 {
 		return 10, nil
 	}
-	return 0, event(dir, "checks.ready", "coordinator", obj{"revision": rev(s)})
+	return 0, nil
+}
+
+func sameProbe(r obj, check string, argv []string) bool {
+	words, ok := agents.Words(check)
+	if !ok || len(words) == 0 || len(argv) == 0 || !slices.Equal(words[1:], argv[1:]) {
+		return false
+	}
+	if words[0] == argv[0] {
+		return true
+	}
+	cwd := str(r["cwd"])
+	if projectCommand(r, check) {
+		cwd = str(object(r["policy"])["root"])
+	}
+	file := func(dir, name string) os.FileInfo {
+		if !strings.Contains(name, "/") {
+			p, e := exec.LookPath(name)
+			if e != nil {
+				return nil
+			}
+			name = p
+		}
+		if !filepath.IsAbs(name) {
+			name = filepath.Join(dir, name)
+		}
+		info, _ := os.Stat(name)
+		return info
+	}
+	a, b := file(cwd, words[0]), file(str(r["cwd"]), argv[0])
+	return a != nil && b != nil && os.SameFile(a, b)
 }
 
 // The oracle is supplied at audit time, not by the task being graded.
@@ -246,8 +280,7 @@ func auditTask(dir string, argv []string) error {
 		return errors.New("Audit requires the completed task's verified worktree")
 	}
 	for _, raw := range array(r["checks"]) {
-		words, _ := agents.Words(str(raw))
-		if slices.Equal(words, argv) {
+		if sameProbe(r, str(raw), argv) {
 			return errors.New("Use an independent test for audit")
 		}
 	}

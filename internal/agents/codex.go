@@ -220,6 +220,7 @@ func (l launch) codexReview(args []string) ([]string, error) {
 
 func init() {
 	workers.Register(adapter.Codex, workerAdapter{
+		usageEvent: "turn.completed",
 		batch: func(a []string) []string {
 			a = slices.DeleteFunc(a, func(s string) bool { return s == "--no-alt-screen" })
 			// codex exec can request client approval despite the top-level
