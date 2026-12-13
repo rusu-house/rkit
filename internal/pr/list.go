@@ -14,6 +14,7 @@ import (
 type active struct {
 	dir, cwd, goal, result string
 	status                 object
+	checks                 int
 	stale                  bool
 	idle                   time.Duration
 }
@@ -70,6 +71,9 @@ func (a active) print() {
 	fmt.Printf("- [%s/%s] %s%s\n", a.marker(), a.label(), a.dir, age)
 	if a.goal != "" {
 		fmt.Println("  Goal:", a.goal)
+	}
+	if a.checks > 0 {
+		fmt.Printf("  Required checks (%d): %s %s\n", a.checks, self("session verify"), worker.Quote(a.dir))
 	}
 	s := a.status
 	summary, next := flat(s["summary"]), flat(s["next_action"])

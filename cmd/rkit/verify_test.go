@@ -1,0 +1,292 @@
+package main
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestSessionVerification(t *testing.T) {
+	root := repo(t)
+	t.Setenv("AI_HARNESS_STATE_DIR", t.TempDir())
+	t.Setenv("HERDR_ENV", "0")
+	t.Setenv("CHECK_RESULT", "0")
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
+		if b, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, b)
+		}
+	}
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("check", `#!/bin/sh
+[ "$1" = "two words" ] || exit 8
+echo test-output-only
+exit "$CHECK_RESULT"
+`)
+	write("changes", "#!/bin/sh\necho changed >> generated\nexit \"$CHECK_RESULT\"\n")
+	git("add", ".")
+	git("-c", "user.name=Test", "-c", "user.email=test@example.org", "-c", "commit.gpgsign=false", "commit", "-qm", "initial")
+	call := func(code int, args ...string) string {
+		t.Helper()
+		got := invoke(t, root, candidate, "", append([]string{"session"}, args...)...)
+		if got.code != code {
+			t.Fatalf("%v: want %d, got %+v", args, code, got)
+		}
+		return strings.TrimSpace(got.stdout)
+	}
+	const check = `./check "two words"`
+	call(1, "init", filepath.Join(root, "local", "task"), "--run-id", "task", "--kind", "manual", "--objective", "test", "--cwd", root, "--check", check)
+	call(1, "new", "invalid", "--check", "   ")
+	call(1, "new", "invalid", "--check", check, "--check", "./check 'two words'")
+	dir := call(0, "new", "login", "--acceptance", "works offline", "--check", check, "--check", "git diff --check")
+	if out := call(0, "list"); !strings.Contains(out, "session verify") || !strings.Contains(out, dir) {
+		t.Fatal(out)
+	}
+	if out := call(10, "verify", dir); !strings.Contains(out, "pending") || !strings.Contains(out, "works offline") {
+		t.Fatal(out)
+	}
+	call(1, "done", dir, "no checks")
+	for _, action := range []string{"update", "checkpoint"} {
+		call(1, action, dir, "--actor", "coordinator", "--state", "completed", "--summary", "unverified")
+	}
+	call(1, "verify", dir, "--", "./changes")
+	if _, err := os.Stat(filepath.Join(root, "generated")); !os.IsNotExist(err) {
+		t.Fatal("executed undeclared command")
+	}
+	test := func(code int) { t.Helper(); call(code, "verify", dir, "--", "./check", "two words") }
+	t.Setenv("AI_HARNESS_RUN_DIR", dir)
+	test(1)
+	t.Setenv("AI_HARNESS_RUN_DIR", "")
+	test(0)
+	call(1, "done", dir, "missing second")
+	call(0, "verify", dir, "--", "git", "diff", "--check")
+	if out := call(0, "verify", dir); !strings.Contains(out, `"ready": true`) {
+		t.Fatal(out)
+	}
+	t.Setenv("CHECK_RESULT", "7")
+	test(7)
+	call(1, "done", dir, "failed rerun")
+	t.Setenv("CHECK_RESULT", "0")
+	test(0)
+	write("new-file", "new")
+	if out := call(10, "verify", dir); !strings.Contains(out, "stale") {
+		t.Fatal(out)
+	}
+	call(1, "done", dir, "worktree changed")
+	test(0)
+	call(0, "verify", dir, "--", "git", "diff", "--check")
+	git("add", "new-file")
+	call(1, "done", dir, "index changed")
+	test(0)
+	call(0, "verify", dir, "--", "git", "diff", "--check")
+	call(0, "done", dir, "passed")
+	test(1)
+	for _, name := range []string{"events.jsonl", "status.json"} {
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil || strings.Contains(string(data), "test-output-only") {
+			t.Fatalf("unexpected log content in %s: %v", name, err)
+		}
+	}
+	dirty := call(0, "new", "mutating command", "--check", "./changes")
+	call(1, "verify", dirty, "--", "./changes")
+	call(1, "done", dirty, "worktree changed during check")
+	t.Setenv("CHECK_RESULT", "7")
+	call(7, "verify", dirty, "--", "./changes")
+	call(0, "cancel", dirty, "stop")
+}
+
+func TestVerificationScope(t *testing.T) {
+	root := repo(t)
+	t.Setenv("AI_HARNESS_STATE_DIR", t.TempDir())
+	dir := filepath.Join(t.TempDir(), "scope")
+	call := func(cwd string, want int, args ...string) string {
+		t.Helper()
+		got := invoke(t, cwd, candidate, "", append([]string{"session"}, args...)...)
+		if got.code != want {
+			t.Errorf("%v: want %d, got %+v", args, want, got)
+		}
+		return got.stdout
+	}
+	call(root, 0, "init", dir, "--run-id", "scope", "--kind", "manual", "--objective", "test", "--cwd", ".", "--check", "git diff --check")
+	other := t.TempDir()
+	if b, err := exec.Command("git", "clone", "-q", "--no-local", root, other).CombinedOutput(); err != nil {
+		t.Fatalf("clone: %v %s", err, b)
+	}
+	call(other, 1, "verify", dir, "--", "git", "diff", "--check")
+	call(root, 0, "verify", dir, "--", "git", "diff", "--check")
+	before := call(root, 0, "show", dir)
+	call(other, 1, "done", dir, "wrong repository")
+	for _, action := range []string{"update", "checkpoint"} {
+		call(root, 1, action, dir, "--actor", "coordinator", "--state", "completed", "--summary", "retry", "--increment-attempt")
+	}
+	if after := call(root, 0, "show", dir); before != after {
+		t.Fatal("rejected completion changed session state")
+	}
+	call(root, 0, "update", dir, "--actor", "coordinator", "--state", "running", "--summary", "retry", "--increment-attempt")
+	call(root, 1, "done", dir, "previous attempt")
+	call(root, 0, "verify", dir, "--", "git", "diff", "--check")
+	call(root, 0, "done", dir, "current attempt")
+	before = call(root, 0, "show", dir)
+	call(root, 1, "done", dir, "replace")
+	for _, action := range []string{"update", "checkpoint"} {
+		call(root, 1, action, dir, "--actor", "coordinator", "--state", "completed", "--summary", "replace")
+	}
+	if call(root, 0, "show", dir) != before {
+		t.Fatal("overwrote completed record")
+	}
+}
+
+func TestVerificationThroughSymlink(t *testing.T) {
+	root := repo(t)
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(root, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AI_HARNESS_STATE_DIR", t.TempDir())
+	t.Setenv("PWD", link)
+	run := func(argv ...string) string {
+		t.Helper()
+		got := invoke(t, link, candidate, "", append([]string{"session"}, argv...)...)
+		if got.code != 0 {
+			t.Fatalf("%v: %+v", argv, got)
+		}
+		return strings.TrimSpace(got.stdout)
+	}
+	dir := run("new", "test", "--check", "git diff --check")
+	run("verify", dir, "--", "git", "diff", "--check")
+	run("done", dir, "ok")
+	scoped := filepath.Join(t.TempDir(), "scoped")
+	run("init", scoped, "--run-id", "scoped", "--kind", "manual", "--objective", "test", "--cwd", ".", "--check", "git diff --check")
+	other := t.TempDir()
+	if b, err := exec.Command("git", "clone", "-q", "--no-local", root, other).CombinedOutput(); err != nil {
+		t.Fatalf("clone: %v %s", err, b)
+	}
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(other, link); err != nil {
+		t.Fatal(err)
+	}
+	if got := invoke(t, link, candidate, "", "session", "verify", scoped, "--", "git", "diff", "--check"); got.code != 1 {
+		t.Fatalf("accepted redirected path: %+v", got)
+	}
+}
+
+func TestVerificationUsesActualFiles(t *testing.T) {
+	for _, nested := range []bool{false, true} {
+		name := "line-endings"
+		if nested {
+			name = "dirty-submodule"
+		}
+		t.Run(name, func(t *testing.T) {
+			root := repo(t)
+			t.Setenv("AI_HARNESS_STATE_DIR", t.TempDir())
+			g := func(dir string, args ...string) {
+				t.Helper()
+				if _, err := git(dir, args...); err != nil {
+					t.Fatalf("%v: %v", args, err)
+				}
+			}
+			write := func(file, contents string) {
+				t.Helper()
+				if err := os.WriteFile(filepath.Join(root, file), []byte(contents), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			file := "input"
+			after := "pass\r\n"
+			if nested {
+				g(root, "-c", "protocol.file.allow=always", "submodule", "add", "-q", repo(t), "lib")
+				file = "lib/input"
+				after = "broken\n"
+				write(file, "initial\n")
+				g(filepath.Join(root, "lib"), "add", "input")
+				g(filepath.Join(root, "lib"), "-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "add input")
+			} else {
+				write(".gitattributes", "input text eol=lf\n")
+				write(file, "pass\n")
+			}
+			g(root, "add", ".")
+			g(root, "-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "setup")
+			write(file, "pass\n")
+			call := func(code int, args ...string) string {
+				t.Helper()
+				got := invoke(t, root, candidate, "", append([]string{"session"}, args...)...)
+				if got.code != code {
+					t.Fatalf("%v: %+v", args, got)
+				}
+				return strings.TrimSpace(got.stdout)
+			}
+			dir := call(0, "new", "verify source", "--check", "grep ^pass$ "+file)
+			call(0, "verify", dir, "--", "grep", "^pass$", file)
+			write(file, after)
+			call(10, "verify", dir)
+			call(1, "done", dir, "stale")
+			if nested {
+				g(root, "submodule", "deinit", "-q", "-f", "--", "lib")
+				if err := os.MkdirAll(filepath.Join(root, "lib", ".git"), 0700); err != nil {
+					t.Fatal(err)
+				}
+				call(1, "verify", dir)
+			}
+		})
+	}
+}
+
+func TestVerificationUnstagedReplacement(t *testing.T) {
+	for _, paths := range [][2]string{{"config", "config/default"}, {"module/main", "module"}} {
+		t.Run(paths[0], func(t *testing.T) {
+			root := repo(t)
+			t.Setenv("AI_HARNESS_STATE_DIR", t.TempDir())
+			write := func(path, content string) {
+				t.Helper()
+				p := filepath.Join(root, path)
+				if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(p, []byte(content), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write(paths[0], "base")
+			if _, err := git(root, "add", "."); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := git(root, "-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "base"); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(filepath.Join(root, paths[0])); err != nil {
+				t.Fatal(err)
+			}
+			if parent := filepath.Dir(paths[0]); parent != "." {
+				if err := os.Remove(filepath.Join(root, parent)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write(paths[1], "pass")
+			call := func(code int, args ...string) string {
+				t.Helper()
+				got := invoke(t, root, candidate, "", append([]string{"session"}, args...)...)
+				if got.code != code {
+					t.Fatalf("%v: %+v", args, got)
+				}
+				return strings.TrimSpace(got.stdout)
+			}
+			dir := call(0, "new", "verify refactor", "--check", "grep pass "+paths[1])
+			call(0, "verify", dir, "--", "grep", "pass", paths[1])
+			write(paths[1], "broken")
+			call(10, "verify", dir)
+			call(1, "done", dir, "stale")
+			write(paths[1], "pass")
+			call(0, "done", dir, "verified")
+		})
+	}
+}

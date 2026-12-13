@@ -160,6 +160,20 @@ func Init(dir string, o options) (bool, error) {
 			return false, errors.New("Saving an assessment requires an owner session")
 		}
 	}
+	cwd := o.text("--cwd")
+	if o.has("--check") {
+		if cwd == "" {
+			return false, errors.New("Checks require a project directory")
+		}
+		cwd, err = filepath.Abs(cwd)
+		if err != nil {
+			return false, err
+		}
+		cwd = Resolve(cwd)
+		if err := validateChecks(o.all("--check"), cwd, dir); err != nil {
+			return false, err
+		}
+	}
 	id, m := o.text("--run-id"), o.get("--mode", "execution")
 	var parent, parentID any
 	if o.has("--parent-run-dir") {
@@ -179,6 +193,17 @@ func Init(dir string, o options) (bool, error) {
 	if runErr == nil && statusErr == nil && regular(filepath.Join(dir, "events.jsonl")) && regular(filepath.Join(dir, "progress.md")) {
 		if old["run_id"] != id || s["run_id"] != id {
 			return false, fmt.Errorf("Session directory %s belongs to another run_id", dir)
+		}
+		if o.has("--check") {
+			existing := array(old["checks"])
+			if len(existing) != len(o["--check"]) {
+				return false, errors.New("Session has different required checks")
+			}
+			for i, check := range o["--check"] {
+				if existing[i] != check {
+					return false, errors.New("Session has different required checks")
+				}
+			}
 		}
 		var oldParent any
 		if path := str(old["parent_run_dir"]); path != "" {
@@ -204,12 +229,18 @@ func Init(dir string, o options) (bool, error) {
 	}
 	at := core.Timestamp()
 	summary, action := "Worker not started", "start the assigned worker"
+	if o.has("--check") {
+		summary, action = "Required checks registered", "run rkit session verify DIR to inspect checks"
+	}
 	if m == "coordination" {
 		summary, action = "No child sessions registered", "create child sessions"
 	}
 	r := obj{"schema_version": 2, "run_id": id, "mode": m, "parent_run_dir": parent, "parent_run_id": parentID, "kind": o.text("--kind"), "objective": o.text("--objective"),
-		"acceptance_criteria": o.all("--acceptance"), "cwd": o.text("--cwd"), "coordinator": obj{"pane_id": o.text("--coordinator-pane"), "session_id": o.text("--session-id")},
+		"acceptance_criteria": o.all("--acceptance"), "cwd": cwd, "coordinator": obj{"pane_id": o.text("--coordinator-pane"), "session_id": o.text("--session-id")},
 		"retry_policy": obj{"max_attempts": o.number("--max-attempts", 3)}, "trigger": trigger, "created_at": at}
+	if o.has("--check") {
+		r["checks"] = o.all("--check")
+	}
 	s = obj{"schema_version": 2, "run_id": id, "state": "queued", "actor": "hook", "attempt": 0, "summary": summary, "next_action": action, "updated_at": at, "heartbeat_at": at, "lease_expires_at": nil, "lease_owner": nil, "lease_generation": 0, "revision": 0, "worker": nil, "attempts": []any{}}
 	if m == "coordination" {
 		s["children"] = obj{}
