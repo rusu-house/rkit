@@ -47,7 +47,7 @@ var unchanged = errors.New("no new encounters")
 // encounter records matching repository rules once per task. Session identifiers
 // never leave this process in clear text. Without an identifier, avoid guessing
 // which task to count. Agent delivery is a separate, explicit opt-in.
-func (p project) encounter(failure, file, session string) []string {
+func (p project) encounter(failure, file, session string) map[string]rule {
 	if failure == "" && file == "" {
 		return nil
 	}
@@ -81,6 +81,10 @@ func (p project) encounter(failure, file, session string) []string {
 			return nil
 		}
 	}
+	return matched
+}
+
+func agentIDs(matched map[string]rule) []string {
 	var ids []string
 	for id, r := range matched {
 		if r.Agent {
@@ -97,6 +101,16 @@ func (s *state) taskID(issue, value string) (string, error) {
 	task, ref := strings.CutPrefix(value, "hash:")
 	if !ref {
 		return digest(value), nil
+	}
+	// Preserve previously recorded literal IDs starting with "hash:".
+	literal := digest(value)
+	known := slices.ContainsFunc(s.Exposures, func(e exposure) bool { return e.Issue == issue && e.Task == literal }) ||
+		slices.ContainsFunc(s.Ledger, func(i incident) bool { return i.Issue == issue && i.Task == literal })
+	if known {
+		if slices.ContainsFunc(s.Exposures, func(e exposure) bool { return e.Issue == issue && e.Task == task }) {
+			return "", invalid
+		}
+		return literal, nil
 	}
 	if len(task) != sha256.Size*2 {
 		return "", invalid

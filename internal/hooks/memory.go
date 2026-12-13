@@ -2,6 +2,7 @@ package hooks
 
 import (
 	"os"
+	"regexp"
 	"rkit/internal/core"
 	"rkit/internal/memory"
 	"strings"
@@ -27,13 +28,28 @@ func memoryContext(event object, path, category string) []string {
 	return lines
 }
 
+// Only attribute single, local checks to the hook's repository. The wider
+// heuristic for unverified signals also accepts wrappers and compound commands.
+var localCheck = regexp.MustCompile(`^(go (test|vet|build)( \./\.\.\.)?|cargo (test|clippy|check|build)|(npm|pnpm|bun|yarn) (run )?(test|build|lint|typecheck)|make (check|test|build|lint|typecheck)|pytest|python3? -m (pytest|unittest)|tsc( --noEmit)?)$`)
+
 // The standard failure hook classifies in memory. It never enables the
 // optional command/output log collected by capture-failure.
 func failureMemory(event object) []string {
 	if event["tool_name"] != "Bash" || event["hook_event_name"] != "PostToolUseFailure" || event["is_interrupt"] == true {
 		return nil
 	}
-	cmd := str(obj(event["tool_input"])["command"])
+	input := obj(event["tool_input"])
+	for _, v := range []object{event, input} {
+		for _, key := range []string{"workdir", "work_dir", "working_directory", "cwd", "cwd_override"} {
+			if dir, ok := v[key]; ok && dir != nil && str(dir) != str(event["cwd"]) {
+				return nil
+			}
+		}
+	}
+	cmd := strings.TrimSpace(str(input["command"]))
+	if !localCheck.MatchString(cmd) {
+		return nil
+	}
 	cat, _ := failure(cmd, responseText(event))
 	if cat == "" {
 		cat = category(cmd, 0)

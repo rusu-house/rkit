@@ -50,13 +50,16 @@ func notify(out io.Writer, cwd, path, failure, task string) []string {
 	} else if failure == "" {
 		return nil
 	}
-	ids := p.encounter(failure, file, task)
+	matches := p.encounter(failure, file, task)
+	ids := agentIDs(matches)
 	if out == nil {
 		return ids
 	}
-	hints, _ := p.match(failure, file)
-	for _, hint := range hints {
-		fmt.Fprintln(out, "rkit ·", hint)
+	prefs, _ := p.matchingRules(true, failure, file)
+	for _, set := range []map[string]rule{matches, prefs} {
+		for id := range set {
+			fmt.Fprintln(out, "rkit ·", advice[id])
+		}
 	}
 	return ids
 }

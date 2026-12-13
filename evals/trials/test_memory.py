@@ -131,6 +131,25 @@ class MemoryReplay(TestCase):
             self.assertEqual(cli(hook, event=event)["hookSpecificOutput"]["additionalContext"], lookup)
         self.assertEqual(signals(), original)
 
+        before = cli("memory", "export")
+        for args in ({"command": "cd ../other && go test"}, {"command": "cd absent && go test"},
+                     {"command": "go test && cat absent"}, {"command": "go test", "workdir": str(other)},
+                     {"command": "npm --prefix ../other test"}):
+            for hook, event in (("memory-failure", failed), ("codex-hook", codex)):
+                bad = dict(event, session_id="outside", tool_input=args)
+                self.assertEqual(cli(hook, event=bad), {})
+        interrupted = dict(failed, session_id="interrupted", is_interrupt=True)
+        for hook in ("memory-failure", "capture-failure"):
+            self.assertEqual(cli(hook, event=interrupted), {})
+        self.assertEqual(cli("memory", "export"), before)
+        consent("approve", "--issue", "stale-check", "--failure", "wrong-target", "--agent")
+        before = cli("memory", "export")
+        prompt = dict(session_id="prompt", cwd=str(repo), hook_event_name="UserPromptSubmit",
+                      prompt="別のブランチを作成してください")
+        for hook in ("capture-correction", "codex-hook"):
+            self.assertEqual(cli(hook, event=prompt), {})
+        self.assertEqual(cli("memory", "export"), before)
+
         # Hidden probes never influence selection of the repair.
         for initial in (START["retry"], FIXED["retry"]):
             for hint in contexts:

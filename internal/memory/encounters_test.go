@@ -37,7 +37,8 @@ func TestEncounter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(p.encounter("test", "", "task")) > 0 {
+	encounter := func(failure, file, task string) []string { return agentIDs(p.encounter(failure, file, task)) }
+	if len(encounter("test", "", "task")) > 0 {
 		t.Fatal("unapproved")
 	}
 	if _, err := os.Stat(filepath.Join(base, "state", "memory")); !os.IsNotExist(err) {
@@ -77,7 +78,7 @@ func TestEncounter(t *testing.T) {
 	run("approve --issue prefer-tests --personal --failure test --agent", false)
 	run("approve --issue prefer-tests --personal --failure test", true)
 	run("approve --issue compatibility --failure test", true)
-	if len(p.encounter("test", "", "private-session")) != 0 {
+	if len(encounter("test", "", "private-session")) != 0 {
 		t.Fatal("implicit model delivery")
 	}
 	first := records(1)[0]
@@ -91,10 +92,10 @@ func TestEncounter(t *testing.T) {
 	run("approve --issue compatibility --failure test --agent", true)
 	run("approve --issue boundary --failure test --agent", true)
 	want := []string{"boundary", "compatibility"}
-	if !slices.Equal(p.encounter("test", "", ""), want) {
+	if !slices.Equal(encounter("test", "", ""), want) {
 		t.Fatal("missing delivery without task ID")
 	}
-	if len(p.encounter("lint", "", "another")) != 0 {
+	if len(encounter("lint", "", "another")) != 0 {
 		t.Fatal("unrelated failure")
 	}
 	records(1)
@@ -103,7 +104,7 @@ func TestEncounter(t *testing.T) {
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
-			if got := p.encounter("test", "", "private-session"); !slices.Equal(got, want) {
+			if got := encounter("test", "", "private-session"); !slices.Equal(got, want) {
 				t.Error(got)
 			}
 		}()
@@ -133,27 +134,27 @@ func TestEncounter(t *testing.T) {
 	}
 	run("observe --issue boundary --task-id hash:"+rows[1].Task+" --outcome pass", false)
 	run("approve --issue stale-check --path file --agent", true)
-	if len(p.encounter("", "file", "other")) != 0 {
+	if len(encounter("", "file", "other")) != 0 {
 		t.Fatal("file without diff")
 	}
 	if err := os.WriteFile(filepath.Join(repo, "file"), []byte("new"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if len(p.encounter("", "unrelated", "other")) != 0 {
+	if len(encounter("", "unrelated", "other")) != 0 {
 		t.Fatal("unrelated file")
 	}
-	if !slices.Equal(p.encounter("", "file", "other"), []string{"stale-check"}) {
+	if !slices.Equal(encounter("", "file", "other"), []string{"stale-check"}) {
 		t.Fatal("missing changed file")
 	}
 	run("disable --issue stale-check", true)
-	if len(p.encounter("", "file", "different")) != 0 {
+	if len(encounter("", "file", "different")) != 0 {
 		t.Fatal("disabled rule")
 	}
 	records(3)
 	// An approval waiting for terminal input cannot stall an encounter, or
 	// overwrite an intervening disable.
 	err = execute(strings.Fields("approve --issue compatibility --failure lint --agent"), io.Discard, func(string) bool {
-		if !slices.Equal(p.encounter("test", "", "prior"), want) {
+		if !slices.Equal(encounter("test", "", "prior"), want) {
 			t.Fatal("missing previously confirmed events")
 		}
 		run("disable --issue compatibility", true)
@@ -167,11 +168,11 @@ func TestEncounter(t *testing.T) {
 			t.Fatal("ignored confirmed incident")
 		}
 	}
-	if !slices.Equal(p.encounter("test", "", "prior"), []string{"boundary"}) {
+	if !slices.Equal(encounter("test", "", "prior"), []string{"boundary"}) {
 		t.Fatal("disable lost")
 	}
 	run("approve --issue boundary --failure test", true)
-	if len(p.encounter("test", "", "prior")) != 0 {
+	if len(encounter("test", "", "prior")) != 0 {
 		t.Fatal("local approval retained model delivery")
 	}
 }
@@ -190,5 +191,16 @@ func TestCatalogIssue(t *testing.T) {
 	}
 	if err := execute([]string{"catalog"}, &out, nil); err != nil || !json.Valid(out.Bytes()) {
 		t.Fatal("missing full catalog", err)
+	}
+}
+
+func TestLiteralHashTask(t *testing.T) {
+	old := digest("hash:task01")
+	s := state{Exposures: []exposure{{Issue: "boundary", Task: old}}}
+	if got, err := s.taskID("boundary", "hash:task01"); err != nil || got != old {
+		t.Fatal(got, err)
+	}
+	if _, err := s.taskID("boundary", "hash:task02"); err == nil {
+		t.Fatal("unknown reference")
 	}
 }
