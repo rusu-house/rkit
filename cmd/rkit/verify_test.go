@@ -230,6 +230,63 @@ func TestVerificationUsesActualFiles(t *testing.T) {
 			write(file, after)
 			call(10, "verify", dir)
 			call(1, "done", dir, "stale")
+			if nested {
+				g(root, "submodule", "deinit", "-q", "-f", "--", "lib")
+				if err := os.MkdirAll(filepath.Join(root, "lib", ".git"), 0700); err != nil {
+					t.Fatal(err)
+				}
+				call(1, "verify", dir)
+			}
+		})
+	}
+}
+
+func TestVerificationUnstagedReplacement(t *testing.T) {
+	for _, paths := range [][2]string{{"config", "config/default"}, {"module/main", "module"}} {
+		t.Run(paths[0], func(t *testing.T) {
+			root := repo(t)
+			t.Setenv("AI_HARNESS_STATE_DIR", t.TempDir())
+			write := func(path, content string) {
+				t.Helper()
+				p := filepath.Join(root, path)
+				if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(p, []byte(content), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write(paths[0], "base")
+			if _, err := git(root, "add", "."); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := git(root, "-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "base"); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(filepath.Join(root, paths[0])); err != nil {
+				t.Fatal(err)
+			}
+			if parent := filepath.Dir(paths[0]); parent != "." {
+				if err := os.Remove(filepath.Join(root, parent)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write(paths[1], "pass")
+			call := func(code int, args ...string) string {
+				t.Helper()
+				got := invoke(t, root, candidate, "", append([]string{"session"}, args...)...)
+				if got.code != code {
+					t.Fatalf("%v: %+v", args, got)
+				}
+				return strings.TrimSpace(got.stdout)
+			}
+			dir := call(0, "new", "verify refactor", "--check", "grep pass "+paths[1])
+			call(0, "verify", dir, "--", "grep", "pass", paths[1])
+			write(paths[1], "broken")
+			call(10, "verify", dir)
+			call(1, "done", dir, "stale")
+			write(paths[1], "pass")
+			call(0, "done", dir, "verified")
 		})
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -23,16 +24,16 @@ func GitOutput(dir string, argv ...string) ([]byte, error) {
 
 // WorktreeFingerprint includes HEAD, the index, local edits and untracked files.
 func WorktreeFingerprint(cwd string) (string, error) {
-	return fingerprint(cwd, false)
+	return fingerprint(cwd, false, false)
 }
 
 // VerificationFingerprint compares the bytes a check reads, including files
 // Git normalizes or represents only as a dirty submodule. Keep review hashes compatible.
 func VerificationFingerprint(cwd string) (string, error) {
-	return fingerprint(cwd, true)
+	return fingerprint(cwd, true, false)
 }
 
-func fingerprint(cwd string, raw bool) (string, error) {
+func fingerprint(cwd string, raw, nestedRepo bool) (string, error) {
 	out, err := GitOutput(cwd, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return "", err
@@ -44,6 +45,10 @@ func fingerprint(cwd string, raw bool) (string, error) {
 			return "", err
 		}
 	}
+	if nestedRepo && root != cwd {
+		return "", fmt.Errorf("Not a separate Git worktree: %s", cwd)
+	}
+	gitlinks := map[string]bool{}
 	hash := sha256.New()
 	add := func(data []byte) { fmt.Fprintf(hash, "%x", sha256.Sum256(data)) }
 	keys := [][]string{
@@ -62,6 +67,14 @@ func fingerprint(cwd string, raw bool) (string, error) {
 			return "", err
 		}
 		add(data)
+		if raw && args[0] == "ls-files" {
+			for _, entry := range bytes.Split(data, []byte{0}) {
+				if bytes.HasPrefix(entry, []byte("160000 ")) {
+					_, name, _ := bytes.Cut(entry, []byte{'\t'})
+					gitlinks[string(name)] = true
+				}
+			}
+		}
 	}
 	names, err := GitOutput(root, list...)
 	if err != nil {
@@ -84,7 +97,7 @@ func fingerprint(cwd string, raw bool) (string, error) {
 			}
 		}
 		info, err := os.Lstat(path)
-		if raw && os.IsNotExist(err) {
+		if raw && (os.IsNotExist(err) || errors.Is(err, syscall.ENOTDIR)) {
 			add(name)
 			io.WriteString(hash, "missing")
 			continue
@@ -96,8 +109,12 @@ func fingerprint(cwd string, raw bool) (string, error) {
 		add(binary.BigEndian.AppendUint32(nil, uint32(info.Sys().(*syscall.Stat_t).Mode)))
 		switch {
 		case raw && info.IsDir():
-			// An uninitialized submodule has an empty checkout. Do not let
-			// Git search upward and recurse into the parent repository.
+			// If an indexed file became a directory, ls-files --others
+			// lists its new files separately. A gitlink needs its own scan.
+			if !gitlinks[string(name)] && !bytes.HasSuffix(name, []byte("/")) {
+				io.WriteString(hash, "directory")
+				continue
+			}
 			if _, err := os.Lstat(filepath.Join(path, ".git")); err != nil {
 				if entries, e := os.ReadDir(path); e == nil && len(entries) == 0 {
 					io.WriteString(hash, "empty")
@@ -105,7 +122,7 @@ func fingerprint(cwd string, raw bool) (string, error) {
 				}
 				return "", fmt.Errorf("Cannot verify nested directory %s", path)
 			}
-			nested, err := fingerprint(path, true)
+			nested, err := fingerprint(path, true, true)
 			if err != nil {
 				return "", err
 			}
