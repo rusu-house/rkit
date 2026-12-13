@@ -88,7 +88,8 @@ def report(paths):
             key = row["provider"], row["model"]
             if row["arm"] == "consult":
                 advisor = row.get("advisor")
-                if advisor == row["model"] or advisors.setdefault(key, advisor) != advisor:
+                if (not isinstance(advisor, str) or not advisor.strip() or
+                        advisor.strip() == row["model"].strip() or advisors.setdefault(key, advisor) != advisor):
                     raise ValueError("expected one distinct advisor per model")
             group = trials[row["provider"], row["model"]][row["run"], row["case"]]
             if row["arm"] in group:

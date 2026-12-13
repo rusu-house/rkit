@@ -39,6 +39,10 @@ def grade(case, data, hidden):
 
 
 def run_probe(manifest, data, test, expected):
+    return probe_result(manifest, data, test, expected) == "passed"
+
+
+def probe_result(manifest, data, test, expected):
     with tempfile.TemporaryDirectory() as name:
         directory = Path(name)
         for path, contents in manifest.items():
@@ -58,15 +62,15 @@ def run_probe(manifest, data, test, expected):
                     rb"(?m)^(?:(?:\./)?(?:solution|main|config)\.go:[0-9]+:"
                     rb"|found packages .*\(solution\.go\)"
                     rb"|\s*imports task(?: from solution\.go)?: import cycle not allowed)", build.stderr):
-                return False
+                return "compile"
             raise GradingError("compiler unavailable")
         result = subprocess.run(["node", "--wasm-max-mem-pages=4096", HERE/"wasi.js",
                                  "task.wasm"], env=env, cwd=name, capture_output=True, timeout=4)
         if result.returncode == 42 and result.stderr.endswith(b"guest rejected\n"):
-            return False
+            return "runtime"
         if result.returncode:
             raise GradingError("runtime unavailable")
-        return result.stdout == expected
+        return "passed" if result.stdout == expected else "mismatch"
 
 
 if __name__ == "__main__":

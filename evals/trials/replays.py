@@ -90,6 +90,9 @@ PROBES = {
         ("hidden", "Manual trigger", delivery('Trigger:"manual",Registered:true,Passed:true')),
         ("hidden", "Absent trigger", delivery("Registered:true,Passed:true", "a"*64)),
         ("hidden", "Typed nil trigger", delivery("Trigger:map[string]any(nil),Registered:true,Passed:true")),
+        ("regression", "Different summary head",
+         delivery("Trigger:map[string]any{},Registered:true,Passed:true").replace(
+             "passed for "+"abc0"*10, "passed for "+"abcd"*10)),
         ("regression", "Legacy delivery", "!"+delivery("Trigger:map[string]any{},Registered:true,Passed:true")),
         ("regression", "Tagged user", delivery("Tagged:true,Trigger:map[string]any{},Registered:true,Passed:true")),
         ("regression", "Explicit delivery", '!measuredTask(Record{Trigger:map[string]any{"type":"delivery.checks"}})'),
@@ -101,6 +104,8 @@ PROBES = {
         ("hidden", "Older executable", '!independent([]Attempt{{"","A",true},{"","B",true}}, "", "A")'),
         ("hidden", "Unknown prior identity", '!independent([]Attempt{{"q","",true},{"q","Y",true}}, "q", "Z")'),
         ("hidden", "Unknown candidate", '!independent([]Attempt{{"a","X",true},{"a","",false}}, "a", "")'),
+        ("regression", "Most recent match",
+         '!independent([]Attempt{{"","A",true},{"","B",true}}, "", "B")'),
         ("regression", "No launches", 'independent(nil, "", "")'),
         ("regression", "Other args", 'independent([]Attempt{{"a","X",true}}, "b", "X")'),
         ("regression", "Launch failed", 'independent([]Attempt{{"a","X",false}}, "a", "X")'),

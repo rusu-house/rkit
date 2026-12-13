@@ -52,3 +52,47 @@ class Replay(TestCase):
         self.assertIn("finding-a", edits[6][2])
         self.assertTrue(all(e[0] == b"revision" for e in edits[2:]))
         self.assertEqual(len(grades), 12)
+
+    def test_missing_intervention_is_not_a_failure(self):
+        with patch("replay.call", return_value=(None, "DONE", 15)), \
+                patch("replay.failures", return_value=["invalid"]):
+            rows = experiment("retry", "m", "a")
+        self.assertEqual([r["arm"] for r in rows], ["initial", "control", "feedback"])
+        self.assertEqual(rows[-1]["tokens"], 15)
+        self.assertTrue(rows[-1]["claimed"])
+        self.assertFalse(rows[-1]["accepted"])
+
+    def test_compilation_feedback_and_runtime(self):
+        good = FIXED["retry"]
+        broken = good + b"\nfunc broken("
+        panic = good.replace(b"return true", b'panic("oops")').replace(
+            b"return false", b'panic("oops")')
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, TRIAL_CACHE=d):
+            with patch("replay.call", side_effect=[(broken, "DONE", 1), (good, "DONE", 1)]) as call:
+                state = branch("retry", Snapshot(good, ()), "feedback", "m", "a")
+                self.assertEqual(state.bad, ())
+                detail = call.call_args.args[3]
+                self.assertIn("compilation failed", detail)
+                self.assertNotIn("failed retry erased", detail)
+            self.assertIn("execution failed", failures("retry", panic, "acceptance")[0])
+
+    def test_rejected_mutants(self):
+        first = START["retry"].replace(b"i := len(history)-1; i >= 0; i--",
+                                        b"i := 0; i < len(history); i++")
+        ignored = FIXED["delivery"].replace(b' && r.Summary == "Delivery checks passed for "+head', b'')
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, TRIAL_CACHE=d):
+            self.assertIn("Most recent match", failures("retry", first, "regression"))
+            self.assertIn("Different summary head", failures("delivery", ignored, "regression"))
+
+    def test_sibling_stops_before_next_call(self):
+        from threading import Event
+        stop = Event()
+
+        def read(*args):
+            stop.set()
+            return b"data", "suggestion", 1
+
+        with patch("replay.call", side_effect=read) as call:
+            with self.assertRaises(RuntimeError):
+                branch("retry", Snapshot(b"data", ()), "review", "m", "a", stop)
+            self.assertEqual(call.call_count, 1)

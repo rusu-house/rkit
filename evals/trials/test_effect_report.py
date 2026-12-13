@@ -7,7 +7,7 @@ from effect_report import report
 
 
 def trial(arm, **values):
-    row = dict(run="a", case="one", suite="s", provider="codex", model="m", arm=arm,
+    row = dict(run="a", case="one", suite="s", provider="codex", model="m", advisor="other-advisor", arm=arm,
                claimed=True, accepted=True, hidden=True, regression=True,
                seconds=10, tokens=80, calls=1, usd=None)
     row.update(values)
@@ -53,6 +53,13 @@ class Effects(TestCase):
         self.assertEqual(pair["mean_cost_delta"]["calls"], 1.5)
         self.assertIsNone(pair["mean_cost_delta"]["usd"])
         self.assertEqual(pairs["review_vs_retry"]["rate_delta"], 1)
+
+    def test_consult_requires_distinct_consistent_advisor(self):
+        for advisor in (None, "", "m", "another"):
+            with self.subTest(advisor=advisor), self.assertRaises(ValueError):
+                results(trial("consult"), trial("consult", run="b", advisor=advisor))
+        result = results(trial("review", hidden=False), trial("consult"))
+        self.assertEqual(result["codex"]["m"]["comparisons"]["consult_vs_review"]["gained"], 1)
 
     def test_invalid_or_duplicate(self):
         for changes in ({"arm": "review"}, {"suite": "other"}, {"hidden": None}, {"calls": False},
