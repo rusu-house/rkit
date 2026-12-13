@@ -26,7 +26,7 @@ type Candidate struct {
 }
 
 type sourceRecord struct {
-	CWD      string `json:"cwd"`
+	RepoID   string `json:"repo_id"`
 	Task     string `json:"task_id"`
 	Session  string `json:"session"`
 	TS       string `json:"ts"`
@@ -36,11 +36,7 @@ type sourceRecord struct {
 	Created  string `json:"created_at"`
 }
 
-func (r sourceRecord) candidate(root, source, fallback, ts, category string) (Candidate, bool) {
-	// Do not infer scope from a directory prefix, old session ID or remote.
-	if r.CWD != root {
-		return Candidate{}, false
-	}
+func (r sourceRecord) candidate(source, fallback, ts, category string) (Candidate, bool) {
 	at, err := time.Parse(time.RFC3339Nano, ts)
 	task := r.Task
 	if task == "" {
@@ -88,8 +84,10 @@ func sourceJSON(path string, dst any) bool {
 }
 
 func candidates(root string) ([]Candidate, error) {
-	real, err := filepath.EvalSymlinks(root)
-	if err != nil || real != root || !filepath.IsAbs(root) {
+	// A directory can be reused. Only the identity saved at capture time
+	// can bind a record to the current repository across worktrees.
+	p, err := locate(root)
+	if err != nil || p.key == "" {
 		return nil, errors.New("Cannot establish repository scope")
 	}
 	out := []Candidate{}
@@ -102,7 +100,7 @@ func candidates(root string) ([]Candidate, error) {
 	}
 
 	home := os.Getenv("HOME")
-	for _, source := range []string{adapter.Codex, adapter.Claude} {
+	for _, source := range adapter.Native() {
 		dir := adapter.Lookup(source).Learnings
 		if dir == nil || !filepath.IsAbs(home) {
 			continue
@@ -114,7 +112,7 @@ func candidates(root string) ([]Candidate, error) {
 		scan := bufio.NewScanner(f)
 		for line := 1; scan.Scan(); line++ {
 			var r sourceRecord
-			if json.Unmarshal(scan.Bytes(), &r) != nil {
+			if json.Unmarshal(scan.Bytes(), &r) != nil || r.RepoID != p.key {
 				continue
 			}
 			switch r.Category {
@@ -122,7 +120,7 @@ func candidates(root string) ([]Candidate, error) {
 			default:
 				continue
 			}
-			if c, ok := r.candidate(root, source, r.Session, r.TS, r.Category); ok {
+			if c, ok := r.candidate(source, r.Session, r.TS, r.Category); ok {
 				c.Index = line
 				c.ID = digest(strings.Join([]string{source, c.Task, c.At, c.Category}, "/"))
 				add(c)
@@ -137,11 +135,16 @@ func candidates(root string) ([]Candidate, error) {
 	runs := filepath.Join(core.StateRoot(), "runs")
 	for _, repo := range sourceDirs(runs) {
 		for _, dir := range sourceDirs(repo) {
-			var r sourceRecord
-			if !sourceJSON(filepath.Join(dir, "run.json"), &r) || r.Kind != "review" || r.Run != filepath.Base(dir) {
+			var r struct {
+				sourceRecord
+				Trigger struct {
+					RepoID string `json:"repo_id"`
+				} `json:"trigger"`
+			}
+			if !sourceJSON(filepath.Join(dir, "run.json"), &r) || r.Trigger.RepoID != p.key || r.Kind != "review" || r.Run != filepath.Base(dir) {
 				continue
 			}
-			c, ok := r.candidate(root, "review", r.Run, r.Created, "review")
+			c, ok := r.candidate("review", r.Run, r.Created, "review")
 			if !ok {
 				continue
 			}

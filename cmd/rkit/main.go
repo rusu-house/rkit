@@ -103,7 +103,6 @@ var commands = slices.Concat([]command{
 	public(workGroup, delivery.Resume, delivery.Run),
 	public(workGroup, delivery.Config, delivery.Run),
 	public(workGroup, run.Session, run.Run),
-	public(workGroup, memory.Topic, memory.Run),
 	public(coordinationGroup, run.Inbox, run.Run),
 	public(coordinationGroup, dispatch.Worker, dispatch.Run),
 	public(reviewGroup, review.ReviewCLI, review.Run),
@@ -114,6 +113,7 @@ var commands = slices.Concat([]command{
 		Notes:   "Runs a live check in a temporary directory. This uses model tokens. Normal launch checks local settings only.",
 		Example: "rkit doctor",
 	}, hooks.Doctor),
+	public(workGroup, memory.Topic, memory.Run),
 })
 
 func lookup(name string) command {

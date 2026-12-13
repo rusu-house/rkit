@@ -262,38 +262,22 @@ func (s *state) observe(a args.Args) error {
 
 func (p project) match(failure, file string) ([]string, error) {
 	hints := []string{}
-	var changed map[string]bool
+	paths := map[string]bool{}
+	byPath := map[string][]string{}
 	for _, personal := range []bool{false, true} {
 		err := p.store(personal, false, func(s *state) error {
 			for id, r := range s.Rules {
 				if !r.Enabled || advice[id] == "" || r.TextHash != digest(advice[id]) || personal != (id == "prefer-tests") {
 					continue
 				}
-				if r.Path != "" {
-					if failure != "" && file == "" || file != "" && digest(file) != r.Path {
-						continue
+				if failure != "" {
+					if r.Path == "" && r.Failure == failure {
+						hints = append(hints, advice[id])
 					}
-					if changed == nil {
-						changed = map[string]bool{}
-						for _, argv := range [][]string{{"diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", "--no-renames", "--name-only", "-z", "HEAD", "--"}, {"ls-files", "--others", "--exclude-standard", "-z"}} {
-							paths, err := localGit(p.root, argv...)
-							if err != nil {
-								return err
-							}
-							for _, path := range strings.Split(paths, "\x00") {
-								if path != "" {
-									changed[digest(path)] = true
-								}
-							}
-						}
-					}
-					if !changed[r.Path] {
-						continue
-					}
-				} else if failure == "" || failure != r.Failure {
-					continue
+				} else if r.Path != "" && (file == "" || digest(file) == r.Path) {
+					paths[r.Path] = true
+					byPath[r.Path] = append(byPath[r.Path], advice[id])
 				}
-				hints = append(hints, advice[id])
 			}
 			return nil
 		})
@@ -301,8 +285,19 @@ func (p project) match(failure, file string) ([]string, error) {
 			return nil, err
 		}
 	}
+	if len(paths) > 0 {
+		changed, err := p.changed(paths)
+		if err != nil {
+			return nil, err
+		}
+		for path, match := range changed {
+			if match {
+				hints = append(hints, byPath[path]...)
+			}
+		}
+	}
 	sort.Strings(hints)
 	return hints, nil
 }
 
-func timestamp() string { return time.Now().UTC().Format(time.RFC3339Nano) }
+func timestamp() string { return time.Now().UTC().Format("2006-01-02T15:04:05.000000Z") }

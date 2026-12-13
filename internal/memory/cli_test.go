@@ -69,7 +69,7 @@ func TestLocalAdvice(t *testing.T) {
 		}
 	}
 	dir := home + "/state/runs/scope/review"
-	write(dir+"/run.json", `{"cwd":"`+repo+`","kind":"review","run_id":"review","created_at":"2026-01-01T00:00:00Z"}`)
+	write(dir+"/run.json", `{"trigger":{"repo_id":"`+RepositoryKey(repo)+`"},"cwd":"`+repo+`","kind":"review","run_id":"review","created_at":"2026-01-01T00:00:00Z"}`)
 	write(dir+"/artifacts/findings.json", `{"findings":[{"id":"first","summary":"secret"},{"id":"second"}]}`)
 	conf := " --issue compatibility"
 
@@ -97,6 +97,16 @@ func TestLocalAdvice(t *testing.T) {
 	cmd(true, "approve"+conf+" --failure legacy")
 	expect("recall --failure legacy", true)
 	expect("recall --failure test", false)
+	var msg bytes.Buffer
+	notify(&msg, repo+"2", "", "legacy")
+	notify(&msg, "", "", "legacy")
+	if msg.Len() != 0 {
+		t.Fatal("context leak")
+	}
+	notify(&msg, repo, "", "legacy")
+	if msg.Len() == 0 {
+		t.Fatal("missing advice")
+	}
 	cmd(true, "approve"+conf+" --path source")
 	expect("recall", false)
 	write(repo+"/other", "new")
@@ -104,11 +114,11 @@ func TestLocalAdvice(t *testing.T) {
 	write(repo+"/source", "new")
 	expect("recall", true)
 	var output bytes.Buffer
-	notify(&output, "other", "")
+	notify(&output, repo, "other", "")
 	if output.Len() != 0 {
 		t.Fatal("unrelated edit")
 	}
-	notify(&output, "source", "")
+	notify(&output, repo, "source", "")
 	if !strings.Contains(output.String(), advice["compatibility"]) {
 		t.Fatal("missing local notice")
 	}
@@ -129,6 +139,8 @@ func TestLocalAdvice(t *testing.T) {
 	if cmd(true, "status") != "{}" || cmd(true, "export") != data {
 		t.Fatal("deletion touched measurements")
 	}
+	t.Setenv("RKIT_STATE_DIR", repo+"2/unsafe")
+	cmd(false, "approve --personal --issue prefer-tests --failure test")
 	t.Setenv("RKIT_STATE_DIR", repo+"/unsafe")
 	cmd(false, "approve --personal --issue prefer-tests --failure test")
 }

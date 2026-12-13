@@ -63,7 +63,9 @@ func capture(name string, event object) error {
 	if err = os.MkdirAll(dir, 0777); err != nil {
 		return err
 	}
-	memory.Notify("", str(v["category"]))
+	cwd := str(event["cwd"])
+	v["repo_id"] = memory.RepositoryKey(cwd)
+	memory.Notify(cwd, "", str(v["category"]))
 	return core.AppendJSON(filepath.Join(dir, "signals.jsonl"), v, 0666)
 }
 

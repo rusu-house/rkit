@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 import json
 import math
 from pathlib import Path
+import re
 from statistics import mean, median
 import sys
 
@@ -40,9 +41,17 @@ def histogram(records, allowed):
 
 
 def instant(value):
-    moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    if moment.tzinfo is None:
-        raise ValueError("timezone required")
+    # Python 3.9 only accepts three or six fractional digits. Truncate
+    # nanoseconds rather than rounding a task into the next time window.
+    parts = re.fullmatch(r"([0-9]{4}-[0-9]{2}-[0-9]{2}[Tt ][0-9]{2}:[0-9]{2}:[0-9]{2})"
+                         r"(?:\.([0-9]{1,9}))?([Zz]|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])", value)
+    if not parts:
+        raise ValueError("expected a timestamp with timezone")
+    stamp, digits, offset = parts.groups()
+    micros = (digits or "")[:6].ljust(6, "0")
+    if offset in ("Z", "z"):
+        offset = "+00:00"
+    moment = datetime.fromisoformat(f"{stamp}.{micros}{offset}")
     return moment.astimezone(timezone.utc)
 
 

@@ -57,7 +57,7 @@ func Run(name string, args []string) int {
 			path := str(obj(event["tool_input"])["file_path"])
 			format(path)
 			if path != "" {
-				memory.Notify(path, "")
+				memory.Notify(str(event["cwd"]), path, "")
 			}
 		case "pre-bash-guard":
 			return guard(event, args)

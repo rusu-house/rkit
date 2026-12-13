@@ -23,7 +23,7 @@ var dependencies = map[string]string{
 	"internal/run":      "adapter agents args config core origin",
 	"internal/dispatch": ". adapter agents args config core origin run",
 	"internal/advisor":  "agents args config core provider",
-	"internal/review":   ". agents args config core dispatch origin run worker",
+	"internal/review":   ". agents args config core dispatch memory origin run worker",
 	"internal/pr":       "adapter agents args core dispatch origin review run worker",
 	"internal/delivery": "adapter . args config core origin",
 	"internal/memory":   "adapter args core",

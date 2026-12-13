@@ -26,6 +26,19 @@ func localGit(cwd string, argv ...string) (string, error) {
 	return strings.TrimSuffix(string(b), "\n"), err
 }
 
+// RepositoryKey records a local identity when a candidate is created.
+// A cwd alone cannot identify a repository after replacement.
+func RepositoryKey(cwd string) string {
+	if !filepath.IsAbs(cwd) {
+		return ""
+	}
+	p, err := locate(cwd)
+	if err != nil {
+		return ""
+	}
+	return p.key
+}
+
 func locate(cwd string) (project, error) {
 	var p project
 	top, err := localGit(cwd, "rev-parse", "--show-toplevel")
@@ -84,13 +97,37 @@ type state struct {
 	Exposures []exposure        `json:"exposures"`
 }
 
+// Refuse every Git worktree, including sibling checkouts, even before
+// creating a directory or a lock file. Reject symlinked state paths.
+func safeDirectory(dir string) bool {
+	if !filepath.IsAbs(dir) {
+		return false
+	}
+	for d := dir; ; d = filepath.Dir(d) {
+		st, err := os.Lstat(d)
+		if err == nil {
+			if !st.IsDir() {
+				return false
+			}
+			if _, err := os.Lstat(filepath.Join(d, ".git")); !os.IsNotExist(err) {
+				return false
+			}
+		} else if !os.IsNotExist(err) {
+			return false
+		}
+		if filepath.Dir(d) == d {
+			return true
+		}
+	}
+}
+
 func (p project) store(personal, write bool, fn func(*state) error) error {
 	base := core.StateRoot()
 	if !filepath.IsAbs(base) {
 		return errors.New("expected absolute local state path")
 	}
 	dir := filepath.Join(base, "memory")
-	if dir == p.root || strings.HasPrefix(dir, p.root+string(filepath.Separator)) {
+	if !safeDirectory(dir) {
 		return errors.New("unsafe memory location")
 	}
 	if write {
@@ -108,7 +145,7 @@ func (p project) store(personal, write bool, fn func(*state) error) error {
 	if os.IsNotExist(err) && !write {
 		return fn(&s)
 	}
-	if err != nil || real != dir || dir == p.root || strings.HasPrefix(dir, p.root+string(filepath.Separator)) {
+	if err != nil || real != dir {
 		return errors.New("unsafe memory location")
 	}
 	st, err := os.Stat(dir)

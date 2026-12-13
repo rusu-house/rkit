@@ -137,6 +137,25 @@ class LearningTest(unittest.TestCase):
             self.assertEqual(table["result"], "insufficient_evidence")
         self.assertIsNone(table["after"]["rate"])
 
+    def test_rfc3339_nano(self):
+        for width in range(1, 10):
+            digits = "123456789"[:width]
+            with self.subTest(width=width):
+                stamp = learning.instant(f"2026-02-01T09:00:00.{digits}+09:00")
+                self.assertEqual(stamp, learning.instant(f"2026-02-01T00:00:00.{digits}Z"))
+                self.assertEqual(stamp.microsecond, int(digits[:6].ljust(6, "0")))
+        tasks = [dict(BEFORE, ts="2026-01-31T23:59:59.999999999Z"),
+                 dict(AFTER, ts="2026-02-01T00:00:00.000000001Z")]
+        data = learning.compare([BEFORE], tasks, ISSUE, WINDOW, 1)
+        self.assertEqual(data["rate_delta"], -1)
+
+    def test_invalid_timestamp(self):
+        for suffix in (".Z", ".0", ".12xZ", ".1234567890Z", "Zx", ".123+24:00", ".4-01:60"):
+            with self.subTest(suffix=suffix), self.assertRaises(ValueError):
+                learning.instant("2026-02-01T00:00:00" + suffix)
+        with self.assertRaises(ValueError):
+            learning.instant("2026-02-30T00:00:00.123456789Z")
+
     def test_bad_inputs(self):
         for row in (BEFORE, dict(AFTER, cost_usd=-1), dict(AFTER, cost_usd=float("nan")),
                     dict(AFTER, assessed=0), dict(AFTER, ts="2026-01-01"), dict(AFTER, task_id="")):

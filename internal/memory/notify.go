@@ -11,7 +11,7 @@ import (
 
 // Notify is best-effort and local only. Never write advice into an agent's
 // hook response, transcript, or instructions.
-func Notify(path, failure string) {
+func Notify(cwd, path, failure string) {
 	if os.Getenv("RKIT_RUN_DIR") != "" || os.Getenv("RKIT_ADVISOR") != "" {
 		return
 	}
@@ -23,16 +23,25 @@ func Notify(path, failure string) {
 		return
 	}
 	defer terminal.Close()
-	notify(terminal, path, failure)
+	notify(terminal, cwd, path, failure)
 }
 
-func notify(out io.Writer, path, failure string) {
-	p, err := locate("")
+func notify(out io.Writer, cwd, path, failure string) {
+	if cwd == "" && filepath.IsAbs(path) {
+		cwd = filepath.Dir(path)
+	}
+	if !filepath.IsAbs(cwd) {
+		return
+	}
+	p, err := locate(cwd)
 	if err != nil {
 		return
 	}
 	var file string
 	if path != "" {
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(cwd, path)
+		}
 		abs, err := filepath.Abs(path)
 		if err != nil {
 			return
