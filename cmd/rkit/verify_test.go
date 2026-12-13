@@ -101,3 +101,36 @@ exit "$CHECK_RESULT"
 	call(1, "done", dirty, "worktree changed during check")
 	call(0, "cancel", dirty, "stop")
 }
+
+func TestVerificationScope(t *testing.T) {
+	root := repo(t)
+	t.Setenv("AI_HARNESS_STATE_DIR", t.TempDir())
+	dir := filepath.Join(t.TempDir(), "scope")
+	call := func(cwd string, want int, args ...string) string {
+		t.Helper()
+		got := invoke(t, cwd, candidate, "", append([]string{"session"}, args...)...)
+		if got.code != want {
+			t.Errorf("%v: want %d, got %+v", args, want, got)
+		}
+		return got.stdout
+	}
+	call(root, 0, "init", dir, "--run-id", "scope", "--kind", "manual", "--objective", "test", "--cwd", ".", "--check", "git diff --check")
+	other := t.TempDir()
+	if b, err := exec.Command("git", "clone", "-q", "--no-local", root, other).CombinedOutput(); err != nil {
+		t.Fatalf("clone: %v %s", err, b)
+	}
+	call(other, 1, "verify", dir, "--", "git", "diff", "--check")
+	call(root, 0, "verify", dir, "--", "git", "diff", "--check")
+	before := call(root, 0, "show", dir)
+	call(other, 1, "done", dir, "wrong repository")
+	for _, action := range []string{"update", "checkpoint"} {
+		call(root, 1, action, dir, "--actor", "coordinator", "--state", "completed", "--summary", "retry", "--increment-attempt")
+	}
+	if after := call(root, 0, "show", dir); before != after {
+		t.Fatal("rejected completion changed session state")
+	}
+	call(root, 0, "update", dir, "--actor", "coordinator", "--state", "running", "--summary", "retry", "--increment-attempt")
+	call(root, 1, "done", dir, "previous attempt")
+	call(root, 0, "verify", dir, "--", "git", "diff", "--check")
+	call(root, 0, "done", dir, "current attempt")
+}

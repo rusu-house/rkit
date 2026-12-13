@@ -160,8 +160,13 @@ func Init(dir string, o options) (bool, error) {
 			return false, errors.New("Saving an assessment requires an owner session")
 		}
 	}
+	cwd := o.text("--cwd")
 	if o.has("--check") {
-		if err := validateChecks(o.all("--check"), o.text("--cwd"), dir); err != nil {
+		if cwd == "" {
+			return false, errors.New("Checks require a project directory")
+		}
+		cwd = Resolve(cwd)
+		if err := validateChecks(o.all("--check"), cwd, dir); err != nil {
 			return false, err
 		}
 	}
@@ -227,7 +232,7 @@ func Init(dir string, o options) (bool, error) {
 		summary, action = "No child sessions registered", "create child sessions"
 	}
 	r := obj{"schema_version": 2, "run_id": id, "mode": m, "parent_run_dir": parent, "parent_run_id": parentID, "kind": o.text("--kind"), "objective": o.text("--objective"),
-		"acceptance_criteria": o.all("--acceptance"), "cwd": o.text("--cwd"), "coordinator": obj{"pane_id": o.text("--coordinator-pane"), "session_id": o.text("--session-id")},
+		"acceptance_criteria": o.all("--acceptance"), "cwd": cwd, "coordinator": obj{"pane_id": o.text("--coordinator-pane"), "session_id": o.text("--session-id")},
 		"retry_policy": obj{"max_attempts": o.number("--max-attempts", 3)}, "trigger": trigger, "created_at": at}
 	if o.has("--check") {
 		r["checks"] = o.all("--check")

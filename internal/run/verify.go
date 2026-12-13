@@ -48,7 +48,7 @@ func validateChecks(checks []string, cwd, dir string) error {
 
 func checkSnapshot(r obj) (string, error) {
 	cwd := str(r["cwd"])
-	if cwd == "" || Resolve(cwd) != Resolve(".") {
+	if !filepath.IsAbs(cwd) || cwd != Resolve(".") {
 		return "", fmt.Errorf("Run verification and completion from the session directory %q", cwd)
 	}
 	if os.Getenv("GIT_DIR") != "" || os.Getenv("GIT_WORK_TREE") != "" || os.Getenv("GIT_INDEX_FILE") != "" {

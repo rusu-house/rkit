@@ -165,6 +165,9 @@ func transition(dir string, r, s obj, o options, worker any, outcome obj) error 
 			s["children"] = children
 		}
 	}
+	if target == "completed" && increment && r["checks"] != nil {
+		return errors.New("Start a new attempt and verify its checks before completing it")
+	}
 	if target == "completed" && s["state"] != target && r["checks"] != nil {
 		if err := requireChecks(r, s); err != nil {
 			return err
