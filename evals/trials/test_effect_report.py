@@ -55,6 +55,10 @@ class Effects(TestCase):
         self.assertEqual(pairs["review_vs_retry"]["rate_delta"], 1)
 
     def test_consult_requires_distinct_consistent_advisor(self):
+        missing = trial("consult")
+        del missing["advisor"]
+        with self.assertRaises(ValueError):
+            results(missing)
         for advisor in (None, "", "m", "another"):
             with self.subTest(advisor=advisor), self.assertRaises(ValueError):
                 results(trial("consult"), trial("consult", run="b", advisor=advisor))
