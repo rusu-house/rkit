@@ -60,6 +60,17 @@ class LearningTest(unittest.TestCase):
         rows[1] = dict(AFTER, cost_usd=0)
         self.assertEqual(learning.compare([BEFORE], rows, ISSUE, WINDOW, 1)["result"], "lower_rate")
 
+    def test_retrospective_for_earlier_exposure(self):
+        prior = dict(BEFORE, task_id="older", ts="2025-12-31T23:59:00Z")
+        late = dict(prior, ts="2026-01-01T01:00:00Z")
+        rows = [BEFORE, AFTER, prior]
+        result = learning.compare([BEFORE, late], rows, ISSUE, WINDOW, 1)
+        self.assertEqual(result, learning.compare([BEFORE], rows, ISSUE, WINDOW, 1))
+        self.assertEqual(result["unmatched"], 0)
+        self.assertEqual(result["rate_delta"], -1)
+        with self.assertRaises(ValueError):
+            learning.compare([], rows + [late], ISSUE, WINDOW, 1)
+
     def test_incomplete_samples(self):
         self.assertEqual(learning.compare([], [], ISSUE, WINDOW, 1)["result"], "no_exposure")
         for failures, tasks, minimum in [

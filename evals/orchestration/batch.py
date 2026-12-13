@@ -96,6 +96,7 @@ def trial(binary, root, env, source, role, strategy):
     if not passed:
         raise ValueError("Unexpected worker count")
     tokens = []
+    calls = []
     for row, indices, directory in zip(rows, groups, dirs):
         tree = Path(row["checkout"])
         if role == "investigator":
@@ -107,15 +108,19 @@ def trial(binary, root, env, source, role, strategy):
             passed &= answer_ok and matches(tree, source)
         else:
             passed &= matches(tree, expected(source, indices))
-        tokens.append(json.loads(execute([binary, "session", "metrics", directory], root, env))["native_tokens"])
+        metrics = json.loads(execute([binary, "session", "metrics", directory], root, env))
+        tokens.append(metrics["native_tokens"])
+        calls.append(metrics["native_calls"])
     return dict(role=role, strategy=strategy, passed=passed,
+                assignments=len(groups), native_calls=sum(calls),
                 wall_seconds=round(time.monotonic()-start, 2),
                 tokens=sum(tokens) if None not in tokens else None)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--run", action="store_true", required=True, help="uses up to ten model calls")
+    parser.add_argument("--run", action="store_true", required=True,
+                        help="up to 10 assignments and 15 Codex CLI launches including rkit retries")
     parser.add_argument("--binary", default="rkit")
     parser.add_argument("--repo", type=Path, default=Path.cwd())
     parser.add_argument("--role", choices=["investigator", "implementer"])

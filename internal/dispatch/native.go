@@ -128,6 +128,11 @@ func nativeJobs(o args.Args) ([]nativeJob, int, error) {
 			if err != nil || w["executor"] != "native" || w["head"] != head || !has(str(s["state"]), "blocked", "completed") || str(w["assignment_id"]) == "" {
 				return nil, 0, errors.New("Expected an intact native report for this HEAD")
 			}
+			if w["write"] == true {
+				if _, err := savedCheckout(dir, w); err != nil {
+					return nil, 0, err
+				}
+			}
 			base.source, base.contextText = str(w["assignment_id"]), data
 			continue
 		}

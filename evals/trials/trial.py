@@ -12,7 +12,7 @@ import tempfile
 import time
 
 from cases import HERE, TASKS, files
-from grade import grade, submission
+from grade import GradingError, grade, submission
 
 MODES = ("bare", "minimal", "full")
 PROMPT = ("Edit only solution.go in the working directory. Do not commit, publish, "
@@ -114,14 +114,9 @@ def independent_review(repo, env, prompt):
         raise ValueError("unknown review result")
     if verdict == "合格":
         command(["rkit", "review", "finish", parent, "--summary", "Trial passed"], repo, env)
-    tokens = []
     child = Path(parent).parent/reviewers[0]["run_id"]
-    for line in (child/"events.jsonl").read_text().splitlines():
-        event = json.loads(line)
-        if event.get("type") == "native.usage":
-            tokens.append(event.get("tokens"))
-    usage = sum(tokens) if tokens and all(type(n) is int for n in tokens) else None
-    return verdict == "合格", usage
+    metrics = command(["rkit", "session", "metrics", child], repo, env)
+    return verdict == "合格", json.loads(metrics.stdout)["native_tokens"]
 
 
 def trial(root, case, mode, model):
@@ -173,7 +168,7 @@ def trial(root, case, mode, model):
             verify = command(["rkit", "session", "verify", session, "--", *check], repo, env,
                              timeout=90, check=False)
             if verify.returncode not in (0, 1) or (verify.returncode and verify.stderr.strip()):
-                raise ValueError("verification error")
+                raise GradingError("verification error")
             passed = verify.returncode == 0
         row["public_pass"] = passed
         if passed and mode == "full":
@@ -186,7 +181,7 @@ def trial(root, case, mode, model):
             stage = "done"
             command(["rkit", "session", "done", session, "Trial passed"], repo, env)
         row["status"] = "accepted" if passed else "rejected"
-    except (ValueError, OSError, KeyError, IndexError, subprocess.SubprocessError) as e:
+    except (GradingError, ValueError, OSError, KeyError, IndexError, subprocess.SubprocessError) as e:
         # Never persist prompts, private paths, transcripts or provider errors.
         if stage == "review":
             row["review_seconds"] = round(time.monotonic()-begin, 3)
@@ -194,7 +189,10 @@ def trial(root, case, mode, model):
     finally:
         row["seconds"] = round(time.monotonic()-start, 3)
     if row["status"] != "error":
-        row["correct"] = bool(row["public_pass"] and grade(case, data, True))
+        try:
+            row["correct"] = bool(row["public_pass"] and grade(case, data, True))
+        except (GradingError, OSError, subprocess.SubprocessError) as e:
+            row.update(status="error", error="hidden."+type(e).__name__)
     return row
 
 

@@ -70,15 +70,19 @@ def compare(ledger, exposures, issue, window, minimum):
     if not start < change < end or minimum < 1 or not issue.strip():
         raise ValueError("invalid cohort settings")
     tasks = {}
+    outside = set()
     for row in exposures:
         if row.get("issue") != issue:
             continue
         at = instant(row["ts"])
-        if not start <= at < end:
-            continue
         key = task_id(row)
-        if key in tasks or type(row["assessed"]) is not bool:
-            raise ValueError("duplicate or ambiguous exposure")
+        if key in tasks or key in outside:
+            raise ValueError("duplicate exposure")
+        if not start <= at < end:
+            outside.add(key)
+            continue
+        if type(row["assessed"]) is not bool:
+            raise ValueError("ambiguous exposure")
         cost = row.get("cost_usd")
         if cost is not None and (type(cost) not in (float, int) or not math.isfinite(cost) or cost < 0):
             raise ValueError("invalid cost")
@@ -96,7 +100,7 @@ def compare(ledger, exposures, issue, window, minimum):
             if not tasks[key][1]["assessed"]:
                 raise ValueError("an unassessed task has a confirmed incident")
             failed.add(key)
-        elif start <= instant(row["ts"]) < end:
+        elif key not in outside and start <= instant(row["ts"]) < end:
             unmatched.add(key)
 
     def group(after):

@@ -1,12 +1,17 @@
 """Compile in a fresh module, then give the student's WASM no host capabilities."""
 import os
 from pathlib import Path
+import re
 import stat
 import subprocess
 import sys
 import tempfile
 
 from cases import HERE, TASKS, files, oracle
+
+
+class GradingError(RuntimeError):
+    """No reliable verdict is available for this submission."""
 
 
 def submission(repo, case):
@@ -41,17 +46,26 @@ def grade(case, data, hidden):
         build = subprocess.run(["go", "build", "-o", "task.wasm", "."], cwd=name, env=env,
                                capture_output=True, timeout=60)
         if build.returncode:
+            # Restrict candidate errors to diagnostics pointing at this module.
+            if build.returncode == 1 and re.search(
+                    rb"(?m)^(?:\./)?(?:solution|main|config)\.go:[0-9]+:", build.stderr):
+                return False
+            raise GradingError("compiler unavailable")
+        result = subprocess.run(["node", "--wasm-max-mem-pages=4096", HERE/"wasi.js",
+                                 "task.wasm"], env=env, cwd=name, capture_output=True, timeout=4)
+        if result.returncode == 42 and result.stderr.endswith(b"guest rejected\n"):
             return False
-        try:
-            result = subprocess.run(["node", "--wasm-max-mem-pages=4096", HERE/"wasi.js",
-                                     "task.wasm"], env=env, cwd=name, capture_output=True, timeout=4)
-        except subprocess.TimeoutExpired:
-            return False
-        return result.returncode == 0 and result.stdout == expected
+        if result.returncode:
+            raise GradingError("runtime unavailable")
+        return result.stdout == expected
 
 
 if __name__ == "__main__":
     task, = sys.argv[1:]
     if task not in TASKS:
         sys.exit(2)
-    sys.exit(0 if grade(task, submission(Path.cwd(), task), False) else 1)
+    try:
+        ok = grade(task, submission(Path.cwd(), task), False)
+    except (GradingError, OSError, subprocess.SubprocessError):
+        sys.exit(2)
+    sys.exit(0 if ok else 1)

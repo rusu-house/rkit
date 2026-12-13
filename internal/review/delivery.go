@@ -53,7 +53,10 @@ func deliveryTeam(d diff, human object) ([]object, error) {
 func recommendations(human object, single bool) object {
 	risk, plan, models, team := "standard", "as_needed", "as_needed", "configured"
 	if human["required"] == false && single {
-		risk, plan, models, team = "minor", "skip", "skip", "single"
+		risk, plan, models = "minor", "skip", "configured"
+		if seats, err := config.DefaultReviewTeam(true); err == nil && len(seats) == 1 {
+			team, models = "single", "skip"
+		}
 	} else if human["required"] != false {
 		risk, plan, models = "high", "recommended", "recommended_if_available"
 	}

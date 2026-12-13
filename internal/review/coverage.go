@@ -134,6 +134,15 @@ func counted(root, cwd, branch, head string) (reviewRun, int) {
 	return countedFrom(root, cwd, branch, head, base)
 }
 
+// created_at has one-second precision. Never use commit hash ordering
+// to break a tie between a recheck and an expanded team on the same branch.
+func laterReview(a, b reviewRun) bool {
+	if x, y := str(a.spec["created_at"]), str(b.spec["created_at"]); x != y {
+		return x > y
+	}
+	return str(a.trigger["requested_at"]) >= str(b.trigger["requested_at"])
+}
+
 func countedFrom(root, cwd, branch, head, base string) (reviewRun, int) {
 	var latest reviewRun
 	done := 0
@@ -150,7 +159,7 @@ func countedFrom(root, cwd, branch, head, base string) (reviewRun, int) {
 			most = max(most, len(rounds(rv.dir)))
 		}
 		done += most
-		if str(r.spec["created_at"]) >= str(latest.spec["created_at"]) {
+		if laterReview(r, latest) {
 			latest = r
 		}
 	}

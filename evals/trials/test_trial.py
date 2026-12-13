@@ -3,13 +3,14 @@ import json
 import os
 from pathlib import Path
 import tempfile
+from subprocess import CompletedProcess
 from unittest import TestCase
 from unittest.mock import patch
 
 from cases import files, HERE, TASKS
-from grade import grade, submission
+from grade import GradingError, grade, submission
 from report import report, changes
-from trial import MODES, run, suite_id
+from trial import MODES, run, suite_id, trial, independent_review
 
 
 class Grading(TestCase):
@@ -34,6 +35,44 @@ class Grading(TestCase):
             guess = b"package main\nfunc smallDiff(s []byte)bool{return s[0]=='1'}"
             self.assertTrue(grade("stats", guess, False))
             self.assertFalse(grade("stats", guess, True))
+
+    @patch("grade.subprocess.run")
+    def test_grader_failure(self, process):
+        ok = CompletedProcess([], 0)
+        failure = CompletedProcess([], 1, stderr=b"node: OpenSSL configuration error")
+        for results in ([failure], [ok, failure]):
+            process.side_effect = results
+            with self.assertRaises(GradingError):
+                grade("stats", b"", False)
+        process.side_effect = [CompletedProcess([], 1, stderr=b"./solution.go:2: syntax error")]
+        self.assertFalse(grade("stats", b"", False))
+
+    @patch("trial.command")
+    @patch("trial.invoke", return_value=(True, 30))
+    @patch("trial.grade")
+    def test_failures_outside_score(self, grader, invoke, command):
+        for phase, effects in (("check", [GradingError()]), ("hidden", [True, GradingError()])):
+            with tempfile.TemporaryDirectory() as tmp:
+                grader.side_effect = effects
+                row = trial(Path(tmp), "stats", "bare", "fake")
+                self.assertEqual(row["status"], "error")
+                self.assertEqual(row["error"], phase+".GradingError")
+                self.assertIsNone(row["correct"])
+                path = Path(tmp)/"partial.jsonl"
+                path.write_text(json.dumps(row))
+                with self.assertRaisesRegex(ValueError, "incomplete trial"):
+                    report([path])
+
+    @patch("trial.command")
+    def test_review_metrics(self, command):
+        for tokens in (None, 12):
+            command.side_effect = [CompletedProcess([], 0, stdout=json.dumps(data)) for data in (
+                {"review_run": "/tmp/parent"},
+                {"reviewers": [{"run_id": "child", "rounds": [{"verdict": "合格"}]}]},
+                {}, {"native_tokens": tokens})]
+            with tempfile.TemporaryDirectory() as tmp:
+                self.assertEqual(independent_review(Path(tmp)/"repo", {}, ""), (True, tokens))
+                self.assertEqual(command.call_args.args[0][1:3], ["session", "metrics"])
 
     def test_scope(self):
         with tempfile.TemporaryDirectory() as tmp:

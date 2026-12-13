@@ -88,6 +88,22 @@ func (j nativeJob) unchanged() error {
 	return nil
 }
 
+func savedCheckout(dir string, w object) (string, error) {
+	id := str(w["assignment_id"])
+	expected := filepath.Join(dir, "native-"+id, "checkout")
+	tree, err := absolute(str(w["cwd"]))
+	if err != nil || id == "" || filepath.Base(id) != id || tree != expected || !folder(tree) {
+		return "", errors.New("Missing or changed checkout. Inspect the saved report and create a new session")
+	}
+
+	if w["write"] == true {
+		if err := run.VerifyNativeArtifacts(tree, str(w["artifacts_sha256"])); err != nil {
+			return "", err
+		}
+	}
+	return tree, nil
+}
+
 func (j nativeJob) reuse(result object) (bool, error) {
 	s := j.previous
 	w := obj(s["worker"])
@@ -99,6 +115,10 @@ func (j nativeJob) reuse(result object) (bool, error) {
 	if !pending && !truth(w["report_sha256"]) {
 		return false, nil
 	}
+	tree, err := savedCheckout(j.dir, w)
+	if err != nil {
+		return false, err
+	}
 	report, err := nativeReport(j.dir, want)
 	if err != nil {
 		// The coordinator may have stopped before the atomic write itself.
@@ -109,14 +129,8 @@ func (j nativeJob) reuse(result object) (bool, error) {
 		}
 		return false, err
 	}
-	id := str(w["assignment_id"])
-	expected := filepath.Join(j.dir, "native-"+id, "checkout")
-	tree, err := absolute(str(w["cwd"]))
-	if err != nil || id == "" || filepath.Base(id) != id || tree != expected || !folder(tree) {
-		return false, errors.New("Missing or changed checkout. Inspect the saved report and create a new session")
-	}
 	if pending {
-		if err := run.FinishNative(j.dir, id, report, nil); err != nil {
+		if err := run.FinishNative(j.dir, str(w["assignment_id"]), report, nil); err != nil {
 			return false, err
 		}
 		result["recovered"] = true

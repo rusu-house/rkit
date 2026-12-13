@@ -243,3 +243,56 @@ func TestPendingNativeReport(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+func TestResumeChangedArtifacts(t *testing.T) {
+	for _, mode := range []string{"saved", "pending"} {
+		t.Run(mode, func(t *testing.T) {
+			newTask := recoveryFixture(t)
+			task := newTask("original")
+			args := []string{task, "--role", "implementer", "--kind", "claude"}
+			recoveryCall(t, 0, args...)
+			s, _ := status(task)
+			w := obj(s["worker"])
+			if mode == "pending" {
+				w["pending_report_sha256"] = w["report_sha256"]
+				delete(w, "report_sha256")
+				s["state"] = "running"
+				s["lease_owner"] = "worker:" + str(w["assignment_id"])
+				s["lease_expires_at"] = time.Now().Add(time.Minute).Format(time.RFC3339)
+				if err := core.AtomicJSON(filepath.Join(task, "status.json"), s); err != nil {
+					t.Fatal(err)
+				}
+			}
+			artifact := filepath.Join(str(w["cwd"]), "change")
+			info, err := os.Stat(artifact)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(artifact, []byte("different"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			recoveryCall(t, 1, append(args, "--retry")...)
+			if mode == "saved" {
+				recoveryCall(t, 2, append(investigate(newTask("handoff")), "--from", task)...)
+			}
+			if readFile(t, artifact) != "different" {
+				t.Fatal("overwrote edited output")
+			}
+			if err := os.Remove(artifact); err != nil {
+				t.Fatal(err)
+			}
+			recoveryCall(t, 1, args...)
+			current, _ := status(task)
+			if current["state"] != s["state"] || invocationCount(t) != 1 {
+				t.Fatal(current)
+			}
+			if err := os.WriteFile(artifact, []byte("edit\n"), info.Mode().Perm()); err != nil {
+				t.Fatal(err)
+			}
+			recoveryCall(t, 0, args...)
+			if invocationCount(t) != 1 {
+				t.Fatal("replayed restored work")
+			}
+		})
+	}
+}
