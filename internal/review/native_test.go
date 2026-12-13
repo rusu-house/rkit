@@ -443,15 +443,38 @@ func TestShipGrowingReview(t *testing.T) {
 	fix := s.commit(t, strings.Repeat("corrected line\n", 210))
 	s.gate(t, 0, "dispose", p, "claude-R1", "--fixed", fix)
 	shipVerdict(t, s, true)
-	for i := 0; i < 2; i++ {
-		s.invoke(t, 0, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+	ship := func() string {
+		_, msg := s.invoke(t, 0, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+		return msg
 	}
-	if _, err := os.Stat(filepath.Join(s.root, "codex-prompt")); err != nil {
-		t.Fatal("missing second reviewer")
+	ship()
+	for _, name := range []string{"claude-prompt", "codex-prompt"} {
+		path := filepath.Join(s.root, name)
+		if err := os.Rename(path, path+".first"); err != nil {
+			t.Fatal("missing reviewer", name, err)
+		}
+	}
+	if !strings.Contains(ship(), "Reusing review:") {
+		t.Fatal("review was not reused")
+	}
+	for _, name := range []string{"claude-prompt", "codex-prompt"} {
+		if _, err := os.Stat(filepath.Join(s.root, name)); !os.IsNotExist(err) {
+			t.Fatal("reviewer relaunched", name)
+		}
 	}
 	if reviewedHead(p, load(p).trigger) != fix {
 		t.Fatal("original review incomplete")
 	}
+}
+
+func TestShipReopenedFinishRetry(t *testing.T) {
+	s := shipFixture(t)
+	p := str(obj(decode(t, s.gate(t, 0, "start", "--full")))["review_run"])
+	s.gate(t, 0, "finish", p, "--summary", "verified")
+	s.commit(t, "second change")
+	shipVerdict(t, s, false)
+	s.gate(t, 0, "rereview", p)
+	assertFinishRetry(t, s, p)
 }
 
 func TestShipFinishRetry(t *testing.T) {
@@ -459,6 +482,11 @@ func TestShipFinishRetry(t *testing.T) {
 	shipVerdict(t, s, false)
 	out, _ := s.invoke(t, 1, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
 	p := str(obj(decode(t, out))["review_run"])
+	assertFinishRetry(t, s, p)
+}
+
+func assertFinishRetry(t *testing.T, s sandbox, p string) {
+	t.Helper()
 	fix := s.commit(t, "fixed")
 	s.gate(t, 0, "dispose", p, "claude-R1", "--fixed", fix)
 	shipVerdict(t, s, true)
