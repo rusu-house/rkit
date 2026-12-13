@@ -24,6 +24,9 @@ func Resolve(role, profile, kind, model, effort string, local bool) ([]object, e
 			return nil, err
 		}
 	}
+	return resolveConfigured(cfg, role, profile, kind, model, effort)
+}
+func resolveConfigured(cfg object, role, profile, kind, model, effort string) ([]object, error) {
 	path := filepath.Join(os.Getenv("RKIT_ROOT"), Registry)
 	reg, err := core.ReadJSON(path)
 	if err != nil {
@@ -180,15 +183,30 @@ func ResolveWith(reg, cfg object, path, role, profile, kind, model, effort strin
 	return out, nil
 }
 
+// DefaultReviewTeam only scales down if the user opted into one-or-all.
+func DefaultReviewTeam(smallRoutine bool) ([]object, error) {
+	return selectReviewTeam(nil, smallRoutine, true)
+}
+
 // ReviewTeam distinguishes an omitted selector from an explicit empty name.
 func ReviewTeam(selectors []string, routine bool) ([]object, error) {
-	team, err := Resolve("reviewer", "", "", "", "", true)
-	if err != nil || len(selectors) == 0 {
-		return team, err
-	}
+	return selectReviewTeam(selectors, routine, false)
+}
+
+func selectReviewTeam(selectors []string, routine, automatic bool) ([]object, error) {
 	cfg, err := Load()
 	if err != nil {
 		return nil, err
+	}
+	team, err := resolveConfigured(cfg, "reviewer", "", "", "", "")
+	if err != nil {
+		return nil, err
+	}
+	if automatic && routine && cfg["review_selection"] == "one-or-all" {
+		selectors = []string{"auto"}
+	}
+	if len(selectors) == 0 {
+		return team, nil
 	}
 	if cfg["review_selection"] != "one-or-all" {
 		return nil, errors.New("Set review_selection to one-or-all to select a reviewer")

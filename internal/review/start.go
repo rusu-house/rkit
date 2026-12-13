@@ -88,6 +88,7 @@ type request struct {
 	diff
 	human                              object
 	root, pane, session, over, context string
+	forkChecks                         string
 	team                               []object
 	focus                              []string
 }
@@ -98,7 +99,10 @@ func callerError(err error) error {
 
 func start(a args.Args) error {
 	var req request
-	req.native = a.Has("--native")
+	if a.Has("--herdr") && (a.Has("--native") || a.Has("--external")) {
+		return refuse("Choose one review mode: --herdr, --external or --native")
+	}
+	req.native = a.Has("--native") || !a.Has("--herdr") && !a.Has("--external") && !a.Has("--coordinator-pane")
 	if req.native {
 		if a.Has("--external") || a.Has("--coordinator-pane") {
 			return refuse("--native conflicts with --external and --coordinator-pane")
@@ -139,7 +143,12 @@ func start(a args.Args) error {
 	}
 	self := !a.Has("--reviewer") && !a.Has("--full") && DocumentsOnly(req.cwd, req.fork, req.head)
 	if req.focus != nil || !self {
-		req.team, err = config.ReviewTeam(a.Values["--reviewer"], req.human["required"] == false)
+		selectors := a.Values["--reviewer"]
+		if !a.Has("--reviewer") && !a.Has("--full") && req.focus == nil && req.native {
+			req.team, err = deliveryTeam(req.diff, req.human)
+		} else {
+			req.team, err = config.ReviewTeam(selectors, req.human["required"] == false)
+		}
 		if err != nil {
 			return callerError(err)
 		}

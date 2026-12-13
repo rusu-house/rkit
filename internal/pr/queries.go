@@ -6,6 +6,7 @@ query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       state
+      headRefName baseRefName isDraft
       headRefOid
       baseRefOid
       isCrossRepository
@@ -14,7 +15,7 @@ query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
       reviewRequests(first: 1) { totalCount }
       mergeable
       author { login }
-      reviews(last: 50) { nodes { author { login } state submittedAt commit { oid } } }
+      reviews(last: 100) { pageInfo { hasPreviousPage } nodes { author { login __typename } state submittedAt commit { oid } } }
       reviewThreads(first: 50, after: $cursor) {
         pageInfo { hasNextPage endCursor }
         nodes {

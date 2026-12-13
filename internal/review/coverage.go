@@ -27,8 +27,30 @@ func (r reviewRun) saveCoverage(request object, head string) error {
 	}
 	return core.AtomicJSON(filepath.Join(r.dir, requestsFile), object{"requests": requests, "finished": finished})
 }
+
+// A renamed native review can follow the checked-out branch only when
+// the original ref is gone and the entire review history is still present.
+func (r reviewRun) branch() string {
+	old := str(r.trigger["branch"])
+	cwd := str(r.spec["cwd"])
+	if old == "" || cwd == "" || r.trigger["native"] != true || value(cwd, "rev-parse", "--verify", "--quiet", "refs/heads/"+old) != "" {
+		return old
+	}
+	name := value(cwd, "branch", "--show-current")
+	head := value(cwd, "rev-parse", "HEAD")
+	if name == "" || !ancestor(cwd, str(r.trigger["head"]), head) {
+		return old
+	}
+	for _, v := range array(read(r.dir, requestsFile)["requests"]) {
+		if !ancestor(cwd, str(obj(v)["head"]), head) {
+			return old
+		}
+	}
+	return name
+}
+
 func (r reviewRun) tip() string {
-	return value(str(r.spec["cwd"]), "rev-parse", "--verify", "--quiet", "refs/heads/"+str(r.trigger["branch"])+"^{commit}")
+	return value(str(r.spec["cwd"]), "rev-parse", "--verify", "--quiet", "refs/heads/"+r.branch()+"^{commit}")
 }
 
 // For repeated attempts only the final request for a round can establish
@@ -76,7 +98,7 @@ func (r reviewRun) covered() string {
 	tip := r.tip()
 	requests := array(read(r.dir, requestsFile)["requests"])
 	var common []string
-	for _, rv := range r.build().Reviewers {
+	for _, rv := range r.buildFor(nil).Reviewers {
 		if rv.dir == "" {
 			return start
 		}
@@ -105,11 +127,22 @@ func (r reviewRun) covered() string {
 const reviewLimit = 3
 
 func counted(root, cwd, branch, head string) (reviewRun, int) {
+	base := baseRef(cwd, "")
+	if base == "" {
+		base = value(cwd, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/main")
+	}
+	return countedFrom(root, cwd, branch, head, base)
+}
+
+func countedFrom(root, cwd, branch, head, base string) (reviewRun, int) {
 	var latest reviewRun
 	done := 0
-	base := baseRef(cwd, "")
-	for _, r := range branchReviews(root, branch) {
-		if !ancestor(cwd, str(r.trigger["head"]), head) || r.merged(cwd, reviewedHead(r.dir, r.trigger), base) {
+	for _, r := range repositoryReviews(root) {
+		start := str(r.trigger["head"])
+		if !ancestor(cwd, start, head) || r.merged(cwd, reviewedHead(r.dir, r.trigger), base) {
+			continue
+		}
+		if r.trigger["branch"] != branch && (r.spec["cwd"] != cwd || ancestor(cwd, start, base) || r.branch() != branch) {
 			continue
 		}
 		most := 0

@@ -91,7 +91,9 @@ func (r reviewRun) finish(a args.Args) error {
 			}
 		}
 		unverified := strings.TrimSpace(a.Get("--unverified"))
-		reasons := r.build().blockers()
+		// A reopened review may still have an older finished head if saving
+		// the latest one failed. Validate this finish against the live branch.
+		reasons := r.project(r.buildFor(nil), "").blockers()
 		for _, reason := range reasons {
 			if unverified == "" || reason.Code == "open-must-fix" {
 				emit(object{"run_dir": r.dir, "would_stop": reasons}, true)

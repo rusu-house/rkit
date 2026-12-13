@@ -197,11 +197,15 @@ func load(dir string) reviewRun {
 }
 
 func branchReviews(ledger, branch string) []reviewRun {
+	return slices.DeleteFunc(repositoryReviews(ledger), func(r reviewRun) bool { return r.trigger["branch"] != branch })
+}
+
+func repositoryReviews(ledger string) []reviewRun {
 	entries, _ := os.ReadDir(ledger)
 	var out []reviewRun
 	for _, entry := range entries {
 		r := load(filepath.Join(ledger, entry.Name()))
-		if r.spec["mode"] == "coordination" && r.trigger["type"] == "local.review" && r.trigger["branch"] == branch && str(r.trigger["head"]) != "" && read(r.dir, "status.json")["state"] != "cancelled" {
+		if r.spec["mode"] == "coordination" && r.trigger["type"] == "local.review" && str(r.trigger["head"]) != "" && read(r.dir, "status.json")["state"] != "cancelled" {
 			out = append(out, r)
 		}
 	}

@@ -170,6 +170,43 @@ func rounds(child string) []string {
 }
 
 func (r reviewRun) build() *ledger {
+	head := ""
+	if r.trigger["native"] == true && read(r.dir, "status.json")["state"] == "completed" {
+		// A failed save after completion must still allow finish to be retried.
+		head = str(obj(read(r.dir, requestsFile)["finished"])["head"])
+	}
+	return r.project(r.buildFor(nil), head)
+}
+
+// Keep the persisted ledger shared, but present only fixes on this review's branch.
+func (r reviewRun) project(raw *ledger, head string) *ledger {
+	if r.trigger["native"] != true {
+		return raw
+	}
+	view := *raw
+	view.Findings = append([]*finding(nil), raw.Findings...)
+	for i, f := range raw.Findings {
+		entry := obj(f.Disposition)
+		if entry["kind"] != "fixed" {
+			continue
+		}
+		if head == "" {
+			head = r.tip()
+		}
+		fix := reachableFix(entry, str(r.spec["cwd"]), str(r.trigger["head"]), head)
+		copy := *f
+		copy.Disposition = nil
+		if fix != "" {
+			copy.Disposition = object{"kind": "fixed", "value": fix, "at": entry["at"]}
+		}
+		view.Findings[i] = &copy
+	}
+	return &view
+}
+
+// Filter before applying findings and closures. A fix on a different fork
+// must not close an issue on this one, or introduce a new blocker here.
+func (r reviewRun) buildFor(include func(dir string, round int) bool) *ledger {
 	prev := read(r.dir, ledgerFile)
 	kept := map[string]any{}
 	for _, v := range array(prev["findings"]) {
@@ -182,6 +219,9 @@ func (r reviewRun) build() *ledger {
 		rv := &l.Reviewers[i]
 		rv.Rounds = []round{}
 		for j, path := range rounds(rv.dir) {
+			if include != nil && !include(rv.dir, j+1) {
+				continue
+			}
 			text, _ := readText(filepath.Join(rv.dir, path))
 			rec := parseReport(text, rv.ID, j+1)
 			rv.Rounds = append(rv.Rounds, round{path, j + 1, rec.Target, rec.Verdict})
@@ -255,7 +295,7 @@ func (r reviewRun) update(change func(*ledger) error) (*ledger, error) {
 		return nil, err
 	}
 	defer lock.Close()
-	l := r.build()
+	l := r.buildFor(nil)
 	if err := change(l); err != nil {
 		return nil, err
 	}

@@ -195,6 +195,10 @@ func (w *watcher) observe() (object, error) {
 	}
 }
 
+func reviewBot(check object) bool {
+	return strings.EqualFold(strings.TrimSpace(str(check["name"])), "devin review")
+}
+
 func (w *watcher) poll(pr object, checks []object, now, deadline float64) (object, error) {
 	if pr["head"] != w.state.Head {
 		w.state = state{Head: pr["head"], FirstSeen: now, Reported: w.state.Reported, Signature: [][3]string{}}
@@ -205,7 +209,7 @@ func (w *watcher) poll(pr object, checks []object, now, deadline float64) (objec
 	}
 	var ci, bot, failed []object
 	for _, check := range checks {
-		if strings.EqualFold(strings.TrimSpace(str(check["name"])), "devin review") {
+		if reviewBot(check) {
 			bot = append(bot, check)
 		} else {
 			ci = append(ci, check)

@@ -28,6 +28,9 @@ func (b *boundedOutput) Write(p []byte) (int, error) {
 	return b.buf.Write(p)
 }
 
+// ErrTemporary is only returned for a transient launch failure or EX_TEMPFAIL.
+var ErrTemporary = errors.New("Temporary agent CLI failure")
+
 // RunNative uses the same generated role permissions as an interactive worker.
 // Only the final message crosses the process boundary into the session log.
 func RunNative(ctx context.Context, route object, dir, repo string, w object, prompt string) (string, error) {
@@ -75,6 +78,10 @@ func RunNative(ctx context.Context, route object, dir, repo string, w object, pr
 		return "", ctx.Err()
 	}
 	if err != nil {
+		var exit *exec.ExitError
+		if errors.Is(err, syscall.EAGAIN) || (errors.As(err, &exit) && exit.ExitCode() == 75) {
+			return "", ErrTemporary
+		}
 		return "", errors.New("Agent CLI failed. Check installation, authentication and role settings")
 	}
 	if out.overflow || !utf8.Valid(out.buf.Bytes()) {
