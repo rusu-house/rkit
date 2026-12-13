@@ -45,6 +45,31 @@ func manifest(cwd, name string) []byte {
 	return data
 }
 
+// Recognize only simple, unambiguous Cargo manifests. Do not infer a
+// workspace from comments or an ordinary package description.
+func singleCargoPackage(data []byte) bool {
+	pkg := false
+	for _, raw := range strings.Split(string(data), "\n") {
+		line := strings.TrimSpace(raw)
+		if strings.HasPrefix(line, "#") {
+			continue
+		}
+		if strings.Contains(line, "\"\"\"") || strings.Contains(line, strings.Repeat("'", 3)) {
+			return false
+		}
+		key, _, _ := strings.Cut(line, "=")
+		key, _, _ = strings.Cut(key, "#")
+		key = strings.TrimSpace(key)
+		if key == "[package]" {
+			pkg = true
+		}
+		if strings.Contains(key, "workspace") || strings.Contains(key, "\\") {
+			return false
+		}
+	}
+	return pkg
+}
+
 // Tools that search parents for a project can otherwise attribute an
 // enclosing repository's failure to a nested checkout.
 func localTarget(cwd, cmd string) bool {
@@ -74,8 +99,7 @@ func localTarget(cwd, cmd string) bool {
 		}
 		return false
 	case "cargo":
-		data := strings.ToLower(string(manifest(cwd, "Cargo.toml")))
-		return strings.Contains(data, "[package]") && !strings.Contains(data, "workspace")
+		return singleCargoPackage(manifest(cwd, "Cargo.toml"))
 	case "go":
 		if _, err := os.Lstat(filepath.Join(cwd, "go.work")); !os.IsNotExist(err) {
 			return false
