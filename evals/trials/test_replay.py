@@ -84,45 +84,23 @@ class Replay(TestCase):
             self.assertIn("Most recent match", failures("retry", first, "regression"))
             self.assertIn("Different summary head", failures("delivery", ignored, "regression"))
 
-    def test_sibling_stops_before_next_call(self):
-        from threading import Event
-        stop = Event()
-
-        def read(*args, **kwargs):
-            stop.set()
-            return b"data", "suggestion", 1
-
-        with patch("replay.call", side_effect=read) as call:
-            with self.assertRaises(RuntimeError):
-                branch("retry", Snapshot(b"data", ()), "review", "m", "a", stop)
-            self.assertEqual(call.call_count, 1)
-
-    def test_stop_during_init(self):
-        from threading import Event
-        from replay import call, Cancelled
-        stop = Event()
-        with patch("replay.command", side_effect=lambda *a: stop.set()), patch("replay.message") as model:
-            with self.assertRaises(Cancelled):
-                call("retry", START["retry"], "m", "", stop=stop)
-            model.assert_not_called()
-
     def test_multiple_diagnostics(self):
         with patch("replay.probe_result", side_effect=["mismatch", "runtime"]):
             bad = failures("delivery", START["delivery"], "acceptance")
             self.assertEqual(len(bad), 2)
             self.assertIn("execution failed", bad[1])
 
-    def test_root_cause_survives_cancellation(self):
-        from replay import paired_cases, Cancelled
+    def test_persist_before_next_case_and_stop_on_error(self):
+        from replay import paired_cases
         from grade import GradingError
-
-        def worker(case, model, advisor, stop):
-            if case == "retry":
-                raise GradingError("runtime unavailable")
-            stop.wait(2)
-            raise Cancelled()
-
-        with patch("replay.experiment", worker):
+        with patch("replay.experiment", side_effect=[["first"], GradingError("runtime unavailable")]) as fn:
+            cases = paired_cases("m", "a")
+            self.assertEqual(next(cases), ["first"])
+            self.assertEqual(fn.call_count, 1)
             with self.assertRaisesRegex(RuntimeError, "retry") as error:
-                paired_cases("m", "a")
+                next(cases)
             self.assertIsInstance(error.exception.__cause__, GradingError)
+        with patch("replay.experiment", side_effect=GradingError("runtime unavailable")) as fn:
+            with self.assertRaisesRegex(RuntimeError, "delivery"):
+                list(paired_cases("m", "a"))
+            self.assertEqual(fn.call_count, 1)
