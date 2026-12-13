@@ -237,6 +237,17 @@ moveLoop:
 	return text, len(rejected) == 0
 }
 
+// Approval values are booleans or quoted SHA-256 digests, neither of
+// which can contain a comment delimiter.
+func approvalValue(raw string) string {
+	value, _, _ := strings.Cut(raw, "#")
+	value = strings.TrimSpace(value)
+	if len(value) >= 2 && value[0] == '\'' && value[len(value)-1] == '\'' {
+		return `"` + value[1:len(value)-1] + `"`
+	}
+	return value
+}
+
 // CheckHookTrust only reads existing approvals. Only setup may issue new ones.
 func CheckHookTrust(home string, hooks object, required []string, ours func(object) bool) error {
 	path := filepath.Join(home, "config.toml")
@@ -267,10 +278,10 @@ func CheckHookTrust(home string, hooks object, required []string, ours func(obje
 				}
 				key := HookKey(definitions, event, gi, hi)
 				var hash, enabled fieldInfo
-				if hash.locate(text, key, "trusted_hash") != 0 || hash.value == nil || *hash.value != hookHash(event, g, h) {
+				if hash.locate(text, key, "trusted_hash") != 0 || hash.value == nil || approvalValue(*hash.value) != hookHash(event, g, h) {
 					return fmt.Errorf("missing or outdated hook approval for %s", event)
 				}
-				if enabled.locate(text, key, "enabled") != 0 || enabled.value != nil && *enabled.value != "true" {
+				if enabled.locate(text, key, "enabled") != 0 || enabled.value != nil && approvalValue(*enabled.value) != "true" {
 					return fmt.Errorf("hook disabled or invalid for %s", event)
 				}
 			}

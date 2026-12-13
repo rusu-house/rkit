@@ -74,9 +74,15 @@ exec "$CLI" inbox "$CODEX_HOME/job" list`,
 			t.Fatal(err)
 		}
 	}
+	writeHookFixture(t, dir, candidate+" codex-hook")
+	return dir
+}
+
+func writeHookFixture(t *testing.T, dir, command string) string {
+	t.Helper()
 	groups := map[string]any{}
 	for _, event := range []string{"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"} {
-		groups[event] = []any{map[string]any{"hooks": []any{map[string]any{"type": "command", "statusMessage": "ai-harness-managed", "command": candidate + " codex-hook"}}}}
+		groups[event] = []any{map[string]any{"hooks": []any{map[string]any{"type": "command", "statusMessage": "ai-harness-managed", "command": command}}}}
 	}
 	data, err := json.Marshal(map[string]any{"hooks": groups})
 	if err != nil {
@@ -92,7 +98,7 @@ exec "$CLI" inbox "$CODEX_HOME/job" list`,
 	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(trust), 0600); err != nil {
 		t.Fatal(err)
 	}
-	return dir
+	return trust
 }
 
 func TestResumeHerdr(t *testing.T) {
@@ -231,4 +237,30 @@ func TestLaunchChecksLocalHooksOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(2, calls, launch...)
+}
+
+func TestLaunchWithConfigOverrideAndCommentedApproval(t *testing.T) {
+	dir := terminalFixture(t)
+	t.Setenv("LAUNCH_ONLY", "1")
+	write := func(name, value string) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(value), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	active := write("active.json", `{"orchestrator":"codex"}`)
+	fallback := write("fallback.json", `{"orchestrator":"codex"}`)
+	trust := writeHookFixture(t, dir, candidate+" codex-hook "+fallback)
+	trust = strings.ReplaceAll(trust, `"sha256:`, "'sha256:")
+	trust = strings.ReplaceAll(trust, "\"\n", "' # approved\n")
+	write("config.toml", trust+"enabled = true # active\n")
+	if got := invoke(t, dir, candidate, "", "--config", active); got.code != 0 {
+		t.Fatal(got)
+	}
+	write("config.toml", trust+"enabled = false # disabled\n")
+	if got := invoke(t, dir, candidate, "", "--config", active); got.code != 2 {
+		t.Fatal(got)
+	}
 }

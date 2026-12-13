@@ -95,7 +95,13 @@ func checkHooks(live bool, model string) int {
 	}
 	err = config.CheckHookTrust(home, hooks, required, func(handler object) bool {
 		words, ok := agents.Words(str(handler["command"]))
-		return ok && (len(words) == 2 || len(words) == 3 && samePath(words[2], path)) && words[1] == "codex-hook" && samePath(words[0], binary)
+		if !ok || len(words) < 2 || words[1] != "codex-hook" || !samePath(words[0], binary) {
+			return false
+		}
+		// The approved third argument is only a fallback. The launcher's
+		// explicit configuration takes precedence in the hook subprocess.
+		return len(words) == 2 || len(words) == 3 && filepath.IsAbs(words[2]) &&
+			(os.Getenv("AI_HARNESS_CONFIG") != "" || samePath(words[2], path))
 	})
 	if err != nil {
 		return fail(err, reinstall)
