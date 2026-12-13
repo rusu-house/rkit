@@ -165,6 +165,10 @@ func Init(dir string, o options) (bool, error) {
 		if cwd == "" {
 			return false, errors.New("Checks require a project directory")
 		}
+		cwd, err = filepath.Abs(cwd)
+		if err != nil {
+			return false, err
+		}
 		cwd = Resolve(cwd)
 		if err := validateChecks(o.all("--check"), cwd, dir); err != nil {
 			return false, err

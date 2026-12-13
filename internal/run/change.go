@@ -168,7 +168,10 @@ func transition(dir string, r, s obj, o options, worker any, outcome obj) error 
 	if target == "completed" && increment && r["checks"] != nil {
 		return errors.New("Start a new attempt and verify its checks before completing it")
 	}
-	if target == "completed" && s["state"] != target && r["checks"] != nil {
+	if target == "completed" && r["checks"] != nil {
+		if s["state"] == target {
+			return errors.New("Verified session already completed")
+		}
 		if err := requireChecks(r, s); err != nil {
 			return err
 		}

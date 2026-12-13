@@ -9,7 +9,7 @@ import (
 )
 
 func TestSessionVerification(t *testing.T) {
-	root := t.TempDir()
+	root := repo(t)
 	t.Setenv("AI_HARNESS_STATE_DIR", t.TempDir())
 	t.Setenv("HERDR_ENV", "0")
 	t.Setenv("CHECK_RESULT", "0")
@@ -20,7 +20,6 @@ func TestSessionVerification(t *testing.T) {
 			t.Fatalf("%v: %s", err, b)
 		}
 	}
-	git("init", "-q", "--template=")
 	write := func(name, content string) {
 		t.Helper()
 		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0700); err != nil {
@@ -32,7 +31,7 @@ func TestSessionVerification(t *testing.T) {
 echo test-output-only
 exit "$CHECK_RESULT"
 `)
-	write("changes", "#!/bin/sh\necho changed >> generated\n")
+	write("changes", "#!/bin/sh\necho changed >> generated\nexit \"$CHECK_RESULT\"\n")
 	git("add", ".")
 	git("-c", "user.name=Test", "-c", "user.email=test@example.org", "-c", "commit.gpgsign=false", "commit", "-qm", "initial")
 	call := func(code int, args ...string) string {
@@ -99,6 +98,8 @@ exit "$CHECK_RESULT"
 	dirty := call(0, "new", "mutating command", "--check", "./changes")
 	call(1, "verify", dirty, "--", "./changes")
 	call(1, "done", dirty, "worktree changed during check")
+	t.Setenv("CHECK_RESULT", "7")
+	call(7, "verify", dirty, "--", "./changes")
 	call(0, "cancel", dirty, "stop")
 }
 
@@ -133,4 +134,102 @@ func TestVerificationScope(t *testing.T) {
 	call(root, 1, "done", dir, "previous attempt")
 	call(root, 0, "verify", dir, "--", "git", "diff", "--check")
 	call(root, 0, "done", dir, "current attempt")
+	before = call(root, 0, "show", dir)
+	call(root, 1, "done", dir, "replace")
+	for _, action := range []string{"update", "checkpoint"} {
+		call(root, 1, action, dir, "--actor", "coordinator", "--state", "completed", "--summary", "replace")
+	}
+	if call(root, 0, "show", dir) != before {
+		t.Fatal("overwrote completed record")
+	}
+}
+
+func TestVerificationThroughSymlink(t *testing.T) {
+	root := repo(t)
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(root, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AI_HARNESS_STATE_DIR", t.TempDir())
+	t.Setenv("PWD", link)
+	run := func(argv ...string) string {
+		t.Helper()
+		got := invoke(t, link, candidate, "", append([]string{"session"}, argv...)...)
+		if got.code != 0 {
+			t.Fatalf("%v: %+v", argv, got)
+		}
+		return strings.TrimSpace(got.stdout)
+	}
+	dir := run("new", "test", "--check", "git diff --check")
+	run("verify", dir, "--", "git", "diff", "--check")
+	run("done", dir, "ok")
+	scoped := filepath.Join(t.TempDir(), "scoped")
+	run("init", scoped, "--run-id", "scoped", "--kind", "manual", "--objective", "test", "--cwd", ".", "--check", "git diff --check")
+	other := t.TempDir()
+	if b, err := exec.Command("git", "clone", "-q", "--no-local", root, other).CombinedOutput(); err != nil {
+		t.Fatalf("clone: %v %s", err, b)
+	}
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(other, link); err != nil {
+		t.Fatal(err)
+	}
+	if got := invoke(t, link, candidate, "", "session", "verify", scoped, "--", "git", "diff", "--check"); got.code != 1 {
+		t.Fatalf("accepted redirected path: %+v", got)
+	}
+}
+
+func TestVerificationUsesActualFiles(t *testing.T) {
+	for _, nested := range []bool{false, true} {
+		name := "line-endings"
+		if nested {
+			name = "dirty-submodule"
+		}
+		t.Run(name, func(t *testing.T) {
+			root := repo(t)
+			t.Setenv("AI_HARNESS_STATE_DIR", t.TempDir())
+			g := func(dir string, args ...string) {
+				t.Helper()
+				if _, err := git(dir, args...); err != nil {
+					t.Fatalf("%v: %v", args, err)
+				}
+			}
+			write := func(file, contents string) {
+				t.Helper()
+				if err := os.WriteFile(filepath.Join(root, file), []byte(contents), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			file := "input"
+			after := "pass\r\n"
+			if nested {
+				g(root, "-c", "protocol.file.allow=always", "submodule", "add", "-q", repo(t), "lib")
+				file = "lib/input"
+				after = "broken\n"
+				write(file, "initial\n")
+				g(filepath.Join(root, "lib"), "add", "input")
+				g(filepath.Join(root, "lib"), "-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "add input")
+			} else {
+				write(".gitattributes", "input text eol=lf\n")
+				write(file, "pass\n")
+			}
+			g(root, "add", ".")
+			g(root, "-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "setup")
+			write(file, "pass\n")
+			call := func(code int, args ...string) string {
+				t.Helper()
+				got := invoke(t, root, candidate, "", append([]string{"session"}, args...)...)
+				if got.code != code {
+					t.Fatalf("%v: %+v", args, got)
+				}
+				return strings.TrimSpace(got.stdout)
+			}
+			dir := call(0, "new", "verify source", "--check", "grep ^pass$ "+file)
+			call(0, "verify", dir, "--", "grep", "^pass$", file)
+			write(file, after)
+			call(10, "verify", dir)
+			call(1, "done", dir, "stale")
+		})
+	}
 }

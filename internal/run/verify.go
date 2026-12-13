@@ -48,13 +48,17 @@ func validateChecks(checks []string, cwd, dir string) error {
 
 func checkSnapshot(r obj) (string, error) {
 	cwd := str(r["cwd"])
-	if !filepath.IsAbs(cwd) || cwd != Resolve(".") {
+	current, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(cwd) || cwd != Resolve(current) {
 		return "", fmt.Errorf("Run verification and completion from the session directory %q", cwd)
 	}
 	if os.Getenv("GIT_DIR") != "" || os.Getenv("GIT_WORK_TREE") != "" || os.Getenv("GIT_INDEX_FILE") != "" {
 		return "", errors.New("Use the project's default Git worktree and index")
 	}
-	return core.WorktreeFingerprint(cwd)
+	return core.VerificationFingerprint(cwd)
 }
 
 func checkReport(r, s obj, snapshot string) ([]obj, []string) {
@@ -180,6 +184,9 @@ func runCheck(dir string, r obj, key string, argv []string) (int, error) {
 	}
 	if _, saveErr := recordCheck(dir, r, key, record, number(record["started_revision"], -1)); saveErr != nil {
 		return 1, saveErr
+	}
+	if code > 0 {
+		return code, nil
 	}
 	if err != nil {
 		return 1, err

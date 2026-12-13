@@ -23,40 +23,93 @@ func GitOutput(dir string, argv ...string) ([]byte, error) {
 
 // WorktreeFingerprint includes HEAD, the index, local edits and untracked files.
 func WorktreeFingerprint(cwd string) (string, error) {
+	return fingerprint(cwd, false)
+}
+
+// VerificationFingerprint compares the bytes a check reads, including files
+// Git normalizes or represents only as a dirty submodule. Keep review hashes compatible.
+func VerificationFingerprint(cwd string) (string, error) {
+	return fingerprint(cwd, true)
+}
+
+func fingerprint(cwd string, raw bool) (string, error) {
 	out, err := GitOutput(cwd, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return "", err
 	}
 	root := strings.TrimSuffix(string(out), "\n")
+	if raw {
+		root, err = filepath.EvalSymlinks(root)
+		if err != nil {
+			return "", err
+		}
+	}
 	hash := sha256.New()
 	add := func(data []byte) { fmt.Fprintf(hash, "%x", sha256.Sum256(data)) }
-	for _, args := range [][]string{
+	keys := [][]string{
 		{"rev-parse", "--verify", "HEAD"},
 		{"ls-files", "--stage", "-z"},
-		{"diff", "--binary", "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", "--"},
-	} {
+	}
+	list := []string{"ls-files", "--others", "--exclude-standard", "-z"}
+	if raw {
+		list = append(list, "--cached")
+	} else {
+		keys = append(keys, []string{"diff", "--binary", "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", "--"})
+	}
+	for _, args := range keys {
 		data, err := GitOutput(root, args...)
 		if err != nil {
 			return "", err
 		}
 		add(data)
 	}
-	names, err := GitOutput(root, "ls-files", "--others", "--exclude-standard", "-z")
+	names, err := GitOutput(root, list...)
 	if err != nil {
 		return "", err
 	}
+	parents := map[string]bool{root: true}
 	for _, name := range bytes.Split(names, []byte{0}) {
 		if len(name) == 0 {
 			continue
 		}
 		path := filepath.Join(root, string(name))
+		if raw {
+			// Never read a tracked path through a replaced parent directory.
+			parent := filepath.Dir(path)
+			if !parents[parent] {
+				if resolved, err := filepath.EvalSymlinks(parent); err == nil && resolved != parent {
+					return "", fmt.Errorf("Cannot verify files under a symlink: %s", parent)
+				}
+				parents[parent] = true
+			}
+		}
 		info, err := os.Lstat(path)
+		if raw && os.IsNotExist(err) {
+			add(name)
+			io.WriteString(hash, "missing")
+			continue
+		}
 		if err != nil {
 			return "", err
 		}
 		add(name)
 		add(binary.BigEndian.AppendUint32(nil, uint32(info.Sys().(*syscall.Stat_t).Mode)))
 		switch {
+		case raw && info.IsDir():
+			// An uninitialized submodule has an empty checkout. Do not let
+			// Git search upward and recurse into the parent repository.
+			if _, err := os.Lstat(filepath.Join(path, ".git")); err != nil {
+				if entries, e := os.ReadDir(path); e == nil && len(entries) == 0 {
+					io.WriteString(hash, "empty")
+					continue
+				}
+				return "", fmt.Errorf("Cannot verify nested directory %s", path)
+			}
+			nested, err := fingerprint(path, true)
+			if err != nil {
+				return "", err
+			}
+			io.WriteString(hash, "D"+nested)
 		case info.Mode()&os.ModeSymlink != 0:
 			target, err := os.Readlink(path)
 			if err != nil {
