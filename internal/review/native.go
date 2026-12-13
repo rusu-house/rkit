@@ -88,11 +88,12 @@ func (r reviewRun) collectNative(ctx context.Context, header string) error {
 	if value(tree, "rev-parse", "HEAD") != head {
 		return refuse("Restore the review checkout before retrying")
 	}
-	if dirty, err := git(tree, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=none"); err != nil || len(dirty) > 0 {
+	if dirty, err := git(tree, "status", "--porcelain", "--untracked-files=normal", "--ignored", "--ignore-submodules=none"); err != nil || len(dirty) > 0 {
 		return refuse("Restore the review checkout before retrying")
 	}
 	brief := filepath.Join(r.dir, "run.json")
-	if obj(s["followup_request"])["delivery"] == "external" {
+	followup := obj(s["followup_request"])["delivery"] == "external"
+	if followup {
 		brief = filepath.Join(r.dir, "artifacts/re-review.md")
 	}
 	instructions := strings.NewReplacer("{assignment_id}", str(w["assignment_id"]), "{run_json}", brief).Replace(str(route["brief"]))
@@ -106,7 +107,7 @@ The next line must give your verdict (合格, 要修正 or 判定不能) and tar
 	// Supply the same material to reviewers whose shell cannot start.
 	// Never provide a partial patch as if it covered the whole request.
 	base := str(r.trigger["base_sha"])
-	if brief == filepath.Join(r.dir, "run.json") {
+	if !followup {
 		prompt += fmt.Sprintf("\nObjective: %s\n", str(r.spec["objective"]))
 		brief = filepath.Join(r.dir, "artifacts/playbook.md")
 	} else {

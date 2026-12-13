@@ -11,13 +11,15 @@ const fakeReviewCLI = `#!/bin/sh
 set -eu
 test "$RKIT_ROLE" = reviewer
 test -z "${HERDR_ENV:-}${HERDR_PANE_ID:-}"
+log="$HOME/${0##*/}-prompt"
+: > "$log"
 header=
 patch=
 while IFS= read -r line; do
+ echo "$line" >> "$log"
  case "$line" in
   "diff --git "*) patch=yes ;;
   "Review review-"*) header=$line ;;
-  *artifacts/re-review.md*) echo second > "$HOME/round" ;;
  esac
 done
 test -n "$header"
@@ -71,6 +73,12 @@ func TestNativeReview(t *testing.T) {
 	if err := os.Remove(fail); err != nil {
 		t.Fatal(err)
 	}
+	extra := filepath.Join(str(obj(left[0])["checkout"]), "extra.go")
+	write(t, extra, "package extra")
+	s.gate(t, 1, "retry", parent)
+	if err := os.Remove(extra); err != nil {
+		t.Fatal(err)
+	}
 	s.gate(t, 0, "retry", parent)
 	if len(pending()) != 0 {
 		t.Fatal("still pending")
@@ -84,8 +92,16 @@ func TestNativeReview(t *testing.T) {
 	if !strings.Contains(out, "report.md") || len(pending()) != 0 {
 		t.Fatal(out)
 	}
-	if _, err := os.Stat(filepath.Join(s.root, "round")); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"claude", "codex"} {
+		data, err := os.ReadFile(filepath.Join(s.root, name+"-prompt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"artifacts/re-review.md", "対象 " + head, "-change\n+changed again"} {
+			if !strings.Contains(string(data), want) {
+				t.Fatalf("%s missing %q", name, want)
+			}
+		}
 	}
 	if got := obj(decode(t, s.gate(t, 0, "finish", parent, "--summary", "reviewed"))); got["reviewed_head"] != head {
 		t.Fatal(got)
