@@ -131,3 +131,32 @@ func TestCheckoutRefusesOtherRkit(t *testing.T) {
 		}
 	}
 }
+
+func TestUpgradePreviousModule(t *testing.T) {
+	home := isolatedHome(t)
+	bin := core.InstalledBin(home)
+	if err := core.AtomicText(filepath.Join(home, "go.mod"), []byte("module ai-harness\n\ngo 1.22\n")); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"rkit", "other"} {
+		if err := core.AtomicText(filepath.Join(home, "cmd", name, "main.go"), []byte("package main\nfunc main(){panic(1)}\n")); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("go", "build", "-o", bin, "./cmd/"+name)
+		cmd.Dir = home
+		cmd.Env = append(os.Environ(), "GOWORK=off", "GOPROXY=off")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatal(err, string(out))
+		}
+		if core.IsRkit(bin) {
+			t.Fatal("old module must not run as a current worker")
+		}
+		before := os.Getenv("PATH")
+		t.Setenv("PATH", home)
+		err := checkBinary(home)
+		t.Setenv("PATH", before)
+		if (err == nil) != (name == "rkit") {
+			t.Fatal(name, err)
+		}
+	}
+}
