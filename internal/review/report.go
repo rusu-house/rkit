@@ -175,20 +175,32 @@ func parseHeading(line string) item {
 
 var fenceStart = regexp.MustCompile("^(?:>[ \t]*)*(?:(?:[-+*]|[0-9]+[.)])[ \t]+)?(```+|~~~+)")
 
-// Ignore examples only after a matching closing fence. An unmatched fence
-// must never hide all remaining findings.
+// Ignore examples through a matching closing fence or the end of their quote.
 func skipExamples(lines []string) {
 	start := -1
 	fence := ""
+	quoteDepth := 0
 	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
+		end := strings.TrimLeft(trimmed, "> \t")
+		depth := strings.Count(trimmed[:len(trimmed)-len(end)], ">")
+		// Leaving a blockquote ends its fenced example. Never pair the
+		// opening marker with one in a subsequent, unrelated quote.
+		if start >= 0 && depth < quoteDepth {
+			clear(lines[start:i])
+			start = -1
+		}
 		if start < 0 {
 			if m := fenceStart.FindStringSubmatch(trimmed); m != nil {
 				start, fence = i, m[1]
+				quoteDepth = depth
 			}
 			continue
 		}
-		end := strings.TrimLeft(trimmed, "> \t")
+		// A quoted fence may be sample text inside an outer block.
+		if depth != quoteDepth {
+			continue
+		}
 		if strings.HasPrefix(end, fence) && strings.Trim(end, fence[:1]) == "" {
 			clear(lines[start : i+1])
 			start = -1
