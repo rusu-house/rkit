@@ -65,6 +65,14 @@ func TestLegacyEvidence(t *testing.T) {
 		t.Fatal("excluded by title")
 	}
 	s["summary"] = "Delivery checks passed for " + head
+	if !measuredTask(r, s) {
+		t.Fatal("excluded legacy user task without checks")
+	}
+	r["checks"] = []any{"true"}
+	if !measuredTask(r, s) {
+		t.Fatal("excluded unexecuted check")
+	}
+	s["verification"] = obj{"true": obj{"state": "passed"}}
 	if measuredTask(r, s) {
 		t.Fatal("included legacy delivery")
 	}

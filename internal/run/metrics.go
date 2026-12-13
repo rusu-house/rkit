@@ -20,8 +20,14 @@ func measuredTask(r, s obj) bool {
 	if r["delivery_tag_supported"] != true && s["verified_snapshot"] == nil && r["proofs"] == nil && len(array(r["acceptance_criteria"])) == 0 && len(trigger) == 0 && s["state"] == "completed" {
 		head, ok := strings.CutPrefix(str(r["objective"]), "Verify ")
 		if ok && (len(head) == 40 || len(head) == 64) && s["summary"] == "Delivery checks passed for "+head {
-			_, err := hex.DecodeString(head)
-			return err != nil
+			if _, err := hex.DecodeString(head); err == nil && len(array(r["checks"])) > 0 {
+				// Legacy delivery always executed at least one successful check.
+				for _, v := range object(s["verification"]) {
+					if object(v)["state"] == "passed" {
+						return false
+					}
+				}
+			}
 		}
 	}
 	return true
