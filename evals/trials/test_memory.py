@@ -144,6 +144,12 @@ class MemoryReplay(TestCase):
         for hook in ("memory-failure", "codex-hook"):
             self.assertEqual(cli(hook, event=npm)["hookSpecificOutput"]["additionalContext"], lookup)
         before = cli("memory", "export")
+        for suffix in ("", '# workspace notes\ndescription = "Manage workspace settings"\n'):
+            (repo/"Cargo.toml").write_text('[package]\nname="local"\nversion="0.1.0"\n'+suffix)
+            for hook, event in (("memory-failure", failed), ("codex-hook", codex)):
+                cargo = dict(event, session_id="cargo", tool_input={"command": "cargo test"})
+                self.assertEqual(cli(hook, event=cargo)["hookSpecificOutput"]["additionalContext"], lookup)
+        before = cli("memory", "export")
         child = repo/"member"
         subprocess.run(["git", "init", "-q", "--template=", child], env=env, check=True)
         (child/"package.json").write_text('{"scripts":{"test":"exit 1"}}')
@@ -163,12 +169,10 @@ class MemoryReplay(TestCase):
                      {"command": "go test && cat absent"}, {"command": "go test", "workdir": str(other)},
                      {"command": "npm --prefix ../other test"}):
             excluded(args)
-        for suffix in ("", '# workspace notes\ndescription = "Manage workspace settings"\n'):
-            (repo/"Cargo.toml").write_text('[package]\nname="local"\nversion="0.1.0"\n'+suffix)
-            for hook, event in (("memory-failure", failed), ("codex-hook", codex)):
-                cargo = dict(event, session_id="cargo", tool_input={"command": "cargo test"})
-                self.assertEqual(cli(hook, event=cargo)["hookSpecificOutput"]["additionalContext"], lookup)
-        before = cli("memory", "export")
+        (repo/"package.json").write_text('{"scripts":{"test":"node --test"}}')
+        (repo/"Cargo.toml").write_text('[package]\nname="local"\nversion="0.1.0"\n')
+        for command in ("go test ./...", "npm test", "cargo test"):
+            excluded({"command": command})
         interrupted = dict(failed, session_id="interrupted", is_interrupt=True)
         for hook in ("memory-failure", "capture-failure"):
             self.assertEqual(cli(hook, event=interrupted), {})

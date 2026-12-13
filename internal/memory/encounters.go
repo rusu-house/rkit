@@ -4,9 +4,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"io/fs"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
+	"time"
 )
 
 // Manual recall and hook encounters use the same eligibility and diff checks.
@@ -44,6 +47,30 @@ func (p project) matchingRules(personal bool, failure, file string) (map[string]
 
 var unchanged = errors.New("no new encounters")
 
+// Test discovery can cross a nested checkout without a workspace manifest.
+// Only scan for a matching failure rule, and abstain on large or unreadable
+// trees rather than delaying a hook or guessing which repository failed.
+func (p project) isolatedTree() bool {
+	deadline := time.Now().Add(250 * time.Millisecond)
+	return filepath.WalkDir(p.root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if time.Now().After(deadline) {
+			return invalid
+		}
+		if strings.EqualFold(d.Name(), ".git") {
+			if filepath.Dir(path) != p.root {
+				return invalid
+			}
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+		}
+		return nil
+	}) == nil
+}
+
 // encounter records matching repository rules once per task. Session identifiers
 // never leave this process in clear text. Without an identifier, avoid guessing
 // which task to count. Agent delivery is a separate, explicit opt-in.
@@ -53,6 +80,9 @@ func (p project) encounter(failure, file, session string) map[string]rule {
 	}
 	matched, err := p.matchingRules(false, failure, file)
 	if err != nil || len(matched) == 0 {
+		return nil
+	}
+	if failure != "" && !p.isolatedTree() {
 		return nil
 	}
 	if strings.TrimSpace(session) != "" {
