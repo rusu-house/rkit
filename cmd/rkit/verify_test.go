@@ -286,7 +286,141 @@ func TestVerificationUnstagedReplacement(t *testing.T) {
 			call(10, "verify", dir)
 			call(1, "done", dir, "stale")
 			write(paths[1], "pass")
+			if paths[0] == "config" {
+				nested := filepath.Join(root, paths[0])
+				for _, args := range [][]string{{"init", "-q"}, {"add", "."}, {"-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "inner"}} {
+					if _, err := git(nested, args...); err != nil {
+						t.Fatal(err)
+					}
+				}
+				call(0, "verify", dir, "--", "grep", "pass", paths[1])
+				write(paths[1], "broken")
+				call(10, "verify", dir)
+				call(1, "done", dir, "stale")
+				write(paths[1], "pass")
+			}
 			call(0, "done", dir, "verified")
 		})
 	}
+}
+
+func TestProjectVerification(t *testing.T) {
+	root := repo(t)
+	t.Setenv("AI_HARNESS_STATE_DIR", t.TempDir())
+	t.Setenv("HERDR_ENV", "0")
+	g := func(args ...string) {
+		t.Helper()
+		if _, err := git(root, args...); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+	}
+	write := func(name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	call := func(code int, args ...string) string {
+		t.Helper()
+		got := invoke(t, root, candidate, "", append([]string{"session"}, args...)...)
+		if got.code != code {
+			t.Fatalf("%v: want %d, got %+v", args, code, got)
+		}
+		return strings.TrimSpace(got.stdout)
+	}
+	if err := os.Mkdir(filepath.Join(root, ".ai-harness"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	const file = ".ai-harness/verification.json"
+	const enforce = `{"mode":"enforce","checks":["sh check"],"inputs":["check"]}`
+	const off = `{"mode":"off"}`
+	const script = "grep pass source\n"
+	publish := func(policy string) {
+		write(file, policy)
+		g("add", ".")
+		g("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "policy")
+		g("update-ref", "refs/remotes/origin/trunk", "HEAD")
+	}
+	g("update-ref", "refs/remotes/origin/main", "HEAD")
+	g("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+	write("check", script)
+	write("source", "pass")
+	publish(enforce)
+	initDir := filepath.Join(t.TempDir(), "task")
+	call(1, "init", initDir, "--run-id", "task", "--kind", "task", "--cwd", "", "--objective", "test")
+	call(0, "init", initDir, "--run-id", "task", "--kind", "task", "--cwd", ".", "--objective", "test")
+	call(1, "done", initDir, "no check")
+	free := filepath.Join(t.TempDir(), "child")
+	if err := os.Mkdir(free, 0700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "current")
+	if err := os.Symlink(free, link); err != nil {
+		t.Fatal(err)
+	}
+	via := filepath.Join(t.TempDir(), "via")
+	call(0, "init", via, "--run-id", "via", "--kind", "task", "--cwd", link+"/..", "--objective", "test", "--check", "true")
+	call(0, "verify", via, "--", "true")
+	call(1, "done", via, "missing project check")
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	write(file, off)
+	dir := call(0, "new", "fix", "--check", "true")
+	call(0, "verify", dir, "--", "true")
+	if out := call(10, "verify", dir); !strings.Contains(out, "origin/trunk") || !strings.Contains(out, "sh check") {
+		t.Fatal(out)
+	}
+	call(1, "done", dir, "unverified")
+	write("check", "exit 0\n")
+	call(1, "verify", dir, "--", "sh", "check")
+	g("add", "check")
+	write("check", script)
+	call(1, "verify", dir, "--", "sh", "check")
+	call(1, "done", dir, "index changed")
+	g("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "changed check")
+	g("add", "check")
+	call(1, "verify", dir, "--", "sh", "check")
+	g("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "restore check")
+	call(0, "verify", dir, "--", "true")
+	call(0, "verify", dir, "--", "sh", "check")
+	call(0, "done", dir, "complete")
+	dir = call(0, "new", "fix")
+	call(1, "checkpoint", dir, "--actor", "coordinator", "--state", "completed", "--summary", "missing")
+	call(0, "verify", dir, "--", "sh", "check")
+	g("update-ref", "refs/remotes/origin/trunk", "refs/remotes/origin/main")
+	call(1, "done", dir, "policy disappeared")
+	call(0, "cancel", dir, "policy changed")
+	publish(`{"mode":"observe","checks":["false","true"],"inputs":["check"]}`)
+	write("check", "different")
+	advice := filepath.Join(t.TempDir(), "advice")
+	opts := []string{"init", advice, "--run-id", "advice", "--kind", "task", "--cwd", root, "--objective", "test"}
+	call(0, opts...)
+	call(1, append(opts, "--check", "false")...)
+	call(0, "done", advice, "optional")
+	dir = call(0, "new", "observe", "--check", "'true'")
+	if out := call(0, "list"); !strings.Contains(out, "Required checks (1)") || !strings.Contains(out, "Optional checks (1)") {
+		t.Fatal(out)
+	}
+	if out := call(10, "verify", dir); !strings.Contains(out, "warning") {
+		t.Fatal(out)
+	}
+	call(1, "verify", dir, "--", "false")
+	call(1, "done", dir, "manual check missing")
+	call(0, "verify", dir, "--", "true")
+	call(0, "done", dir, "failed optional check")
+	dir = call(0, "new", "advice")
+	if out := call(0, "list"); !strings.Contains(out, "Optional checks (2)") || strings.Contains(out, "Required checks") {
+		t.Fatal(out)
+	}
+	call(0, "done", dir, "no checks")
+	if out := call(0, "stats"); !strings.Contains(out, "duration_ms") || !strings.Contains(out, "failed") {
+		t.Fatal(out)
+	}
+	publish(`{"mode":"enforce","mode":"off"}`)
+	call(1, "new", "invalid")
+	publish(off)
+	write(file, enforce)
+	dir = call(0, "new", "no project checks")
+	call(0, "done", dir, "ok")
 }

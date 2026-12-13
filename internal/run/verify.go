@@ -10,20 +10,28 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
-func validateChecks(checks []string, cwd, dir string) error {
+func validateCommands(checks []string) (map[string]bool, error) {
 	seen := map[string]bool{}
 	for _, check := range checks {
 		argv, ok := agents.Words(check)
 		if !ok || len(argv) == 0 || argv[0] == "" || strings.ContainsAny(check, "\x00\r\n") || clean(check) != check {
-			return errors.New("Specify a single command per --check without credentials or line breaks")
+			return nil, errors.New("Specify a single command per --check without credentials or line breaks")
 		}
 		key := strings.Join(argv, "\x00")
 		if seen[key] {
-			return errors.New("Duplicate --check command")
+			return nil, errors.New("Duplicate --check command")
 		}
 		seen[key] = true
+	}
+	return seen, nil
+}
+
+func validateChecks(checks []string, cwd, dir string) error {
+	if _, err := validateCommands(checks); err != nil {
+		return err
 	}
 	root, err := core.GitOutput(cwd, "rev-parse", "--show-toplevel")
 	if err != nil {
@@ -58,7 +66,37 @@ func checkSnapshot(r obj) (string, error) {
 	if os.Getenv("GIT_DIR") != "" || os.Getenv("GIT_WORK_TREE") != "" || os.Getenv("GIT_INDEX_FILE") != "" {
 		return "", errors.New("Use the project's default Git worktree and index")
 	}
+	if object(r["policy"])["mode"] == "enforce" {
+		if err := policyIssue(r); err != nil {
+			return "", err
+		}
+	}
 	return core.VerificationFingerprint(cwd)
+}
+
+func requiredCheck(policy obj, key string) bool {
+	if policy["mode"] != "observe" {
+		return true
+	}
+	switch v := policy["observe"].(type) {
+	case []string:
+		return !slices.Contains(v, key)
+	case []any:
+		return !slices.Contains(v, any(key))
+	}
+	return true
+}
+
+// CheckCounts reports mandatory and advisory commands separately.
+func CheckCounts(r obj) (int, int) {
+	total, required := 0, 0
+	for _, key := range array(r["checks"]) {
+		total++
+		if requiredCheck(object(r["policy"]), str(key)) {
+			required++
+		}
+	}
+	return required, total - required
 }
 
 func checkReport(r, s obj, snapshot string) ([]obj, []string) {
@@ -74,10 +112,11 @@ func checkReport(r, s obj, snapshot string) ([]obj, []string) {
 				state = "stale"
 			}
 		}
-		if state != "passed" || number(last["exit_code"], -1) != 0 {
+		required := requiredCheck(object(r["policy"]), key)
+		if required && (state != "passed" || number(last["exit_code"], -1) != 0) {
 			missing = append(missing, key)
 		}
-		rows = append(rows, obj{"command": key, "state": state, "last": last})
+		rows = append(rows, obj{"command": key, "state": state, "last": last, "required": required})
 	}
 	return rows, missing
 }
@@ -85,6 +124,9 @@ func checkReport(r, s obj, snapshot string) ([]obj, []string) {
 func requireChecks(r, s obj) error {
 	if os.Getenv("AI_HARNESS_RUN_DIR") != "" {
 		return errors.New("Only the coordinator can accept checks")
+	}
+	if n, opt := CheckCounts(r); n == 0 && opt > 0 {
+		return nil
 	}
 	snapshot, err := checkSnapshot(r)
 	if err != nil {
@@ -136,7 +178,16 @@ func verify(dir string, argv []string) (int, error) {
 			return 1, err
 		}
 		rows, missing := checkReport(r, s, snapshot)
-		data, err := core.EncodeJSON(obj{"goal": r["objective"], "acceptance": r["acceptance_criteria"], "revision": rev(s), "checks": rows, "ready": len(missing) == 0}, true)
+		report := obj{"goal": r["objective"], "acceptance": r["acceptance_criteria"], "revision": rev(s), "checks": rows, "ready": len(missing) == 0}
+		if m := object(r["policy"]); m != nil {
+			report["policy"] = m
+			if m["mode"] == "observe" {
+				if issue := policyIssue(r); issue != nil {
+					report["warning"] = clean(issue.Error())
+				}
+			}
+		}
+		data, err := core.EncodeJSON(report, true)
 		if err != nil {
 			return 1, err
 		}
@@ -171,8 +222,13 @@ func runCheck(dir string, r obj, key string, argv []string) (int, error) {
 		return 1, err
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)
+	if projectCommand(r, key) {
+		cmd.Dir = str(object(r["policy"])["root"])
+	}
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	start := time.Now()
 	runErr := cmd.Run()
+	record["duration_ms"] = time.Since(start).Milliseconds()
 	code := cmd.ProcessState.ExitCode()
 	after, err := checkSnapshot(r)
 	record["exit_code"], record["state"] = code, "failed"

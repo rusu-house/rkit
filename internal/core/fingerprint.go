@@ -111,11 +111,12 @@ func fingerprint(cwd string, raw, nestedRepo bool) (string, error) {
 		case raw && info.IsDir():
 			// If an indexed file became a directory, ls-files --others
 			// lists its new files separately. A gitlink needs its own scan.
-			if !gitlinks[string(name)] && !bytes.HasSuffix(name, []byte("/")) {
+			_, markerErr := os.Lstat(filepath.Join(path, ".git"))
+			if os.IsNotExist(markerErr) && !gitlinks[string(name)] && !bytes.HasSuffix(name, []byte("/")) {
 				io.WriteString(hash, "directory")
 				continue
 			}
-			if _, err := os.Lstat(filepath.Join(path, ".git")); err != nil {
+			if markerErr != nil {
 				if entries, e := os.ReadDir(path); e == nil && len(entries) == 0 {
 					io.WriteString(hash, "empty")
 					continue

@@ -156,7 +156,7 @@ func execute(cmd, dir string, o options) (v any, code int, err error) {
 	switch cmd {
 	case "init":
 		var created bool
-		created, err = Init(dir, o)
+		created, err = sessionInit(dir, o)
 		v = obj{"created": created, "run_dir": dir}
 		if !created {
 			code = 3
@@ -249,7 +249,7 @@ func createSession(goal string, acceptance, checks []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	_, err = Init(dir, options{
+	_, err = sessionInit(dir, options{
 		"--run-id": {filepath.Base(dir)}, "--kind": {"task"}, "--cwd": {cwd},
 		"--objective": {goal}, "--acceptance": acceptance, "--check": checks, "--session-id": {core.CallerSession()},
 	})
