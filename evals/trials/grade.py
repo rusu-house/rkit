@@ -48,7 +48,9 @@ def grade(case, data, hidden):
         if build.returncode:
             # Restrict candidate errors to diagnostics pointing at this module.
             if build.returncode == 1 and re.search(
-                    rb"(?m)^(?:\./)?(?:solution|main|config)\.go:[0-9]+:", build.stderr):
+                    rb"(?m)^(?:(?:\./)?(?:solution|main|config)\.go:[0-9]+:"
+                    rb"|found packages .*\(solution\.go\)"
+                    rb"|\s*imports task(?: from solution\.go)?: import cycle not allowed)", build.stderr):
                 return False
             raise GradingError("compiler unavailable")
         result = subprocess.run(["node", "--wasm-max-mem-pages=4096", HERE/"wasi.js",

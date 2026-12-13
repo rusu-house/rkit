@@ -32,6 +32,8 @@ class Grading(TestCase):
                     for hidden in (False, True):
                         self.assertTrue(grade(case, fixed.encode(), hidden))
                         self.assertFalse(grade(case, files(case)["solution.go"], hidden))
+            for invalid in (b"package stats\n", b'package main\nimport _ "task"\n'):
+                self.assertFalse(grade("stats", invalid, False))
             guess = b"package main\nfunc smallDiff(s []byte)bool{return s[0]=='1'}"
             self.assertTrue(grade("stats", guess, False))
             self.assertFalse(grade("stats", guess, True))

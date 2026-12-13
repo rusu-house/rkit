@@ -129,7 +129,7 @@ func nativeJobs(o args.Args) ([]nativeJob, int, error) {
 				return nil, 0, errors.New("Expected an intact native report for this HEAD")
 			}
 			if w["write"] == true {
-				if _, err := savedCheckout(dir, w); err != nil {
+				if _, err := savedCheckout(dir, w, true); err != nil {
 					return nil, 0, err
 				}
 			}

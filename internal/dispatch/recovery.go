@@ -88,7 +88,7 @@ func (j nativeJob) unchanged() error {
 	return nil
 }
 
-func savedCheckout(dir string, w object) (string, error) {
+func savedCheckout(dir string, w object, verifyArtifacts bool) (string, error) {
 	id := str(w["assignment_id"])
 	expected := filepath.Join(dir, "native-"+id, "checkout")
 	tree, err := absolute(str(w["cwd"]))
@@ -96,7 +96,7 @@ func savedCheckout(dir string, w object) (string, error) {
 		return "", errors.New("Missing or changed checkout. Inspect the saved report and create a new session")
 	}
 
-	if w["write"] == true {
+	if verifyArtifacts && w["write"] == true {
 		if err := run.VerifyNativeArtifacts(tree, str(w["artifacts_sha256"])); err != nil {
 			return "", err
 		}
@@ -115,11 +115,12 @@ func (j nativeJob) reuse(result object) (bool, error) {
 	if !pending && !truth(w["report_sha256"]) {
 		return false, nil
 	}
-	tree, err := savedCheckout(j.dir, w)
-	if err != nil {
-		return false, err
-	}
 	report, err := nativeReport(j.dir, want)
+	// FinishNative verifies pending reports under the session lock.
+	tree, checkoutErr := savedCheckout(j.dir, w, !pending || err != nil)
+	if checkoutErr != nil {
+		return false, checkoutErr
+	}
 	if err != nil {
 		// The coordinator may have stopped before the atomic write itself.
 		// Never restart an incomplete write without a deliberate retry.
