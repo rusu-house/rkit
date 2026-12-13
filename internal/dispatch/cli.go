@@ -46,6 +46,9 @@ func Run(name string, argv []string) int {
 	if name == "worker" && action == "start" {
 		action = "dispatch"
 	}
+	if name == "worker" && action == "exec" {
+		return nativeExec(argv[1:])
+	}
 	if action == "wait" {
 		return wait(argv[1:])
 	}
@@ -82,7 +85,7 @@ func execute(action string, argv []string) (any, int, error) {
 	switch action {
 	case "dispatch":
 		key = "start"
-	case "start", "guide", "wait": // Handled by Run, outside the internal Execute API.
+	case "start", "guide", "wait", "exec": // Handled by Run, outside the internal Execute API.
 		return nil, 2, fmt.Errorf("Unknown subcommand: %s", action)
 	}
 	topic, ok := Worker.Child(key)

@@ -196,7 +196,7 @@ func finishSession(action string, args []string) int {
 		fmt.Fprintln(os.Stderr, usage)
 		return 2
 	}
-	if os.Getenv("AI_HARNESS_RUN_DIR") != "" {
+	if os.Getenv("AI_HARNESS_RUN_DIR") != "" || os.Getenv("AI_HARNESS_ROLE") != "" {
 		fmt.Fprintln(os.Stderr, "Send the result to the coordinator.")
 		return 2
 	}

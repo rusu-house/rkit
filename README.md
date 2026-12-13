@@ -1,6 +1,6 @@
 # Rusu Kit
 
-**Rusu Kit** は、Claude Code と Codex の作業を管理するコマンドラインツールです。`rkit` から会話を始め、未完了の作業を確認し、前のセッションを再開できます。どちらか一方だけでも使えます。Herdr を組み合わせると、実装やレビューを別のエージェントに任せられます。
+**Rusu Kit** は、Claude Code と Codex の作業を管理する CLI です。調査や実装を複数のエージェントに任せ、変更内容に応じた検査と独立レビューの結果を記録できます。会話を切り替えても、作業の続きと未確認の項目を追えます。どちらか一方だけでも使えます。
 
 ## インストール
 
@@ -113,6 +113,25 @@ rkit session done "$dir" "ログインの回帰テストに合格"
 - `off` で共通の検査を無効にできます。
 
 `rkit session verify "$dir"` で内容を確認し、`rkit session verify "$dir" -- make check` のように明示して実行します。`rkit session stats` で成功数、失敗数、合計実行時間を確認できます。ローカルの Git 参照、実行環境、作業記録は信頼できることが前提です。`inputs` に挙げていない依存ファイルの変更や、GitHub 上のマージは制限しません。
+
+### Herdr を使わずに調査や実装を任せる
+
+Git リポジトリのルートで実行します。エージェントは設定に従って選ばれます。`--kind codex` または `--kind claude` で個別に指定することもできます。
+
+```sh
+a=$(rkit session new "起動時に時間がかかる処理を特定する")
+b=$(rkit session new "起動時間の測定方法を調べる")
+rkit worker exec "$a" "$b" --role investigator --parallel 2
+cat "$a/report.md"
+
+# 調査結果を確認してから、実装を依頼する
+c=$(rkit session new "起動時の不要な処理を省く" --check "go test ./...")
+rkit worker exec "$c" --role implementer --from "$a"
+```
+
+`exec` はエージェントごとに現在の HEAD から作業コピーを作ります。未コミットの変更は含みません。全員の処理が終わると、作業コピーの場所を `checkout`、報告の場所を `report` に出力します。途中経過は別の端末から `rkit session show "$a"` で確認できます。`--from` で引き継ぐのは、同じリポジトリの同じコミットで得た報告だけです。
+
+報告が届くと、セッションは確認待ち（`blocked`）になります。作業コピーの差分や新しいファイルを確認し、必要な変更を元の作業ツリーに取り込んでから、元のリポジトリで `rkit session verify "$c" -- go test ./...` を実行します。再実行すると新しい作業コピーが作られ、前回の変更は自動で引き継がれません。
 
 ### Herdr を使わずに独立レビューを依頼する
 

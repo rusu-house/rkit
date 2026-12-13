@@ -4,6 +4,7 @@ import (
 	"ai-harness/internal/adapter"
 	"ai-harness/internal/core"
 	"ai-harness/internal/worker"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -184,11 +185,25 @@ func (l launch) declared(name, target string) (string, error) {
 }
 
 func init() {
-	workers.Register(adapter.Claude, workerAdapter{permissions: launch.claude, environment: func(prepared bool) (map[string]string, error) {
-		env := map[string]string{"DISABLE_AUTOUPDATER": "1"}
-		if prepared {
-			env[adapter.Lookup(adapter.Claude).SandboxEnv] = "1"
-		}
-		return env, nil
-	}})
+	workers.Register(adapter.Claude, workerAdapter{
+		batch: func(a []string) []string {
+			return append(a, "--print", "--output-format", "json", "--no-session-persistence", "--strict-mcp-config", "--setting-sources", "user")
+		}, report: claudeReport, permissions: launch.claude, environment: func(prepared bool) (map[string]string, error) {
+			env := map[string]string{"DISABLE_AUTOUPDATER": "1"}
+			if prepared {
+				env[adapter.Lookup(adapter.Claude).SandboxEnv] = "1"
+			}
+			return env, nil
+		}})
+}
+
+func claudeReport(data []byte) string {
+	var r struct {
+		Type, Subtype, Result string
+		Failed                *bool `json:"is_error"`
+	}
+	if json.Unmarshal(data, &r) != nil || r.Type != "result" || r.Subtype != "success" || r.Failed == nil || *r.Failed {
+		return ""
+	}
+	return r.Result
 }

@@ -22,6 +22,9 @@ func (item observed) entry(now time.Time) object {
 	w, stall := obj(s["worker"]), obj(s["stalled"])
 	state := str(s["state"])
 	entry := object{"run_dir": item.dir, "worker": w["name"], "role": w["role"], "state": state, "summary": s["summary"]}
+	if w["executor"] == "native" {
+		entry["executor"], entry["worker"], entry["checkout"] = w["executor"], w["kind"], w["cwd"]
+	}
 	if item.Active {
 		entry["quiet_minutes"] = nil
 		if at, err := time.Parse(time.RFC3339Nano, str(s["heartbeat_at"])); err == nil {
@@ -84,6 +87,15 @@ func (item observed) hints(outcome any) []string {
 	state, stall := str(s["state"]), str(obj(s["stalled"])["kind"])
 	revision := compact(s["revision"])
 	assignment := str(w["assignment_id"])
+	if w["executor"] == "native" {
+		if state != "blocked" {
+			return nil
+		}
+		if truth(w["report_sha256"]) {
+			return []string{str(s["next_action"])}
+		}
+		return []string{fmt.Sprintf("Inspect the failure before retrying in a fresh checkout: %s worker exec %s --role %s --kind %s", exe, dir, quote(str(w["role"])), quote(str(w["kind"])))}
+	}
 	var next []string
 	for _, q := range item.Questions {
 		next = append(next, fmt.Sprintf("answer the question: %s inbox %s reply --message %s --key UNIQUE --body '...'", exe, dir, str(q["id"])))
