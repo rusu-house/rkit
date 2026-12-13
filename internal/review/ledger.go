@@ -169,7 +169,13 @@ func rounds(child string) []string {
 	return paths
 }
 
-func (r reviewRun) build() *ledger { return r.project(r.buildFor(nil), "") }
+func (r reviewRun) build() *ledger {
+	head := ""
+	if r.trigger["native"] == true && read(r.dir, "status.json")["state"] == "completed" {
+		head = reviewedHead(r.dir, r.trigger)
+	}
+	return r.project(r.buildFor(nil), head)
+}
 
 // Keep the persisted ledger shared, but present only fixes on this review's branch.
 func (r reviewRun) project(raw *ledger, head string) *ledger {

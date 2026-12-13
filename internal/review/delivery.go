@@ -114,7 +114,7 @@ func Delivery(cwd, branch, base, head, repo, context string, human object) (stri
 	}
 	r, done := countedFrom(q.root, cwd, branch, head, base)
 	// A smaller diff must not remove the reviewer who requested a fix.
-	if len(r.reviewers()) > len(q.team) {
+	if r.dir != "" && len(array(r.trigger["reviewer_slots"])) > len(q.team) && (read(r.dir, "status.json")["state"] != "completed" || reviewedHead(r.dir, r.trigger) == head) {
 		q.team, err = config.DefaultReviewTeam(false)
 		if err != nil {
 			return "", err

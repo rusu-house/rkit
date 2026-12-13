@@ -133,7 +133,16 @@ func (r reviewRun) dispose(a args.Args) error {
 		if err != nil {
 			return err
 		}
-		fmt.Println(r.project(l, "").table(""))
+		// A receipt describes this write, not confirmations from another branch.
+		if kind == "fixed" && r.trigger["native"] == true {
+			l.Findings = slices.DeleteFunc(l.Findings, func(f *finding) bool { return !slices.Contains(a.Pos[1:], f.ID) })
+			for _, f := range l.Findings {
+				f.Closure = nil
+			}
+		} else {
+			l = r.project(l, "")
+		}
+		fmt.Println(l.table(""))
 		return nil
 	}
 	return errors.New("Specify one of --fixed COMMIT, --deferred REASON, or --issue URL")

@@ -316,7 +316,10 @@ func TestShipIndependentFixes(t *testing.T) {
 	for _, branch := range []string{"feature", "release", "backport"} {
 		s.git(t, "switch", branch)
 		fix := s.commit(t, "repair "+branch)
-		s.gate(t, 0, "dispose", parent, "claude-R1", "--fixed", fix[:9])
+		receipt := s.gate(t, 0, "dispose", parent, "claude-R1", "--fixed", fix[:9])
+		if !strings.Contains(receipt, fix) || strings.Contains(receipt, "閉じた") {
+			t.Fatal(receipt)
+		}
 		ship(0)
 		if branch == "release" {
 			b, e := os.ReadFile(filepath.Join(s.root, "claude-prompt"))
@@ -329,6 +332,13 @@ func TestShipIndependentFixes(t *testing.T) {
 	ship(0)
 	s.git(t, "switch", "unfixed")
 	ship(1)
+	s.git(t, "branch", "-m", "feature", "renamed")
+	before := s.gate(t, 0, "stats")
+	s.git(t, "branch", "-D", "renamed")
+	after := s.gate(t, 0, "stats")
+	if !strings.Contains(before, "fixed_confirmed") || before != after {
+		t.Fatal(before, after)
+	}
 }
 
 func TestShipWithoutOriginHEAD(t *testing.T) {
@@ -362,6 +372,13 @@ func TestShipRetainsReviewTeam(t *testing.T) {
 	s.git(t, "add", ".rkit/review.json")
 	base := s.commit(t, "base with policy")
 	s.git(t, "update-ref", "refs/remotes/origin/main", base)
+	s.git(t, "switch", "-c", "small")
+	s.commit(t, "small")
+	ship(0)
+	if _, err := os.Stat(filepath.Join(s.root, "claude-count")); !os.IsNotExist(err) {
+		t.Fatal("small change launched full team")
+	}
+	s.git(t, "switch", "feature")
 	s.commit(t, strings.Repeat("long change\n", 210)+"defect")
 	s.git(t, "branch", "release")
 	shipVerdict(t, s, false)
