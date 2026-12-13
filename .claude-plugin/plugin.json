@@ -1,0 +1,14 @@
+{
+  "name": "rkit",
+  "version": "1.0.1",
+  "description": "Rusu Kit の Claude Code プラグインです。コードレビューやテスト、作業の振り返りに使うスキルとフックを提供します。",
+  "license": "MIT AND Apache-2.0",
+  "keywords": ["claude-code", "harness", "skills", "hooks", "productivity", "self-improvement"],
+  "skills": ["./shared/skills"],
+  "agents": [
+    "./shared/agents/ci-manager.md",
+    "./shared/agents/code-reviewer.md",
+    "./shared/agents/skill-smith.md"
+  ],
+  "hooks": "./claude/hooks/hooks.json"
+}

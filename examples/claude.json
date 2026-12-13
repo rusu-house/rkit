@@ -1,0 +1,13 @@
+{
+  "orchestrator": "claude",
+  "workers": {
+    "planner": "claude",
+    "integrator": "claude",
+    "investigator": "claude",
+    "implementer": "claude",
+    "migrator": "claude",
+    "reviewers": ["claude"],
+    "ci-manager": "claude",
+    "advisor": "claude"
+  }
+}

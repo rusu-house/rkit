@@ -1,0 +1,9 @@
+{
+  "$comment": "個人や端末ごとの設定のテンプレート。`settings.local.json` にコピーして使う。Git の追跡対象には含まれない。ここに API キーなどの機密情報は書かず、環境変数や MCP の OAuth を使う。",
+  "permissions": {
+    "allow": [
+      "Bash(your-frequent-safe-command:*)"
+    ]
+  },
+  "model": "opus"
+}

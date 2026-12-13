@@ -1,0 +1,1 @@
+{"tool_name": "Bash", "tool_input": {"command": "git diff develop -- tests/test_config.py"}, "tool_response": "fatal: bad revision 'develop'\nerror: not found"}

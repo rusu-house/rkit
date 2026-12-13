@@ -1,0 +1,1 @@
+{"tool_input":{"command":"git --git-dir=/tmp/r/.git restore --worktree src"}}

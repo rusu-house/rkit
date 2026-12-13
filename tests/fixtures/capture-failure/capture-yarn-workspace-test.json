@@ -1,0 +1,1 @@
+{"tool_name": "Bash", "tool_input": {"command": "yarn workspace web test"}, "tool_response": "Tests: 1 failed, 20 passed\nerror Command failed with exit code 1."}

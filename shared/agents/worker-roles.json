@@ -1,0 +1,143 @@
+{
+  "_comment": "Worker routing registry read by rkit worker. profiles map a lane's character to a model; roles bind a job to a profile plus its permission scope, brief and lifecycle (timed: close the pane after the idle window; pr: close when the PR ends); models name each kind's model when --kind switches it.",
+  "models": {
+    "claude": "opus",
+    "codex": "gpt-6.2-sol"
+  },
+  "profiles": {
+    "plan": [
+      {
+        "kind": "claude",
+        "model": "opus",
+        "effort": "xhigh",
+        "write": false,
+        "why": "underspecified scope; the seat settles what the repository can answer and escalates only the ambiguity a human must decide"
+      }
+    ],
+    "integrate": [
+      {
+        "kind": "claude",
+        "model": "opus",
+        "effort": "xhigh",
+        "write": false,
+        "why": "reads many worker reports; context grows and judgment decides"
+      }
+    ],
+    "investigate": [
+      {
+        "kind": "claude",
+        "model": "opus",
+        "effort": "xhigh",
+        "write": false,
+        "why": "bounded read-only forensics; Claude is the default seat, GPT only when the user asks for it"
+      }
+    ],
+    "implement": [
+      {
+        "kind": "claude",
+        "model": "opus",
+        "effort": "high",
+        "write": true,
+        "why": "spec is settled; produce the change inside Claude Code's OS-level sandbox, confined to the worker's tree"
+      }
+    ],
+    "migrate": [
+      {
+        "kind": "claude",
+        "model": "opus",
+        "effort": "high",
+        "write": true,
+        "why": "terminal-heavy sequential tool chains where outputs feed inputs"
+      }
+    ],
+    "review": [
+      {
+        "kind": "claude",
+        "model": "opus",
+        "effort": "xhigh",
+        "write": false,
+        "why": "half of the pair; diversity of models is the point, not headcount"
+      },
+      {
+        "kind": "codex",
+        "model": "gpt-6.2-sol",
+        "effort": "xhigh",
+        "write": false,
+        "why": "other half of the pair; a second copy of one model repeats its blind spots"
+      }
+    ],
+    "advise": [
+      {
+        "kind": "claude",
+        "model": "fable",
+        "effort": "high",
+        "write": false,
+        "why": "a second opinion on a judgment call; the seat must outrank the agents that consult it, and it only reads"
+      }
+    ],
+    "monitor": [
+      {
+        "kind": "claude",
+        "model": "haiku",
+        "model_by_kind": { "codex": "gpt-6.1-terra" },
+        "effort": null,
+        "write": false,
+        "why": "bounded read-only diagnosis of failed CI jobs"
+      }
+    ]
+  },
+  "roles": {
+    "ci-manager": {
+      "profile": "monitor",
+      "settings": "ci-manager-settings.json",
+      "agent": "rkit:ci-manager",
+      "cwd": "run-dir",
+      "reserve_summary": "reserving CI manager attempt {attempt}",
+      "reserve_next_action": "read the failed job evidence and recommend the next action",
+      "brief": "CI manager assignment {assignment_id}. Do not delegate. Read {run_json}. For native_watch, read pr-watch/latest.json and diagnose only the failed checks for the saved SHA using the job links and bounded log excerpts; return cause, evidence and next action to the coordinator. Do not modify, rerun or triage reviews. For legacy runs only, watch with {harness_bin} pr watch <pr_url> and repeat on timeout; to check a review finding against the code, read the repository at the cwd recorded in run.json, which may not be at the PR head. Stop saves report.md.",
+      "lifecycle": "timed"
+    },
+    "planner": {
+      "profile": "plan",
+      "agent": null,
+      "cwd": "repo",
+      "brief": "Planning assignment {assignment_id}. The sandbox refuses writes to the repository, so leave it as it is. You may run tests, linters and scripts, and keep scratch files under $TMPDIR. Do not start other Herdr workers. Read {run_json} for the objective and acceptance criteria. Report the plan, the assumptions it rests on, and every decision you need a human to make.",
+      "lifecycle": "timed"
+    },
+    "integrator": {
+      "profile": "integrate",
+      "agent": null,
+      "cwd": "repo",
+      "brief": "Integration assignment {assignment_id}. The sandbox refuses writes to the repository, so leave it as it is. You may rerun a check whose reported results disagree. Do not start other Herdr workers. Read {run_json}, inspect the worker reports and evidence, and report the acceptance decision and unresolved issues. Do not merge or publish.",
+      "lifecycle": "timed"
+    },
+    "migrator": {
+      "profile": "migrate",
+      "agent": null,
+      "cwd": "repo",
+      "brief": "Migration assignment {assignment_id}. Do not start other Herdr workers. Read {run_json} for the objective and owned paths. Work only within those paths. Do not push, merge or deploy. Run acceptance checks and report their actual results.",
+      "lifecycle": "pr"
+    },
+    "investigator": {
+      "profile": "investigate",
+      "agent": null,
+      "cwd": "repo",
+      "brief": "Investigation assignment {assignment_id}. The sandbox refuses writes to the repository, so leave it as it is. You may run tests, linters and scripts to reproduce or measure, and keep scratch files under $TMPDIR. Do not start other Herdr workers. Read {run_json} for the objective and acceptance criteria. Report findings as evidence with file:line references, and say plainly what you could not establish.",
+      "lifecycle": "timed"
+    },
+    "implementer": {
+      "profile": "implement",
+      "agent": null,
+      "cwd": "repo",
+      "brief": "Implementation assignment {assignment_id}. Do not start other Herdr workers. Read {run_json} for the objective, acceptance criteria, and owned paths. Touch only the paths you own. Do not merge, push, or deploy. Run the acceptance command yourself and report its real output, including failures.",
+      "lifecycle": "pr"
+    },
+    "reviewer": {
+      "profile": "review",
+      "agent": null,
+      "cwd": "repo",
+      "brief": "Review assignment {assignment_id}. Keep the reviewed source intact. Do not start other Herdr workers. Read {run_json} for the review target and criteria. Report correctness bugs and simplification opportunities with confidence levels; do not restate what the diff obviously does.",
+      "lifecycle": "timed"
+    }
+  }
+}

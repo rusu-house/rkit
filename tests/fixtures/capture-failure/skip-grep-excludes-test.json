@@ -1,0 +1,1 @@
+{"tool_name": "Bash", "tool_input": {"command": "grep -rn \"RunAnalyze\" --include=\"*.go\" internal/ | grep -iv test"}, "tool_response": "internal/x.go:12: return error: not found"}

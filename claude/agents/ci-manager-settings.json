@@ -1,0 +1,26 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(gh pr view:*)",
+      "Bash(gh pr checks:*)",
+      "Bash(gh run view:*)",
+      "Bash(gh run list:*)",
+      "Bash(sleep:*)",
+      "Bash(*/rkit pr watch *)",
+      "Bash(*/rkit pr threads *)",
+      "Bash(*/rkit pr-watch watch *)",
+      "Bash(*/rkit pr-watch threads *)",
+      "Read(./**)"
+    ],
+    "deny": [
+      "Bash(git)",
+      "Bash(git *)",
+      "Bash(gh pr create:*)",
+      "Bash(gh pr edit:*)",
+      "Bash(gh pr merge:*)",
+      "Bash(gh pr close:*)",
+      "Bash(gh run rerun:*)",
+      "Bash(gh api graphql *mutation*)"
+    ]
+  }
+}

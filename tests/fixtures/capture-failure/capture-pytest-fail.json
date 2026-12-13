@@ -1,0 +1,1 @@
+{"tool_name":"Bash","tool_input":{"command":"pytest -q"},"tool_response":"FAILED tests/test_x.py::test_y - assertion error"}

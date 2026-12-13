@@ -1,0 +1,91 @@
+name: Native runtime
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            target: linux-x86_64
+          - runner: ubuntu-24.04-arm
+            target: linux-aarch64
+          - runner: macos-15-intel
+            target: macos-x86_64
+          - runner: macos-15
+            target: macos-aarch64
+    runs-on: ${{ matrix.runner }}
+    env:
+      AI_HARNESS_RELEASE_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - run: go test ./...
+      - name: Build and smoke test the native release
+        run: bash scripts/release-check.sh dist
+      - name: Check the platform and checksum
+        env:
+          ASSET: rkit-${{ matrix.target }}
+        run: |
+          set -o pipefail
+          test -x "dist/$ASSET"
+          test "$(shasum -a 256 "dist/$ASSET" | cut -d ' ' -f 1)" = "$(cat "dist/$ASSET.sha256")"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rkit-${{ matrix.target }}
+          path: dist/
+          if-no-files-found: error
+  formula:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: rkit-*
+          merge-multiple: true
+          path: dist/
+      - name: Verify all four binaries and generate the tap formula
+        env:
+          REPO: ${{ github.repository }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          tag="v$(jq -r .version .claude-plugin/plugin.json)"
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then tag="$REF_NAME"; fi
+          python3 scripts/formula.py dist "$REPO" "$tag" > rkit.rb
+          ruby -c rkit.rb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: homebrew-formula
+          path: rkit.rb
+          if-no-files-found: error
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: formula
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: rkit-*
+          merge-multiple: true
+          path: dist/
+      - name: Publish the stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          chmod +x dist/rkit-linux-x86_64
+          test "$(dist/rkit-linux-x86_64 --version)" = "rkit ${TAG#v}"
+          test "$(jq -r .version .claude-plugin/plugin.json)" = "${TAG#v}"
+          gh release create "$TAG" --verify-tag --generate-notes dist/*

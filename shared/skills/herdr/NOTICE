@@ -1,0 +1,6 @@
+SKILL.md in this folder is an unmodified copy of the agent skill that ships with Herdr.
+
+Source: https://github.com/herdrdev/herdr/blob/51b7064ef0a02642393bab1d2eea0f4dbd8414d2/skills/herdr/SKILL.md
+License: Apache License, Version 2.0. A copy is in the LICENSE file in this folder.
+
+The Apache License covers SKILL.md only. The rest of this repository is under the license in the LICENSE file at the repository root.

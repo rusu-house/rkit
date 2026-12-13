@@ -1,0 +1,141 @@
+# ---------------------------------------------------------------------------
+# デフォルトではすべて無視し、共有するファイルだけを Git の追跡対象にする。
+# 認証情報・会話履歴・セッション・マシン固有設定は絶対にコミットしない。
+# ---------------------------------------------------------------------------
+
+# --- すべてのファイルを除外 ---
+*
+
+# --- リポジトリの管理に必要なファイル ---
+!/.gitignore
+!/README.md
+!/LICENSE
+!/harness
+!/install.sh
+!/uninstall.sh
+!/Makefile
+!/AGENTS.md
+# ルートの CLAUDE.md はこのリポジトリを編集するときの指示。
+# 配布される claude/CLAUDE.md とは別物（AGENTS.md 参照）。
+!/CLAUDE.md
+!.claude-plugin/
+!.claude-plugin/**
+!tests/
+!tests/**
+!scripts/
+!scripts/**
+# 配布する設定例だけを明示し、手元の設定や URL を追跡しない。
+!/examples/
+!/examples/claude.json
+!/examples/codex.json
+!/examples/mixed.json
+!/examples/internal-patterns.txt
+!claude/CLAUDE.local.md.example
+!claude/settings.local.json.example
+!.github/
+!.github/**
+# 仕様書や計画に環境ごとの値を書かず、設定例には架空の値を使う。
+!specs/
+!specs/**
+!evals/
+!evals/**
+# claude plugin eval の実行結果は、追跡対象のディレクトリ内でも除外する。
+evals/results/
+# 改善提案には運用上の問題や非公開の情報が含まれるため、提案そのものは追跡しない。
+# ts と category だけを記載するルールに加え、誤ってコミットするのを防ぐ。
+!proposals/
+!proposals/README.md
+
+# --- エージェント共通の指示・役割・スキル ---
+!shared/
+!shared/AGENTS.md
+!shared/modes/
+!shared/modes/interactive.md
+!shared/modes/autonomous.md
+!shared/rules/
+!shared/rules/**
+# 個人用スキルを除外するため、配布するディレクトリを個別に指定する。
+!shared/skills/
+!shared/skills/code-review/
+!shared/skills/code-review/**
+!shared/skills/consult/
+!shared/skills/consult/**
+!shared/skills/delegate/
+!shared/skills/delegate/**
+!shared/skills/docs/
+!shared/skills/docs/**
+!shared/skills/herdr/
+!shared/skills/herdr/**
+!shared/skills/pr/
+!shared/skills/pr/**
+!shared/skills/retro/
+!shared/skills/retro/**
+!shared/skills/skill-edit/
+!shared/skills/skill-edit/**
+!shared/skills/spec/
+!shared/skills/spec/**
+!shared/skills/ui/
+!shared/skills/ui/**
+
+# エージェントの定義も配布するファイルだけを指定する。
+!shared/agents/
+!shared/agents/advisor-prompt.txt
+!shared/agents/ci-manager.md
+!shared/agents/code-reviewer.md
+!shared/agents/skill-smith.md
+!shared/agents/worker-roles.json
+
+# --- Claude Code 固有の設定とフック ---
+!claude/
+!claude/CLAUDE.md
+!claude/settings.json
+!claude/agents/
+!claude/agents/ci-manager-settings.json
+!claude/hooks/
+!claude/hooks/**
+!claude/output-styles/
+!claude/output-styles/**
+!claude/workflows/
+!claude/workflows/**
+
+# --- Go の CLI。ソースだけを追跡し、実行ファイルは target/ に置く ---
+!/go.mod
+!/cmd/
+!/cmd/rkit/
+!/cmd/rkit/*.go
+!/cmd/check/
+!/cmd/check/main.go
+
+!/assets.go
+!/assets_test.go
+!/internal/
+!/internal/**/
+!/internal/**/*.go
+!/internal/check/public.json
+
+# --- 追跡対象のディレクトリ内でも機密情報や履歴を除外 ---
+**/.credentials.json
+**/*.key
+**/*.pem
+**/*.token
+**/.env
+**/.env.*
+**/settings.local.json
+**/CLAUDE.local.md
+**/*.local.md
+**/*.local.json
+# 検出パターンは scripts/ などに保存した場合も追跡しない。
+**/*.local.txt
+**/history.jsonl
+**/learnings/
+**/ledger.jsonl
+**/ledger-archive.jsonl
+**/signals.jsonl
+**/sessions/
+**/transcripts/
+**/shell-snapshots/
+**/projects/
+**/.cache/
+**/__pycache__/
+**/*.pyc
+.DS_Store

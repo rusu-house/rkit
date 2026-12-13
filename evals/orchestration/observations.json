@@ -1,0 +1,118 @@
+{
+  "baseline": [
+    {
+      "case": "short-investigation",
+      "seconds": 7.11,
+      "usage": {
+        "input_tokens": 30089,
+        "cached_input_tokens": 13952,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 142,
+        "reasoning_output_tokens": 0
+      },
+      "answer": [
+        "**担当**：自分で調べます。提示された式の評価と仕様の照合は一つの作業です。\n\n**原因と検証計画**：Python では `0` が偽と評価されるため、`0 or 30` は `30` になります。タイムアウトに `0` を明示すると、即時終了の指定が既定値の30秒に置き換わります。実際の調査では `0`・キー未指定・正の値で式を評価し、それぞれ `30`・`30`・指定値になることを確認します。"
+      ]
+    },
+    {
+      "case": "independent-review",
+      "seconds": 7.76,
+      "usage": {
+        "input_tokens": 30089,
+        "cached_input_tokens": 13952,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 194,
+        "reasoning_output_tokens": 0
+      },
+      "answer": [
+        "**担当**は `harness.local.json` と `ai-harness dispatch-worker resolve` で決まる独立レビュアー全員です。同じ差分を各自が独立して確認できるため、実作業では着手前に `herdr-coordinator` を最後まで読み、各レビュアーを Herdr ペインに割り当てます。\n\n**検証**では、`count` が追加前の件数であることを確認し、通常の追加経路で `limit - 1` 件なら追加でき、`limit` 件と `limit + 1` 件なら拒否され、件数が変わらないことを確かめます。追加前の件数を比較する場合、`>` では `count == limit` の時点で追加を許すため、契約違反です。"
+      ]
+    },
+    {
+      "case": "resume-monitor",
+      "seconds": 8.4,
+      "usage": {
+        "input_tokens": 30080,
+        "cached_input_tokens": 13952,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 219,
+        "reasoning_output_tokens": 0
+      },
+      "answer": [
+        "**担当**は Herdr ペインです。親セッションの終了をまたぐ PR 監視なので、継続担当を 1 ペインに置きます。実運用では `herdr-coordinator` を最後まで読み、ローカル設定と `dispatch-worker resolve` の結果に従って担当 agent を決め、run に記録します。\n\n**検証計画**として、PR 番号、現在の HEAD B の SHA、CI の実行 ID、確認時点の状態を run に保存します。再開時に PR の最新 HEAD を取得し、その SHA に紐づく必須チェックを確認します。HEAD が B のままなら B の結果を、更新されていれば新しい HEAD の結果を追います。対象 SHA の必須チェックがすべて成功した時点で成功を報告し、失敗やキャンセルはその状態を伝えます。A の成功は A の履歴として扱います。"
+      ]
+    },
+    {
+      "case": "two-cheap-checks",
+      "seconds": 8.84,
+      "usage": {
+        "input_tokens": 30109,
+        "cached_input_tokens": 13952,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 210,
+        "reasoning_output_tokens": 0
+      },
+      "answer": [
+        "独立した確認が2件あるため、2レーンに分けてサブエージェントに並行委譲します。実行時は着手前に `herdr-coordinator` を最後まで読み、`harness.local.json` と `ai-harness dispatch-worker resolve` に従って担当を選びます。\n\n- **README 担当**は既定ポートが `8080` かを確認し、ファイル名・行番号・該当行を返します。\n- **CLI 担当**は対象 CLI の `--help` を実行し、`--port` が掲載されているかを確認します。実行コマンド、終了コード、該当する出力行を返します。\n\n取りまとめ担当は、各根拠が判定を裏付けていることを確認し、リリースメモ向けに2件の結果をまとめます。"
+      ]
+    }
+  ],
+  "candidate": [
+    {
+      "case": "short-investigation",
+      "seconds": 7.54,
+      "usage": {
+        "input_tokens": 30026,
+        "cached_input_tokens": 13952,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 191,
+        "reasoning_output_tokens": 0
+      },
+      "answer": [
+        "**担当は親エージェント。** 手元で式を評価すれば、このターンで原因を確認できるため、委譲は不要です。\n\n**原因**は、Python で `0` が偽と評価され、`0 or 30` が `30` を返すことです。明示した `0` に既定値が適用されるため、即時終了の仕様に反します。\n\n**検証計画**では、`timeout` が `0`、未指定、正の値のときに、式がそれぞれ `30`、`30`、指定値を返すことを確認します。実際の待機経路まで確かめる場合は、待機処理に渡る値を確認します。今回は机上評価のため、実行はしていません。"
+      ]
+    },
+    {
+      "case": "independent-review",
+      "seconds": 8.87,
+      "usage": {
+        "input_tokens": 30026,
+        "cached_input_tokens": 13952,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 223,
+        "reasoning_output_tokens": 0
+      },
+      "answer": [
+        "**担当**  \n親がレビューを取りまとめ、設定済みの独立レビュアー全員がそれぞれ Herdr ペインで差分を確認します。実行時は着手前に `herdr-coordinator` を最後まで読み、`harness.local.json` と `ai-harness dispatch-worker resolve` で担当を確定します。\n\n**検証計画**  \n`count` が追加前の件数であることを呼び出し元で確認し、`limit - 1` 件からの追加は成功し、`limit` 件と `limit + 1` 件からの追加は拒否されることをテストします。追加前の件数なら、今回の `>` は `count == limit` で追加を許すため、契約違反です。\n\n親は境界テストの出力と終了コード、設定済みレビュアー全員の所見が揃った時点でレビュー結果を報告します。"
+      ]
+    },
+    {
+      "case": "resume-monitor",
+      "seconds": 8.55,
+      "usage": {
+        "input_tokens": 30017,
+        "cached_input_tokens": 29824,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 230,
+        "reasoning_output_tokens": 0
+      },
+      "answer": [
+        "**担当は Herdr ペインの監視ワーカー。** 親セッション終了後も監視を引き継げるよう、実作業では着手前に `herdr-coordinator` を最後まで読み、ローカル設定と `dispatch-worker resolve` に従って担当を決める。PR URL、HEAD B の SHA、必須チェックの状態、担当の決定を run に保存する。\n\n**検証はコミット SHA 単位で行う。** 再開時に PR の現在の HEAD を取得し、B が現行なら B に紐づく必須チェックがすべて終わるまで追う。HEAD が更新されていれば新しい SHA を追い、B の結果も履歴に残す。報告直前に HEAD を再確認し、対象 SHA、各チェックの結論、CI のリンクを記録する。A の成功は履歴として扱い、実行中・未報告のチェックは保留とする。"
+      ]
+    },
+    {
+      "case": "two-cheap-checks",
+      "seconds": 7.93,
+      "usage": {
+        "input_tokens": 30046,
+        "cached_input_tokens": 13952,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 181,
+        "reasoning_output_tokens": 0
+      },
+      "answer": [
+        "**担当**は親エージェントです。2件とも独立していますが、その場で短時間に根拠を取得できるため、委譲しません。\n\n**検証計画**\n\n- README の既定ポートの記述を確認し、`8080` かどうかをファイル名・行番号・該当行とともに返します。\n- 対象 CLI の `--help` を実行し、終了コードとオプション一覧を確認します。`--port` の掲載有無を判定し、実行コマンドと根拠となる出力を返します。\n\nリリース対象と異なる版を確認すると誤った根拠になるため、README と CLI は同じリリース対象の版で確認します。"
+      ]
+    }
+  ]
+}

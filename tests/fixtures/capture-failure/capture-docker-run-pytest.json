@@ -1,0 +1,1 @@
+{"tool_name": "Bash", "tool_input": {"command": "docker run --rm --entrypoint python -v \"$PWD/backend:/app\" -w /app backend:latest -m pytest -q"}, "tool_response": "FAILED tests/test_oauth.py::test_flow - assert 50\n2 failed, 1675 passed"}

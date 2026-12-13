@@ -1,0 +1,178 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// Only the launcher has an ancestor in a pane. After exec the fake agent
+// simulates a daemon, with the hook and tools detached from that shell.
+func terminalFixture(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range map[string]string{
+		"HOME": dir, "PATH": dir, "CODEX_HOME": dir, "AI_HARNESS_STATE_DIR": dir,
+		"HERDR_ENV": "1", "HERDR_PANE_ID": "retired", "HERDR_WORKSPACE_ID": "old",
+		"AI_HARNESS_POLL_SCALE": "0.001", "CLI": candidate, "OWNER": "new",
+		"CODEX_THREAD_ID": "", "CLAUDE_CODE_SESSION_ID": "", "OLD": "", "TERM_ID": "",
+	} {
+		t.Setenv(k, v)
+	}
+	for name, script := range map[string]string{
+		"ps": `echo "$PPID 1"`,
+		"herdr": `
+pane() { printf '{"pane_id":"%s","terminal_id":"%s","tab_id":"tab","workspace_id":"ws"}' "$1" "$2"; }
+case "$1 $2" in
+"pane process-info")
+    [ "$4" = "$OWNER" ] || exit 1
+    printf '{"result":{"process_info":{"shell_pid":%s}}}' "$PPID" ;;
+"pane get")
+    [ "$3" = new ] || [ "$3" = "$OLD" ] || exit 1
+    printf '{"result":{"pane":'
+    if [ "$3" = new ]; then pane new "${TERM_ID:-new-term}"; else pane "$3" old-term; fi
+    printf '}}' ;;
+"pane list")
+    [ "$OLD" != offline ] || exit 1
+    printf '{"result":{"panes":['
+    pane new "${TERM_ID:-new-term}"
+    case "$OLD" in
+        broken) printf ',{}' ;;
+        duplicate) printf ','; pane other new-term ;;
+        "") ;;
+        *) printf ','; pane "$OLD" old-term ;;
+    esac
+    printf ']}}' ;;
+"agent list") echo '{"result":{"agents":[]}}' ;;
+"pane report-metadata") ;;
+*) exit 1 ;;
+esac`,
+		"codex": `
+if [ "$1" = --version ]; then echo fixture; exit; fi
+if [ -n "${AI_HARNESS_PROBE_DIR:-}" ]; then
+    for e in SessionStart UserPromptSubmit PreToolUse PostToolUse Stop; do
+        printf '{"session_id":"probe","executable":"%s"}' "$CLI" > "$AI_HARNESS_PROBE_DIR/$e.json"
+    done
+    exit
+fi
+case " $* " in *" --no-daemon "*) ;; *) exit 51 ;; esac
+export OWNER=detached CODEX_THREAD_ID=chat
+echo '{"hook_event_name":"SessionStart","source":"resume","session_id":"chat"}' | "$CLI" codex-hook
+exec "$CLI" inbox "$CODEX_HOME/job" list`,
+		"claude": `printf '%s %s' "${AI_HARNESS_LAZY_TERMINAL:-none}" "${AI_HARNESS_LAUNCH_TERMINAL:-none}"`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\nset -e\n"+script+"\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	groups := map[string]any{}
+	for _, event := range []string{"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"} {
+		groups[event] = []any{map[string]any{"hooks": []any{map[string]string{"statusMessage": "ai-harness-managed", "command": candidate + " codex-hook"}}}}
+	}
+	data, err := json.Marshal(map[string]any{"hooks": groups})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "hooks.json"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func TestResumeHerdr(t *testing.T) {
+	dir := terminalFixture(t)
+	job := filepath.Join(dir, "job")
+	call := func(code int, args ...string) result {
+		t.Helper()
+		got := invoke(t, dir, candidate, "", args...)
+		if got.code != code {
+			t.Fatalf("%v: %+v", args, got)
+		}
+		return got
+	}
+	call(0, "run-state", "init", job, "--run-id", "job", "--kind", "review", "--objective", "check", "--cwd", dir, "--session-id", "chat", "--coordinator-pane", "old")
+	t.Setenv("OWNER", "old")
+	t.Setenv("OLD", "old")
+	call(0, "herdr-layout", "session", "bind", "chat")
+	t.Setenv("OWNER", "new")
+	t.Setenv("OLD", "moved")
+	resume := []string{"resume", "alias", "--agent", "codex"}
+	call(2, resume...)
+	// The owner moved to another pane and remains reachable.
+	t.Setenv("CODEX_THREAD_ID", "chat")
+	t.Setenv("OWNER", "detached")
+	call(0, "run-inbox", job, "list")
+	t.Setenv("OWNER", "new")
+	t.Setenv("HERDR_PANE_ID", "new")
+	t.Setenv("OLD", "offline")
+	call(2, resume...)
+	for _, state := range []string{"broken", "duplicate"} {
+		t.Setenv("OLD", state)
+		call(2, resume...)
+	}
+	t.Setenv("OLD", "")
+	if got := call(0, resume...); strings.TrimSpace(got.stdout) != "[]" {
+		t.Fatalf("resume: %+v", got)
+	}
+	// A tool invoked by the daemon can use the verified receipt alone.
+	t.Setenv("OWNER", "detached")
+	call(0, "run-inbox", job, "list")
+	t.Setenv("CODEX_THREAD_ID", "alias")
+	call(2, "run-inbox", job, "--session-id", "chat", "list")
+	t.Setenv("CODEX_THREAD_ID", "chat")
+	t.Setenv("TERM_ID", "reused")
+	call(2, "run-inbox", job, "list")
+}
+
+func TestResumeHerdrLazy(t *testing.T) {
+	dir := terminalFixture(t)
+	job := filepath.Join(dir, "job")
+	check := func(code int, args ...string) {
+		t.Helper()
+		if got := invoke(t, dir, candidate, "", args...); got.code != code {
+			t.Fatalf("%v: %+v", args, got)
+		}
+	}
+	check(0, "run-state", "init", job, "--run-id", "job", "--kind", "review", "--objective", "check", "--cwd", dir, "--session-id", "chat", "--coordinator-pane", "new")
+	t.Setenv("OWNER", "old")
+	t.Setenv("OLD", "old")
+	check(0, "herdr-layout", "session", "bind", "chat")
+	t.Setenv("CODEX_THREAD_ID", "chat")
+	t.Setenv("AI_HARNESS_LAZY_TERMINAL", "1")
+	t.Setenv("OWNER", "new")
+	check(2, "inbox", job, "list")
+	t.Setenv("OLD", "")
+	t.Setenv("OWNER", "detached")
+	check(2, "inbox", job, "list")
+	t.Setenv("OWNER", "new")
+	check(0, "inbox", job, "list")
+	t.Setenv("CODEX_THREAD_ID", "another")
+	check(2, "inbox", job, "--session-id", "chat", "list")
+}
+
+func TestLaunchTerminalScope(t *testing.T) {
+	dir := terminalFixture(t)
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{nil, "1 none"},
+		{[]string{"--resume", "chat", "--remote", "server"}, "none none"},
+		{[]string{"--resume", "chat"}, `none {"`},
+	} {
+		got := invoke(t, dir, candidate, "", append([]string{"launch", "--agent", "claude"}, tc.args...)...)
+		if got.code != 0 || !strings.HasPrefix(got.stdout, tc.want) {
+			t.Errorf("%q: %+v", tc.args, got)
+		}
+	}
+	t.Setenv("AI_HARNESS_ROLE", "reviewer")
+	got := invoke(t, dir, candidate, "", "launch", "--agent", "claude", "--resume", "chat")
+	if got.code != 0 || got.stdout != "1 none" {
+		t.Fatal(got)
+	}
+}

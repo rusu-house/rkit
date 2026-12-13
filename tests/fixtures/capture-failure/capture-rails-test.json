@@ -1,0 +1,1 @@
+{"tool_name": "Bash", "tool_input": {"command": "bin/rails test test/models/user_test.rb"}, "tool_response": "Failure:\nUserTest#test_valid [test/models/user_test.rb:5]\n1 runs, 1 assertions, 1 failures, 0 errors"}

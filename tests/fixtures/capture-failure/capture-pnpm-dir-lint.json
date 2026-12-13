@@ -1,0 +1,1 @@
+{"tool_name": "Bash", "tool_input": {"command": "R=/repo; pnpm --dir $R/frontend lint > /tmp/lint.log 2>&1; echo \"LINT_EXIT=$?\"; tail -5 /tmp/lint.log"}, "tool_response": "LINT_EXIT=1\n  × Some errors were emitted while running checks.\n ELIFECYCLE  Command failed with exit code 1."}

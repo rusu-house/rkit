@@ -1,0 +1,164 @@
+# Rusu Kit
+
+**Rusu Kit** は、Claude Code と Codex の作業を管理するコマンドラインツールです。`rkit` から会話を始め、未完了の作業を確認し、前のセッションを再開できます。どちらか一方だけでも使えます。Herdr を組み合わせると、実装やレビューを別のエージェントに任せられます。
+
+## インストール
+
+macOS と Linux の arm64、x86_64 に対応しています。Git と、Claude Code または Codex をインストールします。使うエージェントにはあらかじめログインしてください。Rusu サーバーや npm は不要です。
+
+まず `type -a rkit` で同名のコマンドがないか確認します。別のツールが見つかったら、インストール先を分け、使いたいツールだけが `PATH` に含まれるようにしてください。
+
+### エージェントの設定
+
+| 構成 | 設定例 | エージェントの役割 |
+| --- | --- | --- |
+| Codex のみ | [codex.json](examples/codex.json) | 計画から実装、レビューまで Codex を使用 |
+| Claude Code のみ | [claude.json](examples/claude.json) | 計画から実装、レビューまで Claude Code を使用 |
+| Claude Code と Codex を併用 | [mixed.json](examples/mixed.json) | Claude Code が計画と進行管理、Codex が実装。レビューには両方を使用 |
+
+別のエージェントに作業を任せるには [Herdr](https://herdr.dev/tui/docs/install/) が必要です。Herdr を使わない場合は、メインのエージェントがそのまま作業を進めます。
+
+### ソースからインストールする場合
+
+Go 1.22 以上が必要です。以下は Codex だけを使う例です。すでにクローンしている場合は、リポジトリのルートで `cp -n` から始めてください。
+
+```sh
+git clone https://github.com/rusu-house/rkit.git
+cd rkit
+cp -n examples/codex.json harness.local.json
+./install.sh --dry-run
+./install.sh
+export PATH="$HOME/.local/bin:$PATH"
+rkit --dry-run
+```
+
+`cp -n` は既存の `harness.local.json` を上書きしません。別の構成を使う場合は、インストール前にこのファイルを編集してください。インストール後も同じファイルを参照するため、移動した場合は新しいパスを指定してセットアップをやり直します。
+
+### Homebrew または GitHub Releases からインストールする場合
+
+現在はソースからインストールしてください。Homebrew の tap はまだ公開していません。公開後は `brew install rusu-house/tap/rkit` でインストールできます。
+
+[GitHub Releases](https://github.com/rusu-house/rkit/releases) から直接ダウンロードする場合は、環境に合うファイルと、末尾に `.sha256` が付いたファイルを同じディレクトリに保存します。
+
+| OS | arm64 | x86_64 |
+| --- | --- | --- |
+| macOS | `rkit-macos-aarch64` | `rkit-macos-x86_64` |
+| Linux | `rkit-linux-aarch64` | `rkit-linux-x86_64` |
+
+Apple Silicon では次のように検証してから実行します。
+
+```sh
+file=rkit-macos-aarch64
+test "$(shasum -a 256 "$file" | cut -d ' ' -f 1)" = "$(cat "$file.sha256")" &&
+  chmod +x "$file" &&
+  "./$file" setup --dry-run
+```
+
+表示された変更内容を確認し、同じディレクトリで `"./$file" setup` を実行します。`~/.local/bin` に `rkit` がインストールされるので、このディレクトリを `PATH` に追加してください。Homebrew の場合は `rkit setup --dry-run` で確認し、`rkit setup` を実行します。
+
+### セットアップのオプション
+
+`./install.sh` と `rkit setup` には以下のオプションを指定できます。
+
+- `--config FILE` で、保存した設定ファイルを指定します。
+- `--with-claude-plugin` で、Claude Code のプラグイン `rkit@rkit` もインストールします。
+- `--with-herdr` で Herdr が使えるか確認し、未インストールなら Homebrew でインストールします。
+
+プッシュ前のレビューと PR の監視には、GitHub CLI（`gh`）をインストールしてログインしてください。`gh` がないと、レビューが終わっていなくてもプッシュをブロックできません。
+
+## 起動
+
+作業するリポジトリで起動します。使い方は `rkit --help` で確認できます。例えば、`rkit worker --help` で操作の一覧を、`rkit worker start --help` で起動に必要な引数、指定できるロール、実行例を確認できます。
+
+```bash
+rkit --help
+rkit config
+rkit                       # メインのエージェントを起動
+rkit resume "$SESSION_ID"  # 会話を再開
+rkit session               # 未完了の作業を確認
+```
+
+`session` はエージェントや会話が変わっても引き継げる作業記録です。`resume` には Codex や Claude Code の会話 ID を渡します。作業一覧を表示しても、停止中の PR 監視は再開されません。監視を再開するには `rkit session restore` を使います。
+
+元の Herdr ペインを閉じた後は、引き継ぎ先のペインで `rkit resume "$SESSION_ID"` を実行します。元の端末が残っている場合は、その端末で再開してください。起動元を確認できない場合、別のペインへの委譲は行いません。
+
+```sh
+dir=$(rkit session new "ログインの不具合を調べる")
+rkit session show "$dir"
+rkit worker start "$dir" --role investigator  # Herdr で調査エージェントを起動
+rkit worker wait "$dir"
+# 報告と完了条件を照合してから記録する
+rkit session done "$dir" "再現条件を確認した"
+```
+
+クローン直下の `./harness` は `harness.local.json` を読み込みます。メインのエージェントだけを変えるには `./harness --agent codex` または `./harness --agent claude` を使います。実装やレビューに使うエージェントも含めて一時的に変更する場合は、使いたい設定ファイルを指定します。
+
+```bash
+./harness --config examples/codex.json
+./harness --config examples/claude.json
+./harness --config examples/mixed.json
+```
+
+### 他のエージェントに指示とスキルを渡す
+
+```sh
+job=$(mktemp -d)
+./install.sh --agent generic --instructions "$job/AGENTS.md" --skills "$job/skills"
+```
+
+利用するエージェントに、生成した指示ファイルとスキルのディレクトリを指定します。同名のスキルは置き換わるため、専用のディレクトリを使います。無人実行では新しいディレクトリで `--mode autonomous` を付けると対話用スキルを省きます。`--target FILE` で対象に合う規約を選べます。起動・権限・再開は利用先が管理します。
+
+## 以前のバージョンからの移行
+
+公開版は新しい Git 履歴で始まります。以前のリポジトリで作業していた場合は、[ソースからインストールする手順](#ソースからインストールする場合) に沿って別のディレクトリにクローンしてください。既存の設定ファイルは引き続き使えます。
+
+`ai-harness` または npm 版 `rusu-harness` を利用中なら、進行中の作業を止めてから既存の設定ファイルを指定して再インストールします。以前のプラグインを使っていた場合は `--with-claude-plugin` を付け、同じユーザーのローカル登録を `rkit@rkit` に移行します。既存の設定と作業記録をそのまま読めるよう、保存先の `ai-harness`、環境変数の `AI_HARNESS_*`、既存フックの管理用マーカーは維持しています。これらの名前を手動で変更する必要はありません。エージェントを再起動し、`rkit config` と `rkit session` で確認してから古いコマンドを削除してください。
+
+## アップデートとロールバック
+
+更新前に `rkit session` で未完了の作業を確認し、実行中のエージェントと PR 監視を停止します。実行ファイル、設定ファイル、インストール済みのファイル（デフォルトは `~/.local/share/ai-harness`）、作業記録（デフォルトは `~/.local/state/ai-harness`）を、アクセス権を保持したままバックアップしてください。保存先を変更している場合は変更先をバックアップします。
+
+| インストール方法 | 更新手順 |
+| --- | --- |
+| ソース | `git pull --ff-only` の後、`./install.sh --dry-run` で変更内容を確認し、初回と同じオプションで `./install.sh` を実行 |
+| Homebrew | `brew upgrade rkit` の後、初回と同じオプションで `rkit setup` を実行 |
+| GitHub Releases | `rkit update` を実行。手動で更新する場合はダウンロードしたファイルの SHA-256 を確認 |
+
+更新後は `rkit --version` と `rkit session` でバージョンと未完了の作業を確認します。実行中のエージェント、リビジョン、未読通知を確認してから作業を再開し、同じエージェントを二重に起動しないようにしてください。
+
+以前のバージョンに戻す場合は、先に現在のバージョンで `rkit uninstall --agent=all` を実行して連携を解除します。バックアップした実行ファイルと関連ファイルを一緒に復元し、以前と同じ設定で再インストールします。**更新後も作業が進んでいる場合は、古いバックアップで作業記録を上書きしないでください。**
+
+個別のファイルのバックアップには `.bak-<日時>` が付きます。Codex のスキルのバックアップは `~/.agents/ai-harness-skill-backups/` にあります。
+
+## アンインストール
+
+`rkit uninstall` はエージェントとの連携を解除します。実行ファイル、インストール時にコピーしたファイル、個人設定、作業記録は残ります。
+
+```bash
+rkit uninstall
+claude plugin uninstall rkit@rkit   # プラグインをインストールした場合のみ
+claude plugin marketplace remove rkit
+brew uninstall rkit   # Homebrew 版の実行ファイルも外す場合
+```
+
+## 開発と検査
+
+```sh
+make build
+go run ./cmd/check catalog          # 現在のスキル・エージェント・フック
+RANGE=HEAD go run ./cmd/check check --list     # 検査ごとの目的と実行方法
+make check
+RANGE=HEAD go run ./cmd/check check --verbose  # 詳細と前回の所要時間
+```
+
+検査には Python 3、Node.js、ShellCheck、gitleaks も必要です。公開版の既定ブランチは `preview` です。`make check` は現在のブランチの履歴全体を検査します。変更分だけを調べるには `RANGE=origin/preview..HEAD make check` を使います。公開してはいけない組織名やプロジェクト名の検出パターンは [設定例](examples/internal-patterns.txt) を参考にリポジトリ外に置き、`AI_HARNESS_INTERNAL_PATTERNS` で指定します。`not-run` は未検査です。
+
+配布前のオフライン試験は `make release-check` で実行できます。`make parity` は Rust から Go への移行時に使った比較テストです。公開版には比較対象の旧コミットが含まれないため、公開版だけでは実行できません。
+
+[効果の測定と記録](evals/README.md) は別に管理しています。
+
+## ライセンスとクレジット
+
+[MIT](LICENSE)。Herdr から転載した [スキル](shared/skills/herdr/SKILL.md) には [Apache License 2.0](shared/skills/herdr/LICENSE) と [NOTICE](shared/skills/herdr/NOTICE) が適用されます。
+
+検証とデバッグは obra/superpowers、仕様と計画の分割は github/spec-kit、ガードと規約は dwarvesf/claude-guardrails と poshan0126/dotclaude、スキルの形式は anthropics/skills を参考にしました。anthropics/anthropic-cookbook、hesreallyhim/awesome-claude-code、agentsmd/agents.md、promptfoo も参考にしています。

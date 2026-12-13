@@ -1,0 +1,1 @@
+{"tool_input":{"command":"cd /repo && git -c core.x=y push -f origin feature/x"}}

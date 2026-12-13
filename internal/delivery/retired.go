@@ -1,0 +1,28 @@
+package delivery
+
+var retiredAssets = []string{
+	"claude/.mcp.json",
+	"claude/skills/consult-advisor/SKILL.md",
+	"claude/skills/design-ui/SKILL.md",
+	"claude/skills/herdr-coordinator/SKILL.md",
+	"claude/skills/herdr-coordinator/references/durable-runs.md",
+	"claude/skills/herdr-coordinator/references/worker-routing.md",
+	"claude/skills/improve-skills/SKILL.md",
+	"claude/skills/learn/SKILL.md",
+	"claude/skills/member/SKILL.md",
+	"claude/skills/plan-feature/SKILL.md",
+	"claude/skills/pr-explain/SKILL.md",
+	"claude/skills/pr-ready/SKILL.md",
+	"claude/skills/review-diff/SKILL.md",
+	"claude/skills/review-diff/references/first-review.md",
+	"claude/skills/review-diff/references/re-review.md",
+	"claude/skills/review-diff/references/review-gate.md",
+	"claude/skills/review-respond/SKILL.md",
+	"claude/skills/start-task/SKILL.md",
+	"claude/skills/systematic-debugging/SKILL.md",
+	"claude/skills/verify-before-done/SKILL.md",
+	"claude/skills/write-doc/SKILL.md",
+	"claude/skills/write-doc/assets/doc-page.html",
+	"claude/skills/write-doc/references/research.md",
+	"claude/skills/writing-skills/SKILL.md",
+}

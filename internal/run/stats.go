@@ -1,0 +1,289 @@
+package run
+
+import (
+	"ai-harness/internal/core"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"math"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+func events(dir string) []obj {
+	data, err := os.ReadFile(filepath.Join(dir, "events.jsonl"))
+	if err != nil || !utf8.Valid(data) {
+		return nil
+	}
+	var list []obj
+	for _, line := range bytes.Split(data, []byte{'\n'}) {
+		if v, e := core.DecodeJSON(line); e == nil {
+			list = append(list, object(v))
+		}
+	}
+	return list
+}
+func ChildrenSettled(s obj) bool {
+	children := object(s["children"])
+	for _, v := range children {
+		c := object(v)
+		if !Terminal(c["state"]) && !(c["state"] == "blocked" && c["outcome"] == "done") {
+			return false
+		}
+	}
+	return len(children) > 0
+}
+
+type elapsed struct {
+	minutes []float64
+	open    int
+}
+
+func (e *elapsed) add(from, to time.Time) {
+	if from.IsZero() || to.IsZero() {
+		e.open++
+		return
+	}
+	e.minutes = append(e.minutes, max(0, float64(int64(to.Sub(from).Seconds()))/60))
+}
+func (e elapsed) report(kind string) obj {
+	n := len(e.minutes)
+	result := obj{"count": n + e.open, "median_minutes": nil, "p90_minutes": nil}
+	if n > 0 {
+		sort.Float64s(e.minutes)
+		result["median_minutes"] = math.Round(5*(e.minutes[(n-1)/2]+e.minutes[n/2])) / 10
+		result["p90_minutes"] = math.Round(10*e.minutes[(9*n+9)/10-1]) / 10
+	}
+	switch kind {
+	case "stall":
+		result["open"], result["recovered"] = e.open, n
+	case "handoff":
+		ten, hour := 0, 0
+		for _, m := range e.minutes {
+			if m > 10 {
+				ten++
+			}
+			if m > 60 {
+				hour++
+			}
+		}
+		result["picked_up"], result["never"], result["over_10_minutes"], result["over_60_minutes"] = n, e.open, ten, hour
+	}
+	return result
+}
+
+type tally struct {
+	since                                                             time.Time
+	questions, reports                                                elapsed
+	execution, coordination, unintegrated, silent, stuck, withOptions int
+	outcomes                                                          map[string]int
+	stalls                                                            map[string]*elapsed
+	durations                                                         map[[2]string]*elapsed
+}
+
+func (t *tally) inside(v any) bool { return t.since.IsZero() || !ParseTime(v).Before(t.since) }
+func (t *tally) count(r, s obj, log []obj, now time.Time) {
+	if mode(r) == "coordination" {
+		t.coordination++
+		if at := ParseTime(s["updated_at"]); !Terminal(s["state"]) && ChildrenSettled(s) && !at.IsZero() && now.Sub(at) >= 7*24*time.Hour {
+			t.unintegrated++
+		}
+	} else {
+		t.execution++
+		if at := ParseTime(s["heartbeat_at"]); s["state"] == "running" && !at.IsZero() && now.Sub(at) >= time.Hour {
+			t.silent++
+		}
+	}
+	inbox := array(s["inbox_messages"])
+	for _, row := range inbox {
+		m := object(row)
+		if m["sender"] != "worker" || m["kind"] != "question" || !t.inside(m["created_at"]) {
+			continue
+		}
+		var answer time.Time
+		for _, v := range inbox {
+			reply := object(v)
+			if id, ok := reply["id"].(string); ok && id == m["answered_by"] {
+				answer = ParseTime(reply["created_at"])
+				break
+			}
+		}
+		t.questions.add(ParseTime(m["created_at"]), answer)
+	}
+	seen := map[[2]string]bool{}
+	var done obj
+	for i, entry := range log {
+		if entry["type"] == "run.transition" {
+			if entry["state"] != "completed" {
+				done = nil
+			} else if done == nil {
+				done = entry
+			}
+		}
+		if !t.inside(entry["at"]) {
+			continue
+		}
+		later := log[i+1:]
+		if entry["type"] == "run.transition" && entry["state"] == "blocked" && strings.HasPrefix(str(entry["actor"]), "worker:") {
+			t.workerStop(entry, later)
+		}
+		if entry["type"] == "watch.stalled" {
+			key := [2]string{str(entry["kind"]), str(entry["since"])}
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			if t.stalls[key[0]] == nil {
+				t.stalls[key[0]] = &elapsed{}
+			}
+			stall := t.stalls[key[0]]
+			stall.open++
+			for _, next := range later {
+				if next["type"] == "watch.recovered" && next["kind"] == key[0] && next["since"] == key[1] {
+					if m, ok := next["minutes"].(json.Number); ok {
+						if n, err := m.Float64(); err == nil {
+							stall.minutes = append(stall.minutes, n)
+							stall.open--
+						}
+					}
+					break
+				}
+			}
+		}
+	}
+	created, completed := ParseTime(r["created_at"]), ParseTime(done["at"])
+	if s["state"] == "completed" && !created.IsZero() && !completed.IsZero() && t.inside(done["at"]) {
+		key := [2]string{mode(r), str(r["kind"])}
+		if t.durations[key] == nil {
+			t.durations[key] = &elapsed{}
+		}
+		t.durations[key].add(created, completed)
+	}
+}
+func (t *tally) workerStop(entry obj, later []obj) {
+	outcome, ok := entry["outcome"].(string)
+	summary := str(entry["summary"])
+	if ok || strings.HasPrefix(summary, "worker reported") || strings.HasPrefix(summary, "worker stopped without") {
+		var pickup time.Time
+		for _, event := range later {
+			actor := str(event["actor"])
+			if !strings.HasPrefix(actor, "worker:") && actor != "watcher" && actor != "reaper" && !strings.HasPrefix(str(event["type"]), "watch.") {
+				pickup = ParseTime(event["at"])
+				break
+			}
+		}
+		t.reports.add(ParseTime(entry["at"]), pickup)
+	}
+	if ok {
+		t.outcomes[outcome]++
+		if outcome == "partial" || outcome == "blocked" {
+			t.stuck++
+			if entry["outcome_complete"] == true && entry["outcome_prompted"] != true {
+				t.withOptions++
+			}
+		}
+	}
+}
+
+type gap struct {
+	start, end time.Time
+	minutes    int64
+}
+
+func mergeGaps(list []gap) obj {
+	sort.Slice(list, func(i, j int) bool { return list[i].start.Before(list[j].start) })
+	var merged []gap
+	for _, g := range list {
+		if len(merged) == 0 || g.start.After(merged[len(merged)-1].end) {
+			merged = append(merged, g)
+			continue
+		}
+		prev := &merged[len(merged)-1]
+		if g.end.After(prev.end) {
+			prev.end = g.end
+		}
+		prev.minutes = max(prev.minutes, g.minutes)
+	}
+	var total int64
+	for _, g := range merged {
+		if g.minutes > 0 && total > math.MaxInt64-g.minutes {
+			total = math.MaxInt64
+		} else if g.minutes < 0 && total < math.MinInt64-g.minutes {
+			total = math.MinInt64
+		} else {
+			total += g.minutes
+		}
+	}
+	return obj{"count": len(merged), "minutes": total}
+}
+func stats(o options) (obj, error) {
+	root, now := o.get("--root", core.StateRoot()), time.Now()
+	var days any
+	t := tally{outcomes: map[string]int{}, stalls: map[string]*elapsed{}, durations: map[[2]string]*elapsed{}}
+	if o.has("--days") {
+		n := o.number("--days", 0)
+		days = n
+		since, ok := cutoff(now, n)
+		if !ok {
+			return nil, errors.New("--days is out of range")
+		}
+		t.since = since
+	}
+	for _, dir := range runDirs(root) {
+		r, e := readRun(dir)
+		if e != nil {
+			continue
+		}
+		s, e := status(dir)
+		if e != nil {
+			continue
+		}
+		t.count(r, s, events(dir), now)
+	}
+	var gaps []gap
+	held, left := 0, 0
+	components := map[string]map[string]map[string]int{}
+	for _, event := range events(root) {
+		if !t.inside(event["at"]) {
+			continue
+		}
+		switch event["type"] {
+		case "coordinator.held":
+			held++
+		case "coordinator.left":
+			left++
+		case "watch.gap":
+			start, end := ParseTime(event["from"]), ParseTime(event["at"])
+			if m, ok := event["minutes"].(json.Number); ok && !start.IsZero() && !end.IsZero() {
+				if n, e := m.Int64(); e == nil {
+					gaps = append(gaps, gap{start, end, n})
+				}
+			}
+		case "component.fired":
+			c, r := str(event["component"]), str(event["rule"])
+			if components[c] == nil {
+				components[c] = map[string]map[string]int{}
+			}
+			if components[c][r] == nil {
+				components[c][r] = map[string]int{}
+			}
+			components[c][r][str(event["mode"])]++
+		}
+	}
+	stalls, durations := obj{}, map[string]obj{}
+	for k, e := range t.stalls {
+		stalls[k] = e.report("stall")
+	}
+	for k, e := range t.durations {
+		if durations[k[0]] == nil {
+			durations[k[0]] = obj{}
+		}
+		durations[k[0]][k[1]] = e.report("duration")
+	}
+	t.outcomes["stuck"], t.outcomes["stuck_with_options_unprompted"] = t.stuck, t.withOptions
+	return obj{"window_days": days, "runs": obj{"execution": t.execution, "coordination": t.coordination}, "reports": t.reports.report("handoff"), "questions": t.questions.report("handoff"), "outcomes": t.outcomes, "stalls": stalls, "gaps": mergeGaps(gaps), "coordinator_stops": obj{"held": held, "left": left}, "components": components, "durations": durations, "now": obj{"parents_unintegrated_over_7_days": t.unintegrated, "running_silent_over_60_minutes": t.silent}}, nil
+}

@@ -1,0 +1,13 @@
+{
+  "orchestrator": "codex",
+  "workers": {
+    "planner": "codex",
+    "integrator": "codex",
+    "investigator": "codex",
+    "implementer": "codex",
+    "migrator": "codex",
+    "reviewers": ["codex"],
+    "ci-manager": "codex",
+    "advisor": {"agent": "codex", "model": "gpt-6.2-astra", "effort": "high"}
+  }
+}

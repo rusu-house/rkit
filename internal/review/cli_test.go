@@ -1,0 +1,308 @@
+package review
+
+import (
+	"ai-harness/internal/core"
+	"bytes"
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The stub only acknowledges messages through the worker hook. It never
+// executes launch arguments or the body of a prompt.
+const reviewTerminal = `#!/bin/sh
+set -eu
+printf '%s %s\n' "$1" "$2" >> "$HOME/calls"
+case "$1 $2" in
+ "pane get") printf '{"result":{"pane":{"pane_id":"%s","terminal_id":"term-%s"}}}\n' "$3" "$3";;
+ "pane process-info") echo '{"result":{"process_info":{"shell_pid":1,"foreground_process_group_id":1}}}';;
+ "pane split")
+   for arg in "$@"; do
+     case "$arg" in
+       AI_HARNESS_*_ID=*|AI_HARNESS_RUN_DIR=*) printf '%s\n' "$arg" >> "$HOME/binding";;
+     esac
+   done
+   echo '{"result":{"pane":{"pane_id":"reviewer"}}}';;
+ "pane report-metadata"|"agent start") echo '{}';;
+ "agent get")
+   printf '{"result":{"agent":{"name":"%s","kind":"claude","pane_id":"reviewer","terminal_id":"term-reviewer","agent_status":"idle","interactive_ready":true}}}\n' "$3";;
+ "agent prompt")
+   case "$4" in
+     "[HERDR-WORKER]"*)
+       while IFS= read -r item; do export "$item"; done < "$HOME/binding"
+       export HERDR_PANE_ID=reviewer AI_HARNESS_ROLE=reviewer
+       case "$4" in *"$AI_HARNESS_ASSIGNMENT_ID"*) ;; *) exit 1;; esac
+       printf '{"session_id":"session","hook_event_name":"UserPromptSubmit","prompt":"[HERDR-WORKER] Assignment %s."}\n' "$AI_HARNESS_ASSIGNMENT_ID" | rkit run-lifecycle > "$HOME/guide";;
+     "An inbox follow-up"*) ;;
+     *) exit 1;;
+   esac
+   echo '{}';;
+ *) exit 1;;
+esac
+`
+
+type sandbox struct {
+	root, repo, bin string
+	env             []string
+}
+
+func newSandbox(t *testing.T) sandbox {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, bin := filepath.Join(root, "project"), filepath.Join(root, "bin")
+	for _, dir := range []string{repo, bin} {
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	build := exec.Command("go", "build", "-o", filepath.Join(bin, "rkit"), "../../cmd/rkit")
+	if b, e := build.CombinedOutput(); e != nil {
+		t.Fatalf("build: %v\n%s", e, b)
+	}
+	git, e := exec.LookPath("git")
+	if e != nil {
+		t.Fatal(e)
+	}
+	if err := os.Symlink(git, filepath.Join(bin, "git")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "herdr"), []byte(reviewTerminal), 0700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(root, "shared/agents/worker-roles.json"), `{
+   "roles":{"reviewer":{"profile":"review"}},
+   "profiles":{"review":[{"kind":"claude","model":"fixture","effort":"high","write":false}]},
+   "models":{"claude":"fixture"}
+ }`)
+	write(t, filepath.Join(root, "shared/agents/code-reviewer.md"), "Review the test change.")
+	return sandbox{root, repo, bin, []string{
+		"HOME=" + root, "PATH=" + bin, "AI_HARNESS_ROOT=" + root, "AI_HARNESS_STATE_DIR=" + filepath.Join(root, "state"),
+		"AI_HARNESS_LAYOUT=column", "AI_HARNESS_RECEIPT_SECONDS=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL=file", "TMPDIR=" + root,
+	}}
+}
+
+func (s sandbox) invoke(t *testing.T, code int, input string, extra []string, argv ...string) (string, string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, filepath.Join(s.bin, argv[0]), argv[1:]...)
+	cmd.Env = append(s.env, extra...)
+	cmd.Dir = s.repo
+	cmd.Stdin = strings.NewReader(input)
+	var out, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &stderr
+	err := cmd.Run()
+	if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != code {
+		calls, _ := os.ReadFile(filepath.Join(s.root, "calls"))
+		t.Fatalf("%v: %v\nstdout: %s\nstderr: %s\ncalls: %s", argv, err, &out, &stderr, calls)
+	}
+	return strings.TrimSpace(out.String()), stderr.String()
+}
+func (s sandbox) git(t *testing.T, argv ...string) string {
+	t.Helper()
+	out, _ := s.invoke(t, 0, "", nil, append([]string{"git"}, argv...)...)
+	return out
+}
+func (s sandbox) commit(t *testing.T, text string) string {
+	t.Helper()
+	write(t, filepath.Join(s.repo, "sample.txt"), text+"\n")
+	s.git(t, "add", "sample.txt")
+	s.git(t, "-c", "user.email=test@example.org", "-c", "user.name=Test", "commit", "-qm", text)
+	return s.git(t, "rev-parse", "HEAD")
+}
+func (s sandbox) gate(t *testing.T, code int, argv ...string) string {
+	t.Helper()
+	out, err := s.invoke(t, code, "", nil, append([]string{"rkit", "review-gate"}, argv...)...)
+	if code != 0 {
+		return out + "\n" + err
+	}
+	return out
+}
+
+func decode(t *testing.T, text string) any {
+	t.Helper()
+	value, err := core.DecodeJSON([]byte(text))
+	if err != nil {
+		t.Fatalf("decode %q: %v", text, err)
+	}
+	return value
+}
+
+func TestReviewCLI(t *testing.T) {
+	s := newSandbox(t)
+	s.git(t, "init", "-q", "--template=", "-b", "main")
+	base := s.commit(t, "base")
+	// Fetch only from the local fixture. The push URL supplies the repository
+	// identity for the review ledger and resolves to an absent local directory.
+	s.git(t, "remote", "add", "origin", ".")
+	s.git(t, "remote", "set-url", "--push", "origin", filepath.Join(s.root, "github.com/example/project.git"))
+	s.git(t, "update-ref", "refs/remotes/origin/main", base)
+	s.git(t, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+	s.git(t, "switch", "-qc", "feature")
+	first := s.commit(t, "change")
+	if msg := s.gate(t, 1, "assess"); !strings.Contains(msg, "unclassified") {
+		t.Fatal(msg)
+	}
+	if msg := s.gate(t, 1, "start", "--focus", "write"); !strings.Contains(msg, "--focus") {
+		t.Fatal(msg)
+	}
+	if msg := s.gate(t, 1, "start", "--reviewer", ""); !strings.Contains(msg, "review_selection") {
+		t.Fatal(msg)
+	}
+	for _, args := range [][]string{
+		{"start", "--reviewer", "auto", "--reviewer", "auto"},
+		{"start", "--full", "--reviewer", "auto"},
+	} {
+		if msg := s.gate(t, 1, args...); !strings.Contains(msg, "--reviewer") {
+			t.Fatal(msg)
+		}
+	}
+	started := obj(decode(t, s.gate(t, 0, "start", "--coordinator-pane", "author", "--focus", "run")))
+	parent := str(started["review_run"])
+	if parent == "" || started["head"] != first || len(array(started["reviewers"])) != 1 {
+		t.Fatal(started)
+	}
+	rv := obj(array(started["reviewers"])[0])
+	child := str(rv["run_dir"])
+	worker := obj(read(child, "status.json")["worker"])
+	copy := str(worker["cwd"])
+	if rv["pane_id"] != "reviewer" || worker["private_review_copy"] != true || !strings.HasPrefix(copy, child+"/") {
+		t.Fatal(worker)
+	}
+	finish := func(code int, extra ...string) string {
+		t.Helper()
+		return s.gate(t, code, append([]string{"finish", parent, "--summary", "integrated"}, extra...)...)
+	}
+	if early := finish(1); !strings.Contains(early, "report.md") {
+		t.Fatal(early)
+	}
+	report := "DONE\n判定: 要修正 — 対象 " + first[:7] + "\n**R1 / 境界 / 必ず直す / `sample.txt:1`**\n失敗します。\n"
+	event, err := core.EncodeJSON(object{"session_id": "session", "last_assistant_message": report}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := []string{"AI_HARNESS_RUN_DIR=" + child, "AI_HARNESS_ROLE=reviewer", "AI_HARNESS_WORKER_ID=" + str(rv["name"]), "AI_HARNESS_ASSIGNMENT_ID=" + str(worker["assignment_id"]), "HERDR_PANE_ID=reviewer"}
+	s.invoke(t, 0, string(event), env, "rkit", "stop-run-guard")
+	s.gate(t, 0, "finish", child, "--summary", "reviewed")
+	if msg := finish(1, "--unverified", "unavailable"); !strings.Contains(msg, "open-must-fix") {
+		t.Fatal(msg)
+	}
+	if msg := s.gate(t, 1, "rereview", parent); !strings.Contains(msg, "dispose") {
+		t.Fatal(msg)
+	}
+	if msg := s.gate(t, 1, "dispose", parent, "claude-R1", "missing", "--fixed", "1234567"); !strings.Contains(msg, "missing") || regular(filepath.Join(parent, ledgerFile)) {
+		t.Fatal(msg)
+	}
+	if msg := s.gate(t, 0, "findings", parent, "--markdown"); !strings.Contains(msg, "claude-R1") {
+		t.Fatal(msg)
+	}
+	fixed := s.commit(t, "fixed")
+	s.gate(t, 0, "dispose", parent, "claude-R1", "--fixed", fixed[:7])
+	if msg := finish(1); !strings.Contains(msg, "unconfirmed-fix") {
+		t.Fatal(msg)
+	}
+	sent := obj(decode(t, s.gate(t, 0, "rereview", parent)))
+	if sent["head"] != fixed || len(array(sent["reviewers"])) != 1 {
+		t.Fatal(sent)
+	}
+	entry := obj(array(sent["reviewers"])[0])
+	if obj(entry["wake"])["state"] != "prompted" || entry["diff"] != "git diff "+first[:12]+".."+fixed[:12] {
+		t.Fatal(entry)
+	}
+	if s.git(t, "-C", copy, "rev-parse", "HEAD") != fixed {
+		t.Fatal("private checkout did not advance")
+	}
+	if msg := s.gate(t, 1, "rereview", parent); !strings.Contains(msg, "Reviewer busy") {
+		t.Fatal(msg)
+	}
+	inbox := func(session string, code int, argv ...string) string {
+		t.Helper()
+		out, _ := s.invoke(t, code, "", env, append([]string{"rkit", "run-inbox", child, "--session-id", session}, argv...)...)
+		return out
+	}
+	inbox("other", 2, "pull")
+	items := array(decode(t, inbox("session", 0, "pull")))
+	if len(items) != 1 {
+		t.Fatal(items)
+	}
+	message := obj(items[0])
+	inbox("session", 0, "ack", "--message", str(message["id"]), "--token", str(message["receipt_token"]))
+	answer := filepath.Join(s.root, "answer.md")
+	write(t, answer, "判定: 合格 — 対象 "+fixed[:7]+"\n| R1 | 閉じた |\n")
+	s.gate(t, 0, "finish", child, "--summary", "verified", "--file", answer)
+	if read(parent, requestsFile)["finished"] != nil {
+		t.Fatal("head recorded before parent finished")
+	}
+	final := obj(decode(t, finish(0)))
+	if final["reviewed_head"] != fixed || obj(read(parent, requestsFile)["finished"])["head"] != fixed || len(array(obj(final["findings"])["would_stop"])) != 0 {
+		t.Fatal(final)
+	}
+	if stats := obj(decode(t, s.gate(t, 0, "stats"))); number(obj(stats["must_fix"])["fixed_confirmed"]) != 1 || number(stats["max_rounds"]) != 2 {
+		t.Fatal(stats)
+	}
+	log, _ := os.ReadFile(filepath.Join(s.root, "calls"))
+	if bytes.Count(log, []byte("agent start\n")) != 1 || bytes.Count(log, []byte("agent prompt\n")) != 2 {
+		t.Fatalf("%s", log)
+	}
+	s.verifyLand(t, parent, base, fixed)
+}
+
+// Exercise land with the real review receipt and an isolated check stub.
+// The stub verifies its working directory and input, never evaluating the
+// command from the checkout. A failed check must prevent a successful land.
+func (s sandbox) verifyLand(t *testing.T, parent, base, head string) {
+	t.Helper()
+	const check = `#!/bin/sh
+set -eu
+[ "$1" = --settings ] && [ -f "$2" ] || exit 20
+[ "$3" = -c ] && [ "$4" = 'make check' ] || exit 21
+[ -f .git ] && [ -f sample.txt ] || exit 22
+read -r line < sample.txt
+[ "$line" = fixed ] || exit 23
+[ ! -e "$HOME/fail-check" ] || exit 24
+printf 'checked reviewed worktree\n'
+`
+	if err := os.WriteFile(filepath.Join(s.bin, "srt"), []byte(check), 0700); err != nil {
+		t.Fatal(err)
+	}
+	flag := filepath.Join(s.root, "fail-check")
+	write(t, flag, "fail")
+	_, stderr := s.invoke(t, 1, "", nil, "rkit", "land", s.repo, "--dry-run")
+	if !strings.Contains(stderr, "make check") {
+		t.Fatal(stderr)
+	}
+	if err := os.Remove(flag); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := s.invoke(t, 0, "", nil, "rkit", "land", s.repo, "--dry-run")
+	if !strings.Contains(out, "dry-run:") || !strings.Contains(out, head) {
+		t.Fatal(out)
+	}
+	if s.git(t, "rev-parse", "main") != base || s.git(t, "rev-parse", "HEAD") != head {
+		t.Fatal("dry-run modified the fixture branches")
+	}
+	paths, err := filepath.Glob(filepath.Join(filepath.Dir(parent), "land", "*", "land.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range paths {
+		record, err := core.Object(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if record["state"] == "checked" && record["review_run"] == parent && record["landed"] == head && record["dry_run"] == true {
+			if _, err := os.Stat(filepath.Join(filepath.Dir(path), "tree")); !os.IsNotExist(err) {
+				t.Fatal("land did not remove the test worktree")
+			}
+			return
+		}
+	}
+	t.Fatalf("no land receipt for %s in %v", head, paths)
+}

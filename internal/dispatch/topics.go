@@ -1,0 +1,135 @@
+package dispatch
+
+import (
+	assets "ai-harness"
+	"ai-harness/internal/adapter"
+	"ai-harness/internal/args"
+	"ai-harness/internal/config"
+	"encoding/json"
+	"slices"
+	"strings"
+)
+
+// Help must work before setup and without a usable local config.
+func registryChoices() string {
+	data, err := assets.Files.ReadFile(config.Registry)
+	var reg struct{ Roles, Profiles map[string]json.RawMessage }
+	if err != nil || json.Unmarshal(data, &reg) != nil {
+		return ""
+	}
+	list := func(entries map[string]json.RawMessage) string {
+		var names []string
+		for name := range entries {
+			names = append(names, name)
+		}
+		slices.Sort(names)
+		return strings.Join(names, ", ")
+	}
+	return "Roles: " + list(reg.Roles) + "\nProfiles: " + list(reg.Profiles) + "\nAgent kinds: " + strings.Join(adapter.Native(), ", ")
+}
+
+var choices = registryChoices()
+
+var Worker = args.Topic{Name: "worker", Summary: "Start and manage agents in Herdr",
+	Notes:   "Use the directory printed by rkit session new as DIR. Run start from a Herdr pane.",
+	Example: `rkit worker resolve --role investigator`,
+	Children: []args.Topic{
+		{Name: "start", Summary: "Start an agent for an existing session", Pos: "DIR",
+			Values:   dispatchOptions,
+			Switches: channelFlag + " --run-coordinator",
+			Required: "--role",
+			Notes: choices + `
+
+Run from a Herdr pane. DIR is the directory printed by rkit session new.
+Preview the agent with rkit worker resolve --role ROLE.
+
+Agent selection:
+  --variant selects a result by index (default 0). Use --kind to switch agents.
+  --task-class uses measured routing. Omit agent and model overrides.
+  --brief replaces the default instructions for this assignment.
+
+Workspace:
+  --cwd sets the working directory. --worktree uses a separate Git checkout.
+  --split-direction and --split-ratio (between 0 and 1) require --split-pane.
+  --expected-revision prevents starting from stale session state.`,
+			Example: `dir=$(rkit session new "Trace a login failure")
+rkit worker start "$dir" --role investigator
+rkit worker wait "$dir"`},
+		{Name: "resolve", Summary: "Preview agent settings without starting an agent",
+			Values:  "--role --profile --task-class --kind --model --effort",
+			Notes:   "Specify --role or --profile. For measured routing use only --role and --task-class.\n" + choices,
+			Example: "rkit worker resolve --role investigator",
+		},
+		{Name: "wait", Summary: "Wait for agent updates or reports", Pos: "[DIR ...]",
+			Values:  "--timeout",
+			Notes:   "Defaults to this conversation. After a restart, specify DIR. Timeout defaults to 540 seconds (maximum 3500).",
+			Example: `rkit worker wait "$dir" --timeout 60`,
+		},
+		{Name: "guide", Summary: "Show the assignment and reporting instructions", Pos: "[DIR]",
+			Notes:   "An assigned agent can omit DIR.",
+			Example: `rkit worker guide "$dir"`,
+		},
+		{Name: "follow-up", Summary: "Send another task to the assigned agent", Pos: "DIR",
+			Values:   "--brief --expected-revision --expected-assignment",
+			Required: "--expected-revision --expected-assignment --brief",
+			Switches: "--reopen-parent --wake --pane-prompt",
+			Notes:    "Read revision and assignment ID with rkit session show DIR. --pane-prompt requires --wake.",
+			Example:  `rkit worker follow-up "$dir" --expected-revision 3 --expected-assignment "$id" --brief "Check retries"`,
+		},
+		{Name: "wake-follow-up", Summary: "Wake an agent for a pending follow-up", Pos: "DIR",
+			Values:   "--request-token",
+			Required: "--request-token",
+			Switches: "--pane-prompt",
+			Example:  `rkit worker wake-follow-up "$dir" --request-token "$token"`,
+		},
+		{Name: "resend", Summary: "Retry delivery of the current assignment", Pos: "DIR",
+			Values:  "--expected-assignment",
+			Example: `rkit worker resend "$dir" --expected-assignment "$id"`,
+		},
+		{Name: "close", Summary: "Close the verified agent pane", Pos: "DIR",
+			Values:   "--reason",
+			Required: "--reason",
+			Example:  `rkit worker close "$dir" --reason "Report accepted"`,
+		},
+		{Name: "reap", Summary: "Preview agent panes eligible for cleanup",
+			Switches: "--apply",
+			Notes:    "Only --apply closes eligible panes.",
+			Example:  "rkit worker reap",
+		},
+	}}
+
+var Layout = args.Topic{Name: "layout", Summary: "Manage Herdr tasks and pane bindings",
+	Example: "rkit layout task list",
+	Children: []args.Topic{
+		{Name: "task", Summary: "Manage task workspaces",
+			Example: "rkit layout task list",
+			Children: []args.Topic{
+				{Name: "open", Summary: "Open a task workspace in Herdr",
+					Values:   "--task-id --objective --acceptance --cwd --agent --prompt",
+					Required: "--task-id --objective",
+					Notes:    "Use up to 27 lowercase letters, digits and hyphens. Start with a letter or digit. The adhoc- prefix is reserved.",
+					Example:  `rkit layout task open --task-id login --objective "Trace login failures"`,
+				},
+				{Name: "list", Summary: "List saved task workspaces",
+					Example: "rkit layout task list",
+				},
+				{Name: "check", Summary: "Check one or all tasks in Herdr",
+					Values:  "--task-id",
+					Example: "rkit layout task check --task-id login",
+				},
+				{Name: "close", Summary: "Record completion or cancellation",
+					Values:   "--task-id --summary",
+					Required: "--task-id --summary",
+					Switches: "--cancel",
+					Example:  `rkit layout task close --task-id login --summary "Verified fix"`,
+				},
+			}},
+		{Name: "session", Summary: "Manage the pane for a conversation",
+			Example: `rkit layout session bind "$session_id"`,
+			Children: []args.Topic{
+				{Name: "bind", Summary: "Bind an agent conversation to this Herdr pane", Pos: "ID",
+					Notes:   "Run in the intended pane with the agent conversation ID.",
+					Example: `rkit layout session bind "$session_id"`,
+				},
+			}},
+	}}

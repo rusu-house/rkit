@@ -1,0 +1,236 @@
+package agents
+
+import (
+	"ai-harness/internal/adapter"
+	"ai-harness/internal/core"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+func pinHome(path string) (string, error) {
+	if !filepath.IsAbs(path) {
+		return "", fmt.Errorf("Relative CODEX_HOME (%s). Set an absolute path to isolate worker files.", path)
+	}
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		return real, nil
+	}
+	return path, nil
+}
+func codexHome() (string, error) {
+	if named := os.Getenv("CODEX_HOME"); named != "" {
+		return named, nil
+	}
+	home := os.Getenv("HOME")
+	const reason = "Cannot locate the Codex config directory (~/.codex): "
+	if home == "" {
+		return "", fmt.Errorf(reason + "HOME is unset. Set it to an absolute path.")
+	}
+	if !filepath.IsAbs(home) {
+		return "", fmt.Errorf(reason+"Invalid HOME (%s). Set an absolute path.", home)
+	}
+	return filepath.Join(home, ".codex"), nil
+}
+func codexArgs(route object) []string {
+	var args []string
+	ci := route["role"] == "ci-manager"
+	if ci {
+		args = append(args, "-s", "workspace-write")
+	}
+	args = append(args, "-a", "never", "--no-alt-screen", "-c", "check_for_update_on_startup=false", "--enable", "hooks")
+	if ci {
+		args = append(args, "-c", "sandbox_workspace_write.network_access=true", "-c", "sandbox_workspace_write.writable_roots=[]", "-c", "sandbox_workspace_write.exclude_slash_tmp=true", "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true", "-c", "features.apps=false")
+	}
+	if m := str(route["model"]); m != "" {
+		args = append(args, "-m", m)
+	}
+	if e := str(route["effort"]); e != "" {
+		args = append(args, "-c", "model_reasoning_effort="+e)
+	}
+	return args
+}
+func (l launch) codex() ([]string, error) {
+	home, err := codexHome()
+	if err != nil {
+		return nil, err
+	}
+	args := codexArgs(l.role)
+	if l.copy {
+		return l.codexReview(args)
+	}
+	if l.role["role"] == "ci-manager" {
+		return args, l.summary(nil)
+	}
+	home, err = pinHome(home)
+	if err != nil {
+		return nil, err
+	}
+	write, guarded := []string{}, l.roots
+	base := ":read-only"
+	access := l.codexAccess(home)
+	if l.writer {
+		base = ":workspace"
+		tree := l.roots[0]
+		write = []string{tree, "$TMPDIR"}
+		guarded = []string{}
+		var kept []string
+		for _, name := range []string{".git", ".codex", ".agents"} {
+			guarded = append(guarded, filepath.Join(tree, name))
+			kept = append(kept, permission(name, "read"))
+		}
+		access = append(access, permissionRoots(kept))
+	}
+	secrets := "credentials"
+	if macPolicy {
+		secrets = "refused"
+	}
+	if err := l.summary(object{"write": write, "guarded": guarded, "network": "closed", "publish": "refused", "secrets": secrets}); err != nil {
+		return nil, err
+	}
+	profile, err := writeProfile(home, base, access)
+	if err != nil {
+		return nil, err
+	}
+	args = append(args, "-p", profile, "-c", "default_permissions="+quoted(profile), "-c", "shell_environment_policy.ignore_default_excludes=false")
+	var blank []string
+	for _, name := range secretEnv() {
+		upper := strings.ToUpper(name)
+		if !strings.Contains(upper, "KEY") && !strings.Contains(upper, "SECRET") && !strings.Contains(upper, "TOKEN") {
+			blank = append(blank, permission(name, ""))
+		}
+	}
+	if len(blank) > 0 {
+		args = append(args, "-c", "shell_environment_policy.set={ "+strings.Join(blank, ", ")+" }")
+	}
+	return args, nil
+}
+
+func permission(path, mode string) string { return quoted(path) + " = " + quoted(mode) }
+func permissionRoots(kept []string) string {
+	return quoted(":workspace_roots") + " = { " + strings.Join(kept, ", ") + " }"
+}
+
+func (l launch) codexAccess(home string) []string {
+	var access []string
+	for _, path := range privatePaths {
+		access = append(access, permission(strings.TrimSuffix(path, "/"), "deny"))
+	}
+	// Linux Codex rejects a wildcard rooted at the filesystem root.
+	roots := l.roots
+	if macPolicy {
+		roots = []string{""}
+	}
+	for _, name := range privateFiles {
+		for _, tree := range roots {
+			access = append(access, permission(tree+"/**/"+name, "deny"))
+		}
+	}
+	if home == filepath.Join(os.Getenv("HOME"), ".codex") {
+		home = "~/.codex"
+	} else {
+		access = append(access, permission(home, "deny"))
+	}
+	return append(access, permission(home+"/skills", "read"), permission(home+"/plugins/cache", "read"))
+}
+
+var generated = regexp.MustCompile("^ai-harness-worker-[0-9a-fA-F]{32}\\.config\\.toml$")
+
+func pruneProfiles(home string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	running, err := exec.CommandContext(ctx, "ps", "-axww", "-o", "command=").Output()
+	if err != nil {
+		return
+	}
+	commands := string(running)
+	files, _ := os.ReadDir(home)
+	for _, f := range files {
+		if !generated.MatchString(f.Name()) || strings.Contains(commands, strings.TrimSuffix(f.Name(), ".config.toml")) {
+			continue
+		}
+		if info, err := f.Info(); err == nil && info.Mode().IsRegular() && time.Since(info.ModTime()) > 7*24*time.Hour {
+			_ = os.Remove(filepath.Join(home, f.Name()))
+		}
+	}
+}
+func writeProfile(home, base string, access []string) (string, error) {
+	pruneProfiles(home)
+	id, err := core.UUID()
+	if err != nil {
+		return "", err
+	}
+	name := "ai-harness-worker-" + id
+	text := fmt.Sprintf("[permissions.%s]\nextends = %s\n\n[permissions.%s.filesystem]\n%s\n", name, quoted(base), name, strings.Join(access, "\n"))
+	return name, core.AtomicText(filepath.Join(home, name+".config.toml"), []byte(text))
+}
+
+func (l launch) codexReview(args []string) ([]string, error) {
+	tree := l.roots[0]
+	git := filepath.Join(tree, ".git")
+	home := filepath.Join(filepath.Dir(tree), "home")
+	tmp := filepath.Join(filepath.Dir(tree), "tmp")
+	for _, dir := range []string{home, tmp} {
+		if err := os.MkdirAll(dir, 0777); err != nil {
+			return nil, err
+		}
+	}
+	if err := l.summary(object{"write": []string{tree, tmp}, "guarded": []string{git}, "network": "closed", "publish": "refused", "secrets": "readable"}); err != nil {
+		return nil, err
+	}
+	access := []string{permission(":minimal", "read"), permission(l.dir, "read"), permission(tree, "write"), permission(git, "read"), permission(home, "write"), permission(tmp, "write")}
+	skills, ok := os.LookupEnv("AI_HARNESS_SKILLS_DIR")
+	if !ok {
+		skills = filepath.Join(os.Getenv("HOME"), ".agents/skills")
+	}
+	if isDir(skills) {
+		dir, err := absolute(skills)
+		if err != nil {
+			return nil, err
+		}
+		access = append(access, permission(dir, "read"))
+	}
+	if macPolicy {
+		for _, path := range []string{"/Library/Developer/CommandLineTools", "/opt/homebrew/bin", "/opt/homebrew/opt", "/opt/homebrew/Cellar"} {
+			if isDir(path) {
+				access = append(access, permission(path, "read"))
+			}
+		}
+	}
+	for _, setting := range []string{
+		"projects={ " + quoted(tree) + " = { trust_level = \"untrusted\" } }",
+		"default_permissions=\"harness-review-copy\"",
+		"permissions.harness-review-copy.filesystem={ " + strings.Join(access, ", ") + " }",
+		"permissions.harness-review-copy.network.enabled=false", "allow_login_shell=false",
+		"shell_environment_policy.inherit=\"none\"",
+		"shell_environment_policy.set={ HOME = " + quoted(home) + ", TMPDIR = " + quoted(tmp) + ", PATH = \"/opt/homebrew/bin:/Library/Developer/CommandLineTools/usr/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin\", GIT_CONFIG_GLOBAL = \"/dev/null\", GIT_CONFIG_NOSYSTEM = \"1\" }",
+	} {
+		args = append(args, "-c", setting)
+	}
+	return args, nil
+}
+
+func init() {
+	workers.Register(adapter.Codex, workerAdapter{
+		permissions: func(l launch, _ string) ([]string, error) { return l.codex() },
+		environment: func(_ bool) (map[string]string, error) {
+			env := map[string]string{}
+			if named := os.Getenv("CODEX_HOME"); named != "" {
+				if _, err := pinHome(named); err != nil {
+					return nil, err
+				}
+				if !utf8.ValidString(named) {
+					return nil, errors.New("CODEX_HOME is not valid UTF-8")
+				}
+				env["CODEX_HOME"] = named
+			}
+			return env, nil
+		},
+	})
+}

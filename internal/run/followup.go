@@ -1,0 +1,134 @@
+package run
+
+import (
+	"ai-harness/internal/core"
+	"errors"
+	"path/filepath"
+	"reflect"
+	"slices"
+)
+
+// A follow-up invalidates the existing report. Preserve the child and closed
+// parent snapshots before moving either run out of its completed state.
+func PrepareFollowup(dir string, expectedRevision int64, identity obj, brief string, reopenParent bool) (obj, error) {
+	r, err := readRun(dir)
+	if err != nil {
+		return nil, err
+	}
+	parent, err := ParentDir(dir, r)
+	if err != nil {
+		return nil, err
+	}
+	var ps obj
+	if parent != "" {
+		p, e := lock(parent)
+		if e != nil {
+			return nil, e
+		}
+		defer p.Close()
+		ps, err = status(parent)
+		if err != nil {
+			return nil, err
+		}
+		switch ps["state"] {
+		case "failed", "cancelled":
+			return nil, errors.New("Cannot reopen a failed or cancelled parent")
+		case "completed":
+			if !reopenParent {
+				return nil, errors.New("Specify --reopen-parent for a completed parent")
+			}
+		default:
+			if !slices.Contains(states, str(ps["state"])) {
+				return nil, errors.New("Cannot verify parent session state")
+			}
+		}
+	}
+	guard, err := lock(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer guard.Close()
+	s, err := status(dir)
+	if err != nil {
+		return nil, err
+	}
+	current, e := ContextIdentity(s)
+	outcome := object(s["followup_request"])["outcome"]
+	if mode(r) != "execution" || !slices.Contains([]string{"completed", "blocked", "waiting"}, str(s["state"])) || rev(s) != expectedRevision || e != nil || !reflect.DeepEqual(current, identity) || outcome == "pending" || outcome == "uncertain" {
+		return nil, errors.New("Cannot safely send a follow-up to this session")
+	}
+	id := str(r["run_id"])
+	if child := object(ps["children"])[id]; truth(child) && object(child)["run_dir"] != Resolve(dir) {
+		return nil, errors.New("Child identity differs from the parent record")
+	}
+	session, worker := object(s["worker_session"]), object(s["worker"])
+	if !truth(session["session_id"]) || !reflect.DeepEqual(session["assignment_id"], worker["assignment_id"]) || worker["dispatch_phase"] != "assigned" {
+		return nil, errors.New("Missing delivery record for the existing session")
+	}
+	token, err := core.UUID()
+	if err != nil {
+		return nil, err
+	}
+	archived := filepath.Join(dir, "followups", token)
+	if err := core.PrivateDir(archived); err != nil {
+		return nil, err
+	}
+	if err := preserve(dir, archived, s); err != nil {
+		return nil, err
+	}
+	if ps["state"] == "completed" {
+		if err := preserve(parent, filepath.Join(archived, "parent"), ps); err != nil {
+			return nil, err
+		}
+	}
+	for _, k := range []string{"context_release", "report_evidence", "outcome", "outcome_prompted"} {
+		delete(s, k)
+	}
+	touch(s)
+	s["state"], s["actor"], s["summary"], s["next_action"] = "waiting", "coordinator", "Follow-up saved in inbox", "Worker acknowledged inbox delivery"
+	s["lease_owner"], s["lease_expires_at"] = nil, nil
+	s["followup_request"] = obj{"token": token, "session_id": session["session_id"], "outcome": "pending", "delivery": "inbox", "requested_at": core.Timestamp(), "brief": brief, "archive": archived}
+	d := display{evidence: []string{archived}}
+	if parent != "" {
+		if err := followupParent(parent, ps, dir, r, s, d); err != nil {
+			return nil, err
+		}
+	}
+	if err := saveSettled(dir, s, "coordinator"); err != nil {
+		return nil, err
+	}
+	if err := removeReport(dir); err != nil {
+		return nil, err
+	}
+	if err := progress(dir, s, d); err != nil {
+		return nil, err
+	}
+	return s, event(dir, "worker.followup_requested", "coordinator", obj{"request": s["followup_request"], "revision": rev(s)})
+}
+func followupParent(parent string, ps obj, dir string, r, s obj, d display) error {
+	children := object(ps["children"])
+	if children == nil {
+		children = obj{}
+	}
+	children[str(r["run_id"])] = snapshot(dir, r, s)
+	reopened := ps["state"] == "completed"
+	delete(ps, "context_release")
+	touch(ps)
+	ps["state"], ps["summary"], ps["next_action"], _ = project(children)
+	ps["children"], ps["actor"] = children, "coordinator"
+	if err := save(parent, ps); err != nil {
+		return err
+	}
+	kind := "coordination.reconciled"
+	if reopened {
+		kind = "coordination.followup_reopened"
+		if err := removeReport(parent); err != nil {
+			return err
+		}
+	}
+	if err := progress(parent, ps, d); err != nil {
+		return err
+	}
+	request := object(s["followup_request"])
+	return event(parent, kind, "", obj{"child_run_dir": dir, "request_token": request["token"], "evidence": request["archive"], "revision": rev(ps)})
+}

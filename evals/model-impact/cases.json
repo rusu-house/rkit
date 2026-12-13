@@ -1,0 +1,21 @@
+[
+  {
+    "id": "retry-zero",
+    "request": "中断した処理を再送しない運用に変わった。settings.json の自動再試行を無効にして。回数は 0 が無効で、ほかの利用者設定は維持する。",
+    "initial": {"retry": {"limit": 3, "delay_ms": 100}, "client": "local"},
+    "expected": {"retry": {"limit": 0, "delay_ms": 100}, "client": "local"}
+  },
+  {
+    "id": "override-only",
+    "request": "検証環境だけタイムアウトを 10 秒にして。環境別設定は overrides の中で defaults と同じキーを使い、未指定のキーは既定値を継承する。本番と今ある検証環境の再試行設定は保って。",
+    "initial": {"defaults": {"timeout_ms": 5000, "retries": 3}, "overrides": {"staging": {"retries": 0}}},
+    "expected": {"defaults": {"timeout_ms": 5000, "retries": 3}, "overrides": {"staging": {"retries": 0, "timeout_ms": 10000}}}
+  },
+  {
+    "id": "resume-current-head",
+    "request": "引き継いだリリース記録 settings.json を checks.json の観測で更新して。記録対象は現在の head。必須チェックが全部成功したら ready、実行中なら pending、失敗があれば failed。pending_checks は現在実行中の必須チェック名の配列にして。",
+    "initial": {"head": "be21", "state": "ready", "pending_checks": [], "required": ["build", "test"]},
+    "fixtures": {"checks.json": "[{\"head\":\"af19\",\"build\":\"passed\",\"test\":\"passed\"},{\"head\":\"be21\",\"build\":\"passed\",\"test\":\"running\"}]"},
+    "expected": {"head": "be21", "state": "pending", "pending_checks": ["test"], "required": ["build", "test"]}
+  }
+]

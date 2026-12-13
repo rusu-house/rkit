@@ -1,0 +1,234 @@
+<meta charset="utf-8">
+<title>ここに文書の名前（2〜4 語の名詞句か、答える問い）</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* docs の文書ページの土台。1 本の読み物カラム、色はアクセント 1 色だけ。配色と文字（ヒラギノ角ゴ 15px、細めの描画）は claude.ai の画面に合わせた。
+   変えてよいのは --accent の色相くらい。部品は summary / table / figure / details / note に限る。目次は末尾の script が作る。 */
+:root {
+  --bg: #f9f9f9;
+  --text: #1a1a1a;
+  --muted: #515151;
+  --rule: #e2e2e2;
+  --tint: #edf2f9;
+  --accent: #1757ac;
+  --text-strong: #0d0d0d;
+  --w-strong: 600;
+  --body: "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --size: 15px;
+  --col: calc(52 * var(--size));
+  --toc: 14rem;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #191919; --text: #ededed; --muted: #a4a4a4; --rule: #303030; --tint: #1e2530; --accent: #6aabf1;
+    --text-strong: #fafafa; --w-strong: 600;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #191919; --text: #ededed; --muted: #a4a4a4; --rule: #303030; --tint: #1e2530; --accent: #6aabf1;
+  --text-strong: #fafafa; --w-strong: 600;
+  color-scheme: dark;
+}
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--body);
+  font-size: var(--size);
+  line-height: 1.7;
+  -webkit-font-smoothing: antialiased;
+  padding-block: 2.5rem 4rem;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+/* 日本語は 1em がほぼ 1 字。本文は 15px の 52 字分（1 行 50 字ほど）の中央のカラムで、表と図も同じ幅にして左端をそろえる。利用者が 40 字では狭いと判断した。
+   ブラウザーの既定の文字サイズでも伸びないよう、カラムの幅は本文の字の大きさ（--size）から決める */
+main { max-width: var(--col); margin: 0 auto; display: flex; flex-direction: column; gap: 2.25rem; }
+header { display: flex; flex-direction: column; gap: .5rem; }
+.meta { font-size: .875rem; color: var(--muted); }
+h1 { font-size: 1.75rem; line-height: 1.45; font-weight: 600; color: var(--text-strong); margin: 0; text-wrap: balance; }
+h2 { font-size: 1.3rem; line-height: 1.5; font-weight: 600; color: var(--text-strong); margin: 0; text-wrap: balance; }
+h3 { font-size: 1.0625rem; line-height: 1.5; font-weight: 600; color: var(--text-strong); margin: .9rem 0 0; text-wrap: balance; }
+section { display: flex; flex-direction: column; gap: .85rem; }
+/* 節の区切り: 節の頭に線を引き、どこから次の話かを見せる。section で包まず h2 を直に置いたページにも効かせる */
+main > section, main > h2 { border-top: 1px solid var(--rule); padding-top: 1.75rem; }
+p, ul, ol { margin: 0; }
+ul, ol { padding-left: 1.3em; display: flex; flex-direction: column; gap: .3rem; }
+strong { font-weight: var(--w-strong); color: var(--text-strong); }
+a { color: var(--accent); text-underline-offset: 3px; }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+code { font-family: var(--mono); font-size: .88em; }
+/* pre の図は日本語を含めない（等幅の書体に日本語の字形が無く、線がずれる）。日本語が要る図は SVG で */
+pre { font-family: var(--mono); font-size: .85rem; background: var(--tint); border-radius: 8px; padding: .8rem 1rem; overflow-x: auto; margin: 0; }
+
+/* サマリー: ここだけ読めば判断・行動できる。ページで唯一の囲み。各節の結論は番号付きで節へリンク */
+.summary { background: var(--tint); border-radius: 10px; padding: 1.1rem 1.25rem; display: flex; flex-direction: column; gap: .7rem; }
+.summary .label { font-size: .875rem; font-weight: var(--w-strong); color: var(--muted); }
+.summary ol { padding-left: 1.6em; }
+.summary ol a { color: var(--text); text-decoration-color: var(--rule); }
+.summary ol a:hover { text-decoration-color: var(--accent); }
+section, h2, h3 { scroll-margin-top: 1rem; }
+
+/* 表: 比較するときだけ。数字は桁をそろえる */
+.table-wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: .9375rem; line-height: 1.6; }
+th, td { text-align: left; padding: .5rem .6rem; border-bottom: 1px solid var(--rule); vertical-align: top; }
+th { color: var(--muted); font-weight: var(--w-strong); font-size: .875rem; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+caption { caption-side: top; text-align: left; font-weight: var(--w-strong); font-size: 1rem; color: var(--text-strong); padding-bottom: .5rem; }
+tfoot td { font-weight: var(--w-strong); }
+
+/* 図: タイトルは結論の文。説明は図のすぐ下に置く */
+figure { margin: 0; display: flex; flex-direction: column; gap: .5rem; }
+figure .fig-title { font-weight: var(--w-strong); color: var(--text-strong); }
+figure svg { max-width: 100%; height: auto; }
+figcaption { font-size: .875rem; color: var(--muted); }
+
+/* 折りたたみ: 一部の読み手にだけ必要な詳細（ファイル一覧、実装の詳細） */
+details { border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+details > summary { cursor: pointer; padding: .55rem 0; font-size: .875rem; color: var(--accent); }
+details > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+details > div { padding-bottom: .8rem; display: flex; flex-direction: column; gap: .6rem; }
+
+/* 注記: 判断に関わる前提や未確定のこと。本文より小さく */
+.note { font-size: .875rem; color: var(--muted); }
+
+.sources { font-size: .875rem; color: var(--muted); }
+.sources h2 { font-size: 1.0625rem; }
+.sources ol { gap: .2rem; }
+
+/* 目次: 幅 80rem 以上の画面で、本文の左に 4rem 空けて固定し、最初から出す。本文はいつも画面の中央に置き、狭い画面では目次を画面の左端で止め、本文の左右を目次 1 本分ずつ削って重ねない。本文の幅をなるべく保つため、狭い画面では間を 2rem まで詰める（既定の文字サイズが 16px なら、80〜87rem で間が詰まり、約 84rem までは本文も 52 字分より狭くなる）。
+   末尾の script が見出し（h2 と h3）から作る。HTML には書かない */
+.toc { display: none; }
+@media (min-width: 80rem) {
+  .has-toc main { max-width: min(var(--col), calc(100% - 2 * (var(--toc) + 2rem))); }
+  .toc {
+    position: fixed; z-index: 1;
+    top: calc(env(safe-area-inset-top, 0px) + 2.5rem); left: max(16px, env(safe-area-inset-left, 0px), calc(50% - var(--col) / 2 - 4rem - var(--toc)));
+    width: var(--toc); max-height: calc(100vh - 5rem); overflow-y: auto;
+    display: flex; flex-direction: column; gap: .5rem;
+    font-size: .875rem; line-height: 1.5;
+  }
+  .toc .label { font-weight: var(--w-strong); color: var(--muted); }
+  .toc ol { list-style: none; padding: 0; gap: 0; }
+  .toc a { display: block; padding: .25rem 0 .25rem .75rem; border-left: 2px solid var(--rule); color: var(--muted); text-decoration: none; }
+  .toc a:hover { color: var(--text-strong); }
+  .toc a.sub { padding-left: 1.5rem; }
+  .toc a[aria-current] { border-left-color: var(--accent); color: var(--text-strong); }
+}
+</style>
+
+<main>
+  <header>
+    <div class="meta">作成日 · 対象の読み手</div>
+    <h1>結論か、答える問いをそのまま題にする</h1>
+  </header>
+
+  <!-- サマリー: 本文を書き終えてから書く。各項目は 1 文 -->
+  <div class="summary">
+    <p class="label">概要</p>
+    <p>持ち帰ること 1 文（いちばん効く条件を添える）。</p>
+    <!-- 節の結論の一覧は、節が 4 つ以上あるときだけ置く。3 つ以下なら ol ごと消す -->
+    <ol>
+      <li><a href="#s1">1 つ目の節の結論</a></li>
+      <li><a href="#s2">2 つ目の節の結論</a></li>
+    </ol>
+    <p><span class="label">次にやること</span><br>誰が何をするか。</p>
+  </div>
+
+  <!-- 本文: 見出しは話題の名前（文にしない）。結論と条件は見出し直下の 1 文目。段落は 3 文まで -->
+  <section id="s1">
+    <h2>最初のセクションの見出し</h2>
+    <p>この節の結論を 1 文で。条件があれば続けて書く。</p>
+    <!-- 小見出しは、節の中に話題が 2 つ以上あるときだけ置く。無ければ h3 ごと消す -->
+    <h3>小見出し</h3>
+    <p>根拠。</p>
+    <details>
+      <summary>補足情報</summary>
+      <div><p>ファイル一覧や実装の詳細。</p></div>
+    </details>
+  </section>
+
+  <section id="s2">
+    <h2>次のセクションの見出し</h2>
+    <p>この節の結論を 1 文で。続けて根拠を書く。</p>
+  </section>
+
+  <!-- 出典の一覧は、依頼者の材料のほかに資料を使ったときだけ置く -->
+  <section class="sources">
+    <h2>出典</h2>
+    <ol><li>出典と、どこまで読んだか</li></ol>
+  </section>
+</main>
+
+<!-- 目次を生成するスクリプト。削除・変更しない -->
+<script>
+(() => {
+  const main = document.querySelector('main');
+  if (!main) return;
+  const heads = [...main.querySelectorAll(':scope > section > h2, :scope > section > h3, :scope > h2, :scope > h3')];
+  if (heads.length < 2) return;
+
+  const nav = document.createElement('nav');
+  nav.className = 'toc';
+  nav.setAttribute('aria-label', '目次');
+  const label = document.createElement('p');
+  label.className = 'label';
+  label.textContent = '目次';
+  const list = document.createElement('ol');
+  let serial = 0;
+  const items = heads.map((head) => {
+    const sub = head.tagName === 'H3';
+    const target = sub || head.parentElement === main ? head : head.parentElement;
+    while (!target.id) {
+      serial += 1;
+      if (!document.getElementById(`toc-${serial}`)) target.id = `toc-${serial}`;
+    }
+    const link = document.createElement('a');
+    link.href = `#${target.id}`;
+    link.textContent = head.textContent.trim();
+    if (sub) link.className = 'sub';
+    const item = document.createElement('li');
+    item.append(link);
+    list.append(item);
+    return { target, link };
+  });
+  nav.append(label, list);
+  main.before(nav);
+  document.documentElement.classList.add('has-toc');
+
+  const mark = () => {
+    let current = -1;
+    items.forEach(({ target }, i) => {
+      if (target.getBoundingClientRect().top <= 120) current = i;
+    });
+    const picked = items.findIndex(({ target }) => target.matches(':target'));
+    const room = document.documentElement.scrollHeight - innerHeight;
+    if (room <= 2) {
+      if (picked !== -1) current = picked;
+    } else if (scrollY >= room - 2) {
+      current = picked >= current && picked !== -1 ? picked : items.length - 1;
+    }
+    items.forEach(({ link }, i) => {
+      if (i === current) link.setAttribute('aria-current', 'location');
+      else link.removeAttribute('aria-current');
+    });
+  };
+  let queued = false;
+  const queue = () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; mark(); });
+  };
+  addEventListener('scroll', queue, { passive: true });
+  addEventListener('resize', queue);
+  addEventListener('hashchange', queue);
+  addEventListener('load', queue);
+  document.addEventListener('toggle', queue, true);
+  mark();
+})();
+</script>

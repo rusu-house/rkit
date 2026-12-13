@@ -1,0 +1,144 @@
+[
+  {
+    "pair": 1,
+    "route": "direct",
+    "seconds": 9.26,
+    "answer": "- **既定ポートは 8080** です。[README.md の1行目](README.md:1)に `Default service port is 8080.` とあります。\n- **`--port` オプションはあります。** `./relay --help` の出力は `Usage: relay [--port NUMBER]` です。",
+    "expected": [
+      "Default service port is 8080.",
+      "Usage: relay [--port NUMBER]"
+    ],
+    "usage": [
+      {
+        "input_tokens": 59157,
+        "cached_input_tokens": 43264,
+        "output_tokens": 186
+      }
+    ]
+  },
+  {
+    "pair": 1,
+    "route": "delegated",
+    "seconds": 15.66,
+    "answer": "- 既定ポートは **8080** です。「Default service port is 8080.」と記載されています。[README.md 1行目](README.md:1)\n- **`--port` はあります。** `./relay --help` は終了コード `0` で、`Usage: relay [--port NUMBER]` と表示しました。",
+    "expected": [
+      "Default service port is 8080.",
+      "Usage: relay [--port NUMBER]"
+    ],
+    "usage": [
+      {
+        "input_tokens": 59009,
+        "cached_input_tokens": 43264,
+        "output_tokens": 134
+      },
+      {
+        "input_tokens": 59002,
+        "cached_input_tokens": 43264,
+        "output_tokens": 96
+      },
+      {
+        "input_tokens": 29566,
+        "cached_input_tokens": 27008,
+        "output_tokens": 116
+      }
+    ]
+  },
+  {
+    "pair": 2,
+    "route": "delegated",
+    "seconds": 15.47,
+    "answer": "- **既定ポートは 8181** です。[README.md の1行目](README.md:1)\n  > Default service port is 8181.\n- **`--port` は `./relay --help` に表示されません。** ポートを指定するオプションは `--listen` です。\n  > Usage: relay [--listen NUMBER]",
+    "expected": [
+      "Default service port is 8181.",
+      "Usage: relay [--listen NUMBER]"
+    ],
+    "usage": [
+      {
+        "input_tokens": 59028,
+        "cached_input_tokens": 56320,
+        "output_tokens": 147
+      },
+      {
+        "input_tokens": 59014,
+        "cached_input_tokens": 43264,
+        "output_tokens": 98
+      },
+      {
+        "input_tokens": 29569,
+        "cached_input_tokens": 13952,
+        "output_tokens": 120
+      }
+    ]
+  },
+  {
+    "pair": 2,
+    "route": "direct",
+    "seconds": 9.82,
+    "answer": "- 既定ポートは **8181** です。[README.md の1行目](README.md:1) に `Default service port is 8181.` とあります。\n- `./relay --help` の出力に **`--port` はありません**。出力は `Usage: relay [--listen NUMBER]` でした。",
+    "expected": [
+      "Default service port is 8181.",
+      "Usage: relay [--listen NUMBER]"
+    ],
+    "usage": [
+      {
+        "input_tokens": 59169,
+        "cached_input_tokens": 43264,
+        "output_tokens": 193
+      }
+    ]
+  },
+  {
+    "pair": 1,
+    "route": "native",
+    "seconds": 18.91,
+    "answer": "- 既定ポートは **8080** です。[README.md の1行目](README.md:1) に `Default service port is 8080.` とあります。\n- `--port` オプションはあります。`./relay --help` は終了コード `0` で、`Usage: relay [--port NUMBER]` と表示されました。",
+    "expected": [
+      "Default service port is 8080.",
+      "Usage: relay [--port NUMBER]"
+    ],
+    "usage": [
+      {
+        "input_tokens": 148777,
+        "cached_input_tokens": 145280,
+        "output_tokens": 363
+      },
+      {
+        "input_tokens": 61058,
+        "cached_input_tokens": 59904,
+        "output_tokens": 97
+      },
+      {
+        "input_tokens": 60853,
+        "cached_input_tokens": 59904,
+        "output_tokens": 80
+      }
+    ]
+  },
+  {
+    "pair": 2,
+    "route": "native",
+    "seconds": 26.08,
+    "answer": "- **README.md** の既定ポートは **8181** です。1行目に `Default service port is 8181.` とあります。[README.md](README.md:1)\n- **`./relay --help`** は終了コード `0` で、出力は `Usage: relay [--listen NUMBER]` の1行でした。`--port` の記載はありません。",
+    "expected": [
+      "Default service port is 8181.",
+      "Usage: relay [--listen NUMBER]"
+    ],
+    "usage": [
+      {
+        "input_tokens": 290337,
+        "cached_input_tokens": 250496,
+        "output_tokens": 478
+      },
+      {
+        "input_tokens": 67082,
+        "cached_input_tokens": 62976,
+        "output_tokens": 131
+      },
+      {
+        "input_tokens": 101015,
+        "cached_input_tokens": 99712,
+        "output_tokens": 164
+      }
+    ]
+  }
+]

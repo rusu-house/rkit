@@ -1,0 +1,12 @@
+{
+  "name": "rkit",
+  "owner": { "name": "rkit" },
+  "description": "Rusu Kit の公式プラグインを配布するマーケットプレイスです。",
+  "plugins": [
+    {
+      "name": "rkit",
+      "source": "./",
+      "description": "Rusu Kit でコードレビューやテスト、作業の振り返りに使うスキルとフックを提供します。"
+    }
+  ]
+}

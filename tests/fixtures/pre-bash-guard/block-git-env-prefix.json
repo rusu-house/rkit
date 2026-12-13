@@ -1,0 +1,1 @@
+{"tool_input":{"command":"env GIT_DIR=/tmp/r/.git git branch -d --force topic"}}

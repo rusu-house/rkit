@@ -1,0 +1,166 @@
+package review
+
+import (
+	"ai-harness/internal/args"
+	"ai-harness/internal/core"
+	"ai-harness/internal/dispatch"
+	"ai-harness/internal/run"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+type recheck struct {
+	reviewer
+	round                    int
+	since, head, diff, table string
+}
+
+func (r reviewRun) rechecks(head string) ([]recheck, error) {
+	l := r.build()
+	named := map[string]bool{}
+	for _, reason := range l.blockers() {
+		if reason.Code == "open-must-fix" {
+			return nil, fmt.Errorf("Unresolved must-fix findings: %s. Run review dispose first.", strings.Join(reason.Findings, ", "))
+		}
+		for _, who := range reason.Reviewers {
+			named[who] = true
+		}
+		for _, f := range l.Findings {
+			if slices.Contains(reason.Findings, f.ID) {
+				named[f.Reviewer] = true
+			}
+		}
+	}
+	var wanted []recheck
+	requests := array(read(r.dir, requestsFile)["requests"])
+	for _, rv := range l.Reviewers {
+		if rv.dir == "" {
+			continue
+		}
+		since := str(r.trigger["head"])
+		heads := r.reach(requests, rv)
+		for i := len(heads) - 1; i >= 0; i-- {
+			if ancestor(str(r.spec["cwd"]), heads[i], head) {
+				since = heads[i]
+				break
+			}
+		}
+		if since == head && !named[rv.ID] {
+			continue
+		}
+		wanted = append(wanted, recheck{rv, len(rv.Rounds) + 1, since, head, diffCommand(since, head), l.table(rv.ID)})
+	}
+	return wanted, nil
+}
+
+func (r reviewRun) rereview(a args.Args) error {
+	cwd, branch := str(r.spec["cwd"]), str(r.trigger["branch"])
+	head := r.tip()
+	if head == "" {
+		return refuse("Branch %s missing in author worktree: %s", branch, cwd)
+	}
+	start := str(r.trigger["head"])
+	if !ancestor(cwd, start, head) {
+		return refuse("Review commit %s is not an ancestor of HEAD %s. Run review start again.", clip(start, 12), clip(head, 12))
+	}
+	wanted, err := r.rechecks(head)
+	if err != nil {
+		return err
+	}
+	if len(wanted) == 0 {
+		return refuse("No new commits or blockers. Run finish on the parent review.")
+	}
+	over := strings.TrimSpace(a.Get("--over-limit"))
+	if over == "" {
+		if _, done := counted(filepath.Dir(r.dir), cwd, branch, head); done >= reviewLimit {
+			return r.limit(done)
+		}
+	}
+	note := ""
+	if a.Has("--note") {
+		note = "\n\n実装エージェントから: " + core.Sanitize(a.Get("--note"), 2000)
+	}
+	var sent []object
+	var result error
+	for _, check := range wanted {
+		path := filepath.Join(check.dir, "artifacts/re-review.md")
+		entry := object{"reviewer": check.ID, "run_dir": check.dir, "round": check.round}
+		response, err := check.ask(cwd, branch, path, note)
+		if err != nil {
+			entry["error"] = core.Sanitize(err.Error(), 300)
+		} else {
+			entry["diff"], entry["brief"], entry["wake"] = check.diff, path, response["wake"]
+			req := object{"reviewer": check.ID, "run_dir": check.dir, "round": check.round, "since": check.since, "head": head, "at": core.Timestamp()}
+			if over != "" {
+				req["over_limit"] = core.Sanitize(over, 500)
+			}
+			if err := r.saveCoverage(req, ""); err != nil {
+				entry["error"] = "Request sent but could not be recorded. This round will not count for landing: " + core.Sanitize(err.Error(), 300)
+			}
+		}
+		if entry["error"] != nil {
+			result = refusal("")
+		}
+		sent = append(sent, entry)
+	}
+	emit(object{"review_run": r.dir, "head": head, "reviewers": sent}, true)
+	return result
+}
+
+func (c recheck) ask(cwd, branch, path, note string) (object, error) {
+	guard, err := core.Lock(filepath.Join(c.dir, ".rereview.lock"), true)
+	if err != nil {
+		return nil, err
+	}
+	defer guard.Close()
+	status, err := core.Object(filepath.Join(c.dir, "status.json"))
+	if err != nil {
+		return nil, err
+	}
+	state := status["state"]
+	_, report := status["report_evidence"]
+	answered := state == "completed" || (state == "blocked" || state == "waiting") && report
+	outcome := obj(status["followup_request"])["outcome"]
+	if !answered || outcome == "pending" || outcome == "uncertain" {
+		return nil, errors.New("Reviewer busy or awaiting delivery. Wait for the report before retrying.")
+	}
+	if len(rounds(c.dir))+1 != c.round {
+		return nil, errors.New("Report arrived during preparation. Retry rereview.")
+	}
+	w := obj(status["worker"])
+	files := ""
+	if w["private_review_copy"] == true {
+		short := clip(c.head, 12)
+		moved, err := dispatch.Advance(cwd, str(w["cwd"]), c.head)
+		if err != nil {
+			return nil, fmt.Errorf("Cannot fetch %s into the review copy: %w", short, err)
+		}
+		if moved {
+			files = "作業用コピーは `" + short + "` の内容に更新済み。"
+		} else {
+			files = "作業用コピーに未コミットの変更が残っているため、前回の状態を維持している。修正後の内容は `git show " + short + ":<path>` で読み、実行して確かめられない指摘は「確かめられない」にする。"
+		}
+	}
+	text := fmt.Sprintf("%s\n## 今回の依頼\n\n%d 回目の報告として書く。確認対象は `%s`（ブランチ %s）。%s%s\n\n### 前回までの指摘と実装エージェントの対応\n\n%s\n", playbook("re-review"), c.round, c.diff, branch, files, note, c.table)
+	if err := core.AtomicText(path, []byte(text)); err != nil {
+		return nil, err
+	}
+	brief := fmt.Sprintf("再レビューの依頼。%s を読み、その手順と報告形式に従う。確認対象は `%s`。", run.Resolve(path), c.diff)
+	dir, err := filepath.Abs(c.dir)
+	if err != nil {
+		return nil, callerError(err)
+	}
+	rev, err := strconv.ParseInt(fmt.Sprint(status["revision"]), 10, 64)
+	if err != nil {
+		return nil, callerError(err)
+	}
+	result, err := dispatch.SendFollowup(dir, brief, rev, str(w["assignment_id"]), true)
+	if err != nil {
+		return nil, callerError(err)
+	}
+	return result, nil
+}

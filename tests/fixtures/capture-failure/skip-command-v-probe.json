@@ -1,0 +1,1 @@
+{"tool_name": "Bash", "tool_input": {"command": "command -v ruff || echo \"ruff: not found\""}, "tool_response": "ruff: not found"}

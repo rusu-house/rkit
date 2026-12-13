@@ -1,0 +1,191 @@
+package run
+
+import (
+	"ai-harness/internal/core"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+)
+
+func newRun(t *testing.T) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "ledger", "run")
+	if ok, err := Init(dir, options{"--run-id": {"run"}}); !ok || err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func TestInboxFollowsCurrentCoordinator(t *testing.T) {
+	t.Setenv("AI_HARNESS_RUN_DIR", "")
+	r := obj{"coordinator": obj{"session_id": "creator", "pane_id": "first"}}
+	w := obj{"coordinator_session": "dispatcher", "coordinator_pane": "second"}
+	s := obj{"worker": w}
+	check := func(owner, pane, want string) {
+		t.Helper()
+		c := caller{side: "coordinator", owner: owner, pane: pane}
+		got, err := c.authorize("", r, s)
+		if got != want || (err == nil) != (want != "") {
+			t.Fatalf("owner=%s pane=%s: got %q, %v; want %q", owner, pane, got, err, want)
+		}
+	}
+	check("dispatcher", "second", "dispatcher")
+	check("dispatcher", "third", "dispatcher")
+	check("creator", "second", "")
+	check("other", "second", "")
+	r["trigger"] = obj{"session_origin": true}
+	check("dispatcher", "second", "")
+	check("creator", "third", "creator")
+	delete(r, "trigger")
+	delete(w, "coordinator_session")
+	check("creator", "third", "creator")
+	delete(object(r["coordinator"]), "session_id")
+	check("creator", "third", "")
+	check("creator", "second", "second")
+}
+
+func TestConcurrentRevisionAndInbox(t *testing.T) {
+	dir := newRun(t)
+	var wg sync.WaitGroup
+	const n = 12
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := change("update", dir, options{"--state": {"running"}, "--actor": {"hook"}, "--expected-revision": {"0"}, "--worker-json": {`{"assignment_id":"a"}`}})
+			if err != nil && !errors.Is(err, ErrRevisionChanged) {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	log := events(dir)
+	if len(log) != 2 || rev(log[1]) != 1 {
+		t.Fatalf("non-atomic update: %v", log)
+	}
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			_, _, _, err := inboxLocked(dir, "", "send", caller{side: "coordinator"}, options{"--key": {fmt.Sprint(i % 5)}, "--kind": {"note"}, "--body": {"body"}})
+			if err != nil {
+				t.Error(err)
+			}
+		}(i)
+	}
+	wg.Wait()
+	s, err := status(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(array(s["inbox_messages"])) != 5 || rev(s) != 1 {
+		t.Fatalf("messages lost or repeated: %v", s)
+	}
+}
+
+func TestAssessmentOwnershipAndRevision(t *testing.T) {
+	t.Setenv("AI_HARNESS_CALLER_SESSION", "another")
+	if _, set := os.LookupEnv("AI_HARNESS_RUN_DIR"); set {
+		t.Setenv("AI_HARNESS_RUN_DIR", "")
+		os.Unsetenv("AI_HARNESS_RUN_DIR")
+	}
+	dir := filepath.Join(t.TempDir(), "ledger", "goal")
+	subject := obj{"repository": "a/b", "head": strings.Repeat("a", 40), "base": strings.Repeat("b", 40), "policy": "p"}
+	plan := obj{"subject": subject, "goals": []string{"local"}}
+	trigger, _ := core.EncodeJSON(obj{"assessment": plan}, false)
+	if _, err := Init(dir, options{"--run-id": {"goal"}, "--trigger-json": {string(trigger)}, "--session-id": {"owner"}}); err != nil {
+		t.Fatal(err)
+	}
+	evidence := filepath.Join(dir, "observations.json")
+	obs := obj{"check": "reproduction", "source": "test", "verdict": "fix", "at": "2026-01-01T00:00:00Z", "id": "bug"}
+	if err := core.AtomicJSON(evidence, []obj{{"subject": subject, "observations": []obj{obs}}}); err != nil {
+		t.Fatal(err)
+	}
+	o := options{"--run-dir": {dir}, "--expected-revision": {"0"}, "--evidence": {evidence}}
+	if _, _, e := assess(o); e == nil {
+		t.Fatal("accepted a different session")
+	}
+	t.Setenv("AI_HARNESS_CALLER_SESSION", "owner")
+	o["--expected-revision"] = []string{"1"}
+	if _, _, e := assess(o); e == nil {
+		t.Fatal("accepted stale revision")
+	}
+	path := filepath.Join(dir, "assessment.json")
+	if regular(path) {
+		t.Fatal("failed assessment persisted")
+	}
+	o["--expected-revision"] = []string{"0"}
+	for i := 0; i < 2; i++ {
+		if _, code, e := assess(o); e != nil || code != 12 {
+			t.Fatalf("%d %v", code, e)
+		}
+	}
+	prior, err := core.Object(path)
+	if err != nil || len(array(prior["batches"])) != 1 {
+		t.Fatalf("receipt: %v %v", prior, err)
+	}
+	if _, code, e := assess(options{"--run-dir": {dir}}); e != nil || code != 12 {
+		t.Fatalf("read back: %d %v", code, e)
+	}
+}
+
+func TestRedactionBeforePersistingSummary(t *testing.T) {
+	dir := newRun(t)
+	_, err := change("update", dir, options{"--state": {"running"}, "--actor": {"coordinator"}, "--summary": {"password　= DEMO_A Bearer\u00a0DEMO_B Authorization　: Basic DEMO_C"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"status.json", "events.jsonl"} {
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(data), "DEMO_") {
+			t.Errorf("%s retained the unmasked value", name)
+		}
+	}
+}
+
+func TestRejectedChangesLeaveNoTrace(t *testing.T) {
+	for _, state := range []string{"running", "completed", "failed", "cancelled"} {
+		t.Run(state, func(t *testing.T) {
+			dir := newRun(t)
+			if _, err := change("update", dir, options{"--state": {state}, "--actor": {"hook"}, "--worker-json": {`{"assignment_id":"original"}`}}); err != nil {
+				t.Fatal(err)
+			}
+			before, err := status(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			log := events(dir)
+			reject := func(cmd string, o options) {
+				t.Helper()
+				if _, err := change(cmd, dir, o); err == nil {
+					t.Fatalf("accepted %s %v", cmd, o)
+				}
+				after, err := status(dir)
+				if err != nil || !reflect.DeepEqual(before, after) || !reflect.DeepEqual(log, events(dir)) {
+					t.Fatalf("%s changed status or events after refusal: %v", cmd, err)
+				}
+			}
+			reject("update", options{"--state": {state}, "--actor": {"hook"}, "--expected-revision": {"0"}})
+			worker := options{"--worker-json": {`{"assignment_id":"new"}`}}
+			if state == "running" {
+				reject("set-worker", worker)
+				worker["--replace"] = []string{"true"}
+				if _, err := change("set-worker", dir, worker); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			reject("update", options{"--state": {"running"}, "--actor": {"hook"}})
+			worker["--replace"] = []string{"true"}
+			reject("set-worker", worker)
+		})
+	}
+}

@@ -1,0 +1,17 @@
+{
+  "orchestrator": {"agent": "claude", "model": "claude-opus-5-5"},
+  "review_selection": "one-or-all",
+  "workers": {
+    "planner": "claude",
+    "integrator": "claude",
+    "investigator": "claude",
+    "implementer": {"agent": "codex", "model": "gpt-6.3-astra", "effort": "medium"},
+    "migrator": "claude",
+    "reviewers": [
+      {"agent": "codex", "model": "gpt-6.3-astra", "effort": "high"},
+      {"agent": "claude", "model": "claude-opus-5-5", "effort": "high"}
+    ],
+    "ci-manager": "claude",
+    "advisor": {"agent": "claude", "model": "fable", "effort": "high"}
+  }
+}

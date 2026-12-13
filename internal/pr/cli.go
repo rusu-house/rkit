@@ -1,0 +1,126 @@
+// Package pr monitors pull requests and reconnects durable runs to their owners.
+package pr
+
+import (
+	"ai-harness/internal/args"
+	"ai-harness/internal/core"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+)
+
+var PR = args.Topic{Name: "pr", Summary: "Watch pull requests and read review threads",
+	Notes:   "Requires an authenticated GitHub CLI (gh). Use the full pull request URL.",
+	Example: `rkit pr threads "$url" --unreplied`,
+	Children: []args.Topic{
+		{Name: "watch", Summary: "Wait for checks and review activity", Pos: "URL",
+			Values:  "--run-dir --timeout --interval --stable-polls --stable-seconds --no-checks-after --review-grace --max-errors",
+			Notes:   "Use the full GitHub PR URL and sign in with gh. --timeout must be positive.\n--interval sets the time between checks. --stable-polls and --stable-seconds\ncontrol how long results must stay unchanged. --run-dir saves watcher state.",
+			Example: `rkit pr watch "$url" --timeout 300`,
+		},
+		{Name: "threads", Summary: "List unresolved review threads", Pos: "URL",
+			Switches: "--all --unreplied",
+			Notes:    "Use --all to include resolved threads or --unreplied for threads awaiting your reply.",
+			Example:  `rkit pr threads "$url" --unreplied`,
+		},
+	}}
+
+var Land = args.Topic{Name: "land", Summary: "Check a reviewed feature worktree and push to main", Pos: "WORKTREE",
+	Switches: "--dry-run",
+	Notes:    "Use a clean feature branch with origin configured. --dry-run runs the checks without pushing.",
+	Example:  "rkit land . --dry-run",
+}
+
+func Run(name string, argv []string) int {
+	var code int
+	var err error
+	switch name {
+	case "land":
+		code, err = landCLI(argv)
+	case "pr", "pr-watch":
+		if name == "pr" && len(argv) == 0 {
+			argv = []string{"--help"}
+		}
+		code, err = watchCLI(argv, name == "pr-watch")
+	case "post-pr-created":
+		err = post()
+	case "session":
+		code, err = sessions(argv)
+	case "resume-runs":
+		code, err = resume(argv, false)
+	default:
+		code, err = 2, fmt.Errorf("Unknown command: %s", name)
+	}
+	if err != nil {
+		if name == "post-pr-created" {
+			err = errors.New(core.Sanitize(err.Error(), 500))
+		}
+		fmt.Fprintln(os.Stderr, err)
+		if code == 0 {
+			return 1
+		}
+	}
+	return code
+}
+func watchCLI(argv []string, internal bool) (int, error) {
+	if internal && len(argv) == 3 {
+		switch argv[0] {
+		case "follow-push":
+			return 0, followPush(argv[1])
+		case "supervise":
+			return 0, supervise(argv[1], argv[2])
+		}
+	}
+	const usage = "rkit pr watch URL\nrkit pr threads URL [--unreplied]"
+	if slices.Contains(argv, "-h") || slices.Contains(argv, "--help") {
+		fmt.Print(PR.Help(argv))
+		return 0, nil
+	}
+	if len(argv) == 0 {
+		return 2, errors.New(usage)
+	}
+	topic, ok := PR.Child(argv[0])
+	if !ok {
+		return 2, errors.New(usage)
+	}
+	opts, err := topic.Parse(argv[1:], args.Argparse)
+	if err == nil && argv[0] == "threads" {
+		err = opts.Exclusive("--all", "--unreplied")
+	}
+	if err != nil {
+		return 2, err
+	}
+	if len(opts.Pos) != 1 {
+		return 2, errors.New("Expected one positional argument")
+	}
+	p, err := parseURL(opts.Pos[0])
+	if err != nil {
+		return 2, err
+	}
+	if argv[0] == "threads" {
+		pr, err := p.reviews()
+		if err != nil {
+			return 3, err
+		}
+		rows := []object{}
+		for _, thread := range pr["threads"].([]object) {
+			if opts.Has("--unreplied") && thread["unreplied"] != true || !opts.Has("--all") && thread["is_resolved"] == true {
+				continue
+			}
+			rows = append(rows, thread)
+		}
+		emit(object{"pr_url": p.url, "viewer": pr["viewer"], "pr_author": pr["author"], "head_sha": pr["head"], "state": pr["state"], "threads": rows}, true)
+		return 0, nil
+	}
+	w, err := newWatcher(p, opts)
+	if err != nil {
+		return 2, err
+	}
+	event, err := w.observe()
+	if err != nil {
+		return 1, err
+	}
+	emit(event, true)
+	return int(number(event["exit_code"], 1)), nil
+}

@@ -1,0 +1,151 @@
+package run
+
+import (
+	"ai-harness/internal/core"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode"
+)
+
+type result struct {
+	value, headline string
+	missing         []string
+}
+
+func readResult(report string) result {
+	var lines []string
+	for _, line := range strings.Split(report, "\n") {
+		label := strings.TrimLeftFunc(line, func(c rune) bool { return unicode.IsSpace(c) || strings.ContainsRune("#*_>`-", c) })
+		if label != "" {
+			lines = append(lines, label)
+		}
+	}
+	out := result{value: "unstated"}
+	if len(lines) == 0 {
+		return out
+	}
+	for _, name := range []string{"DONE", "PARTIAL", "BLOCKED"} {
+		tail, ok := strings.CutPrefix(lines[0], name)
+		if !ok || tail != "" && strings.ContainsRune("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", rune(tail[0])) {
+			continue
+		}
+		out.value = strings.ToLower(name)
+		head := strings.TrimFunc(tail, func(c rune) bool { return unicode.IsSpace(c) || strings.ContainsRune(":：*_`.-", c) })
+		if head == "" && len(lines) > 1 {
+			head = lines[1]
+		}
+		out.headline = core.Sanitize(head, 160)
+		if name == "DONE" {
+			return out
+		}
+		cleanLabel := strings.NewReplacer("*", "", "`", "", "：", ":")
+		for _, section := range []string{"Tried:", "Options:"} {
+			found := false
+			for _, line := range lines[1:] {
+				if strings.HasPrefix(strings.ToLower(cleanLabel.Replace(line)), strings.ToLower(section)) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				out.missing = append(out.missing, section)
+			}
+		}
+		break
+	}
+	return out
+}
+func (r result) complete() bool { return r.value != "unstated" && len(r.missing) == 0 }
+func (r result) prompt() string {
+	if r.value == "unstated" {
+		return "The final report does not say how the work ended. Resend it. " + reportFormat
+	}
+	return fmt.Sprintf("Before you stop as %s: if you have not tried a different approach or asked the advisor, do that now and continue. Otherwise resend the report with a line starting with %s. %s", strings.ToUpper(r.value), strings.Join(r.missing, " and one starting with "), reportFormat)
+}
+func (r result) handoff() (string, string) {
+	switch r.value {
+	case "done":
+		return "worker reported DONE; the coordinator has not accepted it yet", "coordinator checks report.md against the acceptance criteria, then marks the run completed or sends a follow-up"
+	case "unstated":
+		return "worker stopped without a route-specific terminal outcome", "coordinator reviews report.md and chooses resume, reroute, or escalation"
+	default:
+		return "worker reported " + strings.ToUpper(r.value) + ": " + r.headline, "coordinator reads Tried and Options in report.md, then picks an option, reroutes, or escalates"
+	}
+}
+
+func replaceReport(dir, contents string) error {
+	path := filepath.Join(dir, "report.md")
+	if old, err := os.ReadFile(path); err == nil && string(old) != contents {
+		previous := filepath.Join(dir, "reports", digest(string(old))[:16]+".md")
+		if !regular(previous) {
+			if err := core.AtomicText(previous, old); err != nil {
+				return err
+			}
+		}
+	}
+	return core.AtomicText(path, []byte(contents))
+}
+
+var requestToken = regexp.MustCompile("^[a-f0-9]{32}$")
+
+func evidencePath(dir string, s obj, report string) string {
+	path := filepath.Join(dir, "report.md")
+	if report == "" {
+		return path
+	}
+	request := object(s["followup_request"])
+	token := str(request["token"])
+	if request["delivery"] == "inbox" && request["outcome"] == "received" && requestToken.MatchString(token) {
+		brief := str(request["brief"])
+		contents := fmt.Sprintf("# Follow-up exchange\n\n## Request\n\n%s\n\n## Response\n\n%s\n", core.Sanitize(brief, len(brief)), core.Sanitize(report, len(report)))
+		if saved := exchange(dir, token, contents); saved != "" {
+			path = saved
+		}
+	}
+	relative, _ := filepath.Rel(dir, path)
+	s["report_evidence"] = relative
+	return path
+}
+func exchange(dir, token, contents string) string {
+	folder := filepath.Join(dir, "followups", token)
+	path := filepath.Join(folder, "exchange.md")
+	hash := digest(contents)
+	if prior, err := os.ReadFile(path); err == nil && string(prior) != contents {
+		path = filepath.Join(folder, "exchange-"+hash+".md")
+	}
+	if regular(path) {
+		return path
+	}
+	if err := core.AtomicText(path, []byte(contents)); err == nil {
+		return path
+	} else {
+		fmt.Fprintln(os.Stderr, "Could not save the exchange under followups:", clean(err.Error()))
+	}
+	fallback := filepath.Join(dir, "exchange-"+token+"-"+hash+".md")
+	if !regular(fallback) {
+		if err := core.AtomicText(fallback, []byte(contents)); err != nil {
+			fmt.Fprintln(os.Stderr, "Could not save a fallback exchange:", clean(err.Error()))
+			return ""
+		}
+	}
+	return fallback
+}
+func reportNotice(dir string, s obj, path string) bool {
+	suffix := strconv.FormatInt(rev(s), 10)
+	if filepath.Base(path) != "report.md" {
+		relative, _ := filepath.Rel(dir, path)
+		suffix = digest(relative)
+	}
+	_, added, err := Store(s, "worker", "report", "hook:report:"+suffix, "Read "+path+".", "")
+	if err == nil && added {
+		err = save(dir, s)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Could not add a report notice to the inbox:", clean(err.Error()))
+	}
+	return added && err == nil
+}
