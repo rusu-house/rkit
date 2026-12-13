@@ -58,7 +58,7 @@ func (r reviewRun) rechecks(head string) ([]recheck, error) {
 }
 
 func (r reviewRun) rereview(a args.Args) error {
-	cwd, branch := str(r.spec["cwd"]), str(r.trigger["branch"])
+	cwd, branch := str(r.spec["cwd"]), r.branch()
 	if r.trigger["native"] == true {
 		if err := nativeCoordinator(); err != nil {
 			return err

@@ -169,7 +169,11 @@ func rounds(child string) []string {
 	return paths
 }
 
-func (r reviewRun) build() *ledger {
+func (r reviewRun) build() *ledger { return r.buildFor(nil) }
+
+// Filter before applying findings and closures. A fix on a different fork
+// must not close an issue on this one, or introduce a new blocker here.
+func (r reviewRun) buildFor(include func(dir string, round int) bool) *ledger {
 	prev := read(r.dir, ledgerFile)
 	kept := map[string]any{}
 	for _, v := range array(prev["findings"]) {
@@ -182,6 +186,9 @@ func (r reviewRun) build() *ledger {
 		rv := &l.Reviewers[i]
 		rv.Rounds = []round{}
 		for j, path := range rounds(rv.dir) {
+			if include != nil && !include(rv.dir, j+1) {
+				continue
+			}
 			text, _ := readText(filepath.Join(rv.dir, path))
 			rec := parseReport(text, rv.ID, j+1)
 			rv.Rounds = append(rv.Rounds, round{path, j + 1, rec.Target, rec.Verdict})

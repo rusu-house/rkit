@@ -171,7 +171,7 @@ func CheckDelivery(dir, cwd, branch, base, head, repo string) error {
 	}
 	records, _ := ExactReviews([]string{Ledger(repo)}, cwd, head, base)
 	for _, rec := range records {
-		if rec.Dir == dir && rec.Base == base && r.spec["cwd"] == cwd && r.trigger["branch"] == branch && r.tip() == head {
+		if rec.Dir == dir && rec.Base == base && r.spec["cwd"] == cwd && r.branch() == branch && r.tip() == head {
 			return r.approved(head)
 		}
 	}
@@ -213,7 +213,27 @@ func otherBlockers(root, cwd, base, head, except string) error {
 		if other.dir == except || other.trigger["base_sha"] != base || !ancestor(cwd, str(other.trigger["head"]), head) {
 			continue
 		}
-		for _, b := range other.build().blockers() {
+		requests := array(read(other.dir, requestsFile)["requests"])
+		relevant := other.buildFor(func(dir string, round int) bool {
+			if round == 1 {
+				return true
+			}
+			for i := len(requests) - 1; i >= 0; i-- {
+				req := obj(requests[i])
+				if req["run_dir"] == dir && number(req["round"]) == uint64(round) {
+					target := str(req["head"])
+					// Only exclude a round when its commit is known and definitely unrelated.
+					if fullSHA.MatchString(target) {
+						if common := value(cwd, "merge-base", target, head); common != "" {
+							return common == target
+						}
+					}
+					break
+				}
+			}
+			return true
+		})
+		for _, b := range relevant.blockers() {
 			if b.Code == "open-must-fix" || b.Code == "unconfirmed-fix" {
 				return errors.New(explain(other.dir, []reason{b}))
 			}

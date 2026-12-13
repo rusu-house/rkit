@@ -253,3 +253,50 @@ func TestShipRecovery(t *testing.T) {
 		t.Fatal(result)
 	}
 }
+
+func shipVerdict(t *testing.T, s sandbox, fix bool) {
+	t.Helper()
+	body := `判定: 要修正 — 対象 %s\\n**R1 / 普段の操作 / 必ず直す / sample.txt:1**\\nincorrect result`
+	if fix {
+		body = `判定: 合格 — 対象 %s\\n| ID | 状態 | 確かめ方 |\\n|---|---|---|\\n| R1 | 閉じた | sample.txt:1 |`
+	}
+	script := strings.Replace(fakeReviewCLI, "判定: 合格 — 対象 %s", body, 1)
+	if err := os.WriteFile(filepath.Join(s.bin, "claude"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestShipForkedReview(t *testing.T) {
+	s := shipFixture(t)
+	s.git(t, "branch", "release")
+	parent := str(obj(decode(t, s.gate(t, 0, "start", "--full")))["review_run"])
+	s.commit(t, "new defect on feature only")
+	shipVerdict(t, s, false)
+	s.gate(t, 0, "rereview", parent)
+	s.git(t, "switch", "release")
+	if err := os.WriteFile(filepath.Join(s.bin, "claude"), []byte(fakeReviewCLI), 0700); err != nil {
+		t.Fatal(err)
+	}
+	s.invoke(t, 0, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+}
+
+func TestShipRenameFix(t *testing.T) {
+	s := shipFixture(t)
+	s.git(t, "branch", "without-fix")
+	shipVerdict(t, s, false)
+	out, _ := s.invoke(t, 1, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+	parent := str(obj(decode(t, out))["review_run"])
+	s.git(t, "branch", "-m", "renamed")
+	fixed := s.commit(t, "fixed")
+	s.gate(t, 0, "dispose", parent, "claude-R1", "--fixed", fixed)
+	shipVerdict(t, s, true)
+	s.invoke(t, 0, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+	if read(parent, "status.json")["state"] != "completed" || len(load(parent).build().Reviewers[0].Rounds) != 2 {
+		t.Fatal("original finding not rechecked")
+	}
+	s.git(t, "switch", "without-fix")
+	_, msg := s.invoke(t, 1, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+	if !strings.Contains(msg, "Unverified fixes") {
+		t.Fatal(msg)
+	}
+}
