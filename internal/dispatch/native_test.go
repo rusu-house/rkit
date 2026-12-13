@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const fakeNative = `#!/bin/sh
@@ -91,6 +92,10 @@ func TestNativeHandoff(t *testing.T) {
 	}
 	first, _ := status(a)
 	second, _ := status(b)
+	entry := (observed{a, first, run.Inspect(first)}).entry(time.Now())
+	if entry["checkout"] != obj(first["worker"])["cwd"] || entry["worker"] != "codex" || strings.Contains(compact(entry), "follow-up") {
+		t.Fatal(entry)
+	}
 	if first["state"] != "blocked" || !run.Inspect(first).News || obj(first["worker"])["cwd"] == obj(second["worker"])["cwd"] {
 		t.Fatal(first, second)
 	}
