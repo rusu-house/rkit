@@ -204,7 +204,7 @@ func initRecord(dir string, o options, policy obj) (bool, error) {
 				return false, errors.New("Session has different required checks")
 			}
 			for i, check := range o["--check"] {
-				if existing[i] != check {
+				if existing[i] != check || requiredCheck(policy, check) != requiredCheck(object(old["policy"]), check) {
 					return false, errors.New("Session has different required checks")
 				}
 			}
@@ -234,7 +234,7 @@ func initRecord(dir string, o options, policy obj) (bool, error) {
 	at := core.Timestamp()
 	summary, action := "Worker not started", "start the assigned worker"
 	if o.has("--check") {
-		summary, action = "Required checks registered", "run rkit session verify DIR to inspect checks"
+		summary, action = "Checks registered", "run rkit session verify DIR to inspect checks"
 	}
 	if m == "coordination" {
 		summary, action = "No child sessions registered", "create child sessions"

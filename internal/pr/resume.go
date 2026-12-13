@@ -215,7 +215,8 @@ func (r *recovery) gather(dir string) (*active, error) {
 	if err != nil || run.Terminal(s["state"]) {
 		return nil, err
 	}
-	row := &active{dir: dir, cwd: cwd, goal: flat(record["objective"]), status: s, checks: len(array(record["checks"]))}
+	row := &active{dir: dir, cwd: cwd, goal: flat(record["objective"]), status: s}
+	row.checks, row.optional = run.CheckCounts(record)
 	if fallback(str(record["mode"]), "execution") == "execution" {
 		if s["state"] == "running" || s["state"] == "waiting" {
 			lease := str(s["lease_expires_at"])

@@ -69,7 +69,7 @@ func decodeVerification(data []byte) (verificationPolicy, error) {
 			return p, bad
 		}
 	}
-	if err := validateCommands(p.checks); err != nil {
+	if _, err := validateCommands(p.checks); err != nil {
 		return p, bad
 	}
 	return p, nil
@@ -163,23 +163,26 @@ func sessionInit(dir string, o options) (bool, error) {
 	if os.Getenv("GIT_DIR") != "" || os.Getenv("GIT_WORK_TREE") != "" || os.Getenv("GIT_INDEX_FILE") != "" {
 		return false, errors.New("Use the project's default Git worktree and index")
 	}
-	meta, p, err := projectPolicy(o.text("--cwd"))
+	cwd, err := filepath.Abs(o.text("--cwd"))
+	if err != nil {
+		return false, err
+	}
+	cwd = Resolve(cwd)
+	o["--cwd"] = []string{cwd}
+	meta, p, err := projectPolicy(cwd)
 	if err != nil {
 		return false, err
 	}
 	if meta == nil {
 		return Init(dir, o)
 	}
-	if err := validateCommands(o.all("--check")); err != nil {
+	manual, err := validateCommands(o.all("--check"))
+	if err != nil {
 		return false, err
-	}
-	manual := map[string]bool{}
-	for _, c := range o.all("--check") {
-		manual[commandKey(c)] = true
 	}
 	var observe []string
 	for _, c := range p.checks {
-		if manual[commandKey(c)] && Resolve(o.text("--cwd")) != meta["root"] {
+		if manual[commandKey(c)] && cwd != meta["root"] {
 			return false, errors.New("A project and a local check use the same command in different directories. Start the session at the project root")
 		}
 		if !manual[commandKey(c)] {

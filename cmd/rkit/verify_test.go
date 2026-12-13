@@ -350,6 +350,21 @@ func TestProjectVerification(t *testing.T) {
 	call(1, "init", initDir, "--run-id", "task", "--kind", "task", "--cwd", "", "--objective", "test")
 	call(0, "init", initDir, "--run-id", "task", "--kind", "task", "--cwd", ".", "--objective", "test")
 	call(1, "done", initDir, "no check")
+	free := filepath.Join(t.TempDir(), "child")
+	if err := os.Mkdir(free, 0700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "current")
+	if err := os.Symlink(free, link); err != nil {
+		t.Fatal(err)
+	}
+	via := filepath.Join(t.TempDir(), "via")
+	call(0, "init", via, "--run-id", "via", "--kind", "task", "--cwd", link+"/..", "--objective", "test", "--check", "true")
+	call(0, "verify", via, "--", "true")
+	call(1, "done", via, "missing project check")
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
 	write(file, off)
 	dir := call(0, "new", "fix", "--check", "true")
 	call(0, "verify", dir, "--", "true")
@@ -375,9 +390,18 @@ func TestProjectVerification(t *testing.T) {
 	call(0, "verify", dir, "--", "sh", "check")
 	g("update-ref", "refs/remotes/origin/trunk", "refs/remotes/origin/main")
 	call(1, "done", dir, "policy disappeared")
+	call(0, "cancel", dir, "policy changed")
 	publish(`{"mode":"observe","checks":["false","true"],"inputs":["check"]}`)
 	write("check", "different")
+	advice := filepath.Join(t.TempDir(), "advice")
+	opts := []string{"init", advice, "--run-id", "advice", "--kind", "task", "--cwd", root, "--objective", "test"}
+	call(0, opts...)
+	call(1, append(opts, "--check", "false")...)
+	call(0, "done", advice, "optional")
 	dir = call(0, "new", "observe", "--check", "'true'")
+	if out := call(0, "list"); !strings.Contains(out, "Required checks (1)") || !strings.Contains(out, "Optional checks (1)") {
+		t.Fatal(out)
+	}
 	if out := call(10, "verify", dir); !strings.Contains(out, "warning") {
 		t.Fatal(out)
 	}
@@ -386,6 +410,9 @@ func TestProjectVerification(t *testing.T) {
 	call(0, "verify", dir, "--", "true")
 	call(0, "done", dir, "failed optional check")
 	dir = call(0, "new", "advice")
+	if out := call(0, "list"); !strings.Contains(out, "Optional checks (2)") || strings.Contains(out, "Required checks") {
+		t.Fatal(out)
+	}
 	call(0, "done", dir, "no checks")
 	if out := call(0, "stats"); !strings.Contains(out, "duration_ms") || !strings.Contains(out, "failed") {
 		t.Fatal(out)

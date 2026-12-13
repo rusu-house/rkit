@@ -13,24 +13,24 @@ import (
 	"time"
 )
 
-func validateCommands(checks []string) error {
+func validateCommands(checks []string) (map[string]bool, error) {
 	seen := map[string]bool{}
 	for _, check := range checks {
 		argv, ok := agents.Words(check)
 		if !ok || len(argv) == 0 || argv[0] == "" || strings.ContainsAny(check, "\x00\r\n") || clean(check) != check {
-			return errors.New("Specify a single command per --check without credentials or line breaks")
+			return nil, errors.New("Specify a single command per --check without credentials or line breaks")
 		}
 		key := strings.Join(argv, "\x00")
 		if seen[key] {
-			return errors.New("Duplicate --check command")
+			return nil, errors.New("Duplicate --check command")
 		}
 		seen[key] = true
 	}
-	return nil
+	return seen, nil
 }
 
 func validateChecks(checks []string, cwd, dir string) error {
-	if err := validateCommands(checks); err != nil {
+	if _, err := validateCommands(checks); err != nil {
 		return err
 	}
 	root, err := core.GitOutput(cwd, "rev-parse", "--show-toplevel")
@@ -74,6 +74,31 @@ func checkSnapshot(r obj) (string, error) {
 	return core.VerificationFingerprint(cwd)
 }
 
+func requiredCheck(policy obj, key string) bool {
+	if policy["mode"] != "observe" {
+		return true
+	}
+	switch v := policy["observe"].(type) {
+	case []string:
+		return !slices.Contains(v, key)
+	case []any:
+		return !slices.Contains(v, any(key))
+	}
+	return true
+}
+
+// CheckCounts reports mandatory and advisory commands separately.
+func CheckCounts(r obj) (int, int) {
+	total, required := 0, 0
+	for _, key := range array(r["checks"]) {
+		total++
+		if requiredCheck(object(r["policy"]), str(key)) {
+			required++
+		}
+	}
+	return required, total - required
+}
+
 func checkReport(r, s obj, snapshot string) ([]obj, []string) {
 	var rows []obj
 	var missing []string
@@ -87,7 +112,7 @@ func checkReport(r, s obj, snapshot string) ([]obj, []string) {
 				state = "stale"
 			}
 		}
-		required := !slices.Contains(array(object(r["policy"])["observe"]), raw)
+		required := requiredCheck(object(r["policy"]), key)
 		if required && (state != "passed" || number(last["exit_code"], -1) != 0) {
 			missing = append(missing, key)
 		}
@@ -100,7 +125,7 @@ func requireChecks(r, s obj) error {
 	if os.Getenv("AI_HARNESS_RUN_DIR") != "" {
 		return errors.New("Only the coordinator can accept checks")
 	}
-	if m := object(r["policy"]); m["mode"] == "observe" && len(array(m["observe"])) == len(array(r["checks"])) {
+	if n, opt := CheckCounts(r); n == 0 && opt > 0 {
 		return nil
 	}
 	snapshot, err := checkSnapshot(r)
