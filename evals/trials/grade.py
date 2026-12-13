@@ -15,7 +15,10 @@ class GradingError(RuntimeError):
 
 
 def submission(repo, case):
-    manifest = files(case)
+    return candidate(repo, files(case))
+
+
+def candidate(repo, manifest):
     if {p.name for p in repo.iterdir()} - {".git"} != set(manifest):
         return None
     for file, expected in manifest.items():
@@ -32,9 +35,17 @@ def grade(case, data, hidden):
     if data is None or len(data) > 32768:
         return False
     test, expected = oracle(case, hidden)
+    return run_probe(files(case), data, test, expected)
+
+
+def run_probe(manifest, data, test, expected):
+    return probe_result(manifest, data, test, expected) == "passed"
+
+
+def probe_result(manifest, data, test, expected):
     with tempfile.TemporaryDirectory() as name:
         directory = Path(name)
-        for path, contents in files(case).items():
+        for path, contents in manifest.items():
             (directory / path).write_bytes(data if path == "solution.go" else contents)
         (directory / "main.go").write_bytes(test)
         # Ignore all Go settings supplied via the user's toolchain or target tree.
@@ -51,15 +62,15 @@ def grade(case, data, hidden):
                     rb"(?m)^(?:(?:\./)?(?:solution|main|config)\.go:[0-9]+:"
                     rb"|found packages .*\(solution\.go\)"
                     rb"|\s*imports task(?: from solution\.go)?: import cycle not allowed)", build.stderr):
-                return False
+                return "compile"
             raise GradingError("compiler unavailable")
         result = subprocess.run(["node", "--wasm-max-mem-pages=4096", HERE/"wasi.js",
                                  "task.wasm"], env=env, cwd=name, capture_output=True, timeout=4)
         if result.returncode == 42 and result.stderr.endswith(b"guest rejected\n"):
-            return False
+            return "runtime"
         if result.returncode:
             raise GradingError("runtime unavailable")
-        return result.stdout == expected
+        return "passed" if result.stdout == expected else "mismatch"
 
 
 if __name__ == "__main__":
