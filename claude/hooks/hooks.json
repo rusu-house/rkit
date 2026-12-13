@@ -40,6 +40,10 @@
       {
         "hooks": [
           {
+            "command": "\"$HOME/.local/bin/rkit\" memory-failure",
+            "type": "command"
+          },
+          {
             "command": "\"$HOME/.local/bin/rkit\" run-lifecycle",
             "type": "command"
           }

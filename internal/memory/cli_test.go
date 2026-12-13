@@ -98,12 +98,12 @@ func TestLocalAdvice(t *testing.T) {
 	expect("recall --failure legacy", true)
 	expect("recall --failure test", false)
 	var msg bytes.Buffer
-	notify(&msg, repo+"2", "", "legacy")
-	notify(&msg, "", "", "legacy")
+	notify(&msg, repo+"2", "", "legacy", "")
+	notify(&msg, "", "", "legacy", "")
 	if msg.Len() != 0 {
 		t.Fatal("context leak")
 	}
-	notify(&msg, repo, "", "legacy")
+	notify(&msg, repo, "", "legacy", "")
 	if msg.Len() == 0 {
 		t.Fatal("missing advice")
 	}
@@ -114,11 +114,11 @@ func TestLocalAdvice(t *testing.T) {
 	write(repo+"/source", "new")
 	expect("recall", true)
 	var output bytes.Buffer
-	notify(&output, repo, "other", "")
+	notify(&output, repo, "other", "", "")
 	if output.Len() != 0 {
 		t.Fatal("unrelated edit")
 	}
-	notify(&output, repo, "source", "")
+	notify(&output, repo, "source", "", "")
 	if !strings.Contains(output.String(), advice["compatibility"]) {
 		t.Fatal("missing local notice")
 	}

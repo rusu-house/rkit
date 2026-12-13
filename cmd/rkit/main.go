@@ -76,6 +76,7 @@ var commands = slices.Concat([]command{
 	internal("statusline", showStatus, normal),
 	internal("herdr-mark-pane", hooks.Run, skipAdvisor|reportOnly),
 	internal("herdr-label-workspace", hooks.Run, skipAdvisor),
+	internal("memory-failure", hooks.Run, skipAdvisor|reportOnly),
 	internal("capture-failure", hooks.Run, skipAdvisor|reportOnly),
 	internal("capture-correction", hooks.Run, skipAdvisor|reportOnly),
 	internal("signals-reclassify", hooks.Run, normal),

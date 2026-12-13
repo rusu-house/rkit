@@ -9,30 +9,30 @@ import (
 	"strings"
 )
 
-// Notify is best-effort and local only. Never write advice into an agent's
-// hook response, transcript, or instructions.
-func Notify(cwd, path, failure string) {
-	if os.Getenv("RKIT_RUN_DIR") != "" || os.Getenv("RKIT_ADVISOR") != "" {
-		return
+// Notify records a pending encounter even without a terminal. Only fixed
+// identifiers separately approved for agent use can leave this package.
+func Notify(cwd, path, failure, task string) []string {
+	if os.Getenv("RKIT_RUN_DIR") != "" || os.Getenv("RKIT_ADVISOR") != "" || os.Getenv("RKIT_ROLE") != "" {
+		return nil
 	}
 	if _, err := os.Stat(filepath.Join(core.StateRoot(), "memory")); err != nil {
-		return
+		return nil
 	}
-	terminal, err := os.OpenFile("/dev/tty", os.O_WRONLY, 0)
-	if err != nil {
-		return
+	var out io.Writer
+	if terminal, err := os.OpenFile("/dev/tty", os.O_WRONLY, 0); err == nil {
+		defer terminal.Close()
+		out = terminal
 	}
-	defer terminal.Close()
-	notify(terminal, cwd, path, failure)
+	return notify(out, cwd, path, failure, task)
 }
 
-func notify(out io.Writer, cwd, path, failure string) {
+func notify(out io.Writer, cwd, path, failure, task string) []string {
 	if !filepath.IsAbs(cwd) {
-		return
+		return nil
 	}
 	p, err := locate(cwd)
 	if err != nil {
-		return
+		return nil
 	}
 	var file string
 	if path != "" {
@@ -41,20 +41,25 @@ func notify(out io.Writer, cwd, path, failure string) {
 		}
 		abs, err := filepath.Abs(path)
 		if err != nil {
-			return
+			return nil
 		}
 		file, err = filepath.Rel(p.root, abs)
 		if err != nil || !filepath.IsLocal(file) || strings.Contains(file, "\x00") {
-			return
+			return nil
 		}
 	} else if failure == "" {
-		return
+		return nil
 	}
-	hints, err := p.match(failure, file)
-	if err != nil {
-		return
+	ids := p.encounter(failure, file, task)
+	if out == nil {
+		return ids
 	}
+	hints, _ := p.match(failure, file)
 	for _, hint := range hints {
 		fmt.Fprintln(out, "rkit ·", hint)
 	}
+	return ids
 }
+
+// AgentIssue restricts hook output to the built-in repository vocabulary.
+func AgentIssue(id string) bool { return id != "prefer-tests" && advice[id] != "" }

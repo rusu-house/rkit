@@ -65,7 +65,7 @@ func capture(name string, event object) error {
 	}
 	cwd := str(event["cwd"])
 	v["repo_id"] = memory.RepositoryKey(cwd)
-	memory.Notify(cwd, "", str(v["category"]))
+	memory.Notify(cwd, "", str(v["category"]), memoryTask(event))
 	return core.AppendJSON(filepath.Join(dir, "signals.jsonl"), v, 0666)
 }
 
