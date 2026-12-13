@@ -185,6 +185,7 @@ func (c recheck) ask(cwd, branch, path, note string, record func(string) error) 
 		if err != nil {
 			return nil, err
 		}
+		next["review_since"] = c.since
 		// A pending request must always have a durable coverage record.
 		// An interrupted preparation without a report cannot establish coverage.
 		if err = record(str(next["report_header"])); err != nil {

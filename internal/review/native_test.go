@@ -12,13 +12,16 @@ set -eu
 test "$RKIT_ROLE" = reviewer
 test -z "${HERDR_ENV:-}${HERDR_PANE_ID:-}"
 header=
+patch=
 while IFS= read -r line; do
  case "$line" in
+  "diff --git "*) patch=yes ;;
   "Review review-"*) header=$line ;;
   *artifacts/re-review.md*) echo second > "$HOME/round" ;;
  esac
 done
 test -n "$header"
+test -n "$patch"
 head=$(git rev-parse HEAD)
 case "$0" in
  */claude)
