@@ -6,7 +6,16 @@ import (
 	"testing"
 )
 
+func isolateGitSettings(t *testing.T) {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "config"))
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+}
+
 func TestAdviceDiff(t *testing.T) {
+	isolateGitSettings(t)
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -121,8 +130,7 @@ func TestEffectiveConversions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "config"))
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	isolateGitSettings(t)
 	git := func(args ...string) {
 		if _, err := localGit(root, args...); err != nil {
 			t.Fatal(err)
@@ -141,6 +149,19 @@ func TestEffectiveConversions(t *testing.T) {
 	git("add", ".")
 	git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "initial")
 	p := project{root: root}
+	git("config", "core.eol", "crlf")
+	for _, attr := range []string{"crlf=auto", "text=auto"} {
+		write(".gitattributes", "source "+attr+"\nbinary "+attr+" eol=lf\n")
+		write("binary", "\x01\x02\x03\x04\r\n")
+		for _, content := range []string{"one\r\n", "two\r\n"} {
+			write("source", content)
+			got, e := p.changed(map[string][]string{digest("source"): {"a"}, digest("binary"): {"a"}})
+			if e != nil || got[digest("source")] != (content == "two\r\n") || !got[digest("binary")] {
+				t.Fatal(attr, got, e)
+			}
+		}
+	}
+	write(".gitattributes", "binary text=auto\nraw -crlf\n")
 	for _, setting := range []string{"true", "True", "1", "yes"} {
 		git("config", "--global", "core.autocrlf", setting)
 		write("source", "one\r\n")
