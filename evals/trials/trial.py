@@ -48,9 +48,14 @@ def init(root, case, env):
 
 
 def invoke(repo, env, prompt, model, mode):
+    answer, tokens = message(repo, env, prompt, model, mode)
+    return answer.strip().splitlines()[-1:] == ["DONE"], tokens
+
+
+def message(repo, env, prompt, model, mode, *, read_only=False):
     full = mode == "full"
     # Same filesystem and network policy in all arms, including Bare.
-    perms = {":minimal": "read", str(repo): "write", str(repo/".git"): "read"}
+    perms = {":minimal": "read", str(repo): "read" if read_only else "write", str(repo/".git"): "read"}
     for directory in ["/opt/homebrew/bin", "/opt/homebrew/Cellar", "/opt/homebrew/opt",
                       "/Library/Developer/CommandLineTools"]:
         if Path(directory).is_dir():
@@ -87,7 +92,7 @@ def invoke(repo, env, prompt, model, mode):
     tokens = None
     if all(type(usage.get(k)) is int and usage[k] >= 0 for k in ("input_tokens", "output_tokens")):
         tokens = usage["input_tokens"] + usage["output_tokens"]
-    return messages[-1].strip().splitlines()[-1:] == ["DONE"], tokens
+    return messages[-1], tokens
 
 
 def commit(repo, env):

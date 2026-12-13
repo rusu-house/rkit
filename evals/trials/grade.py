@@ -15,7 +15,10 @@ class GradingError(RuntimeError):
 
 
 def submission(repo, case):
-    manifest = files(case)
+    return candidate(repo, files(case))
+
+
+def candidate(repo, manifest):
     if {p.name for p in repo.iterdir()} - {".git"} != set(manifest):
         return None
     for file, expected in manifest.items():
@@ -32,9 +35,13 @@ def grade(case, data, hidden):
     if data is None or len(data) > 32768:
         return False
     test, expected = oracle(case, hidden)
+    return run_probe(files(case), data, test, expected)
+
+
+def run_probe(manifest, data, test, expected):
     with tempfile.TemporaryDirectory() as name:
         directory = Path(name)
-        for path, contents in files(case).items():
+        for path, contents in manifest.items():
             (directory / path).write_bytes(data if path == "solution.go" else contents)
         (directory / "main.go").write_bytes(test)
         # Ignore all Go settings supplied via the user's toolchain or target tree.
