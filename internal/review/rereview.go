@@ -89,7 +89,11 @@ func (r reviewRun) rereview(a args.Args) error {
 	for _, check := range wanted {
 		path := filepath.Join(check.dir, "artifacts/re-review.md")
 		entry := object{"reviewer": check.ID, "run_dir": check.dir, "round": check.round}
-		response, err := check.ask(cwd, branch, path, note)
+		req := object{"reviewer": check.ID, "run_dir": check.dir, "round": check.round, "since": check.since, "head": head, "at": core.Timestamp()}
+		if over != "" {
+			req["over_limit"] = core.Sanitize(over, 500)
+		}
+		response, err := check.ask(cwd, branch, path, note, func() error { return r.saveCoverage(req, "") })
 		if err != nil {
 			entry["error"] = core.Sanitize(err.Error(), 300)
 		} else {
@@ -100,12 +104,10 @@ func (r reviewRun) rereview(a args.Args) error {
 					entry[key] = v
 				}
 			}
-			req := object{"reviewer": check.ID, "run_dir": check.dir, "round": check.round, "since": check.since, "head": head, "at": core.Timestamp()}
-			if over != "" {
-				req["over_limit"] = core.Sanitize(over, 500)
-			}
-			if err := r.saveCoverage(req, ""); err != nil {
-				entry["error"] = "Request sent but could not be recorded. This round will not count for landing: " + core.Sanitize(err.Error(), 300)
+			if response["external"] == nil {
+				if err := r.saveCoverage(req, ""); err != nil {
+					entry["error"] = "Request sent but could not be recorded. This round will not count for landing: " + core.Sanitize(err.Error(), 300)
+				}
 			}
 		}
 		if entry["error"] != nil {
@@ -117,7 +119,7 @@ func (r reviewRun) rereview(a args.Args) error {
 	return result
 }
 
-func (c recheck) ask(cwd, branch, path, note string) (object, error) {
+func (c recheck) ask(cwd, branch, path, note string, record func() error) (object, error) {
 	guard, err := core.Lock(filepath.Join(c.dir, ".rereview.lock"), true)
 	if err != nil {
 		return nil, err
@@ -173,6 +175,11 @@ func (c recheck) ask(cwd, branch, path, note string) (object, error) {
 		}
 		next, err := externalWorker(dir, str(w["cwd"]), c.head, w)
 		if err != nil {
+			return nil, err
+		}
+		// A pending request must always have a durable coverage record.
+		// An interrupted preparation without a report cannot establish coverage.
+		if err = record(); err != nil {
 			return nil, err
 		}
 		if _, err = run.PrepareExternalReview(dir, rev, brief, next); err != nil {

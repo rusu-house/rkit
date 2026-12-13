@@ -342,10 +342,15 @@ func TestExternalReview(t *testing.T) {
 	submit(1, "判定: 合格 — 対象 "+first)
 	submit(1, header+"\n判定: 合格 — 対象 "+base)
 	submit(1, header+"\n判定: 要修正 — 対象 "+first)
+	submit(1, header+"\n"+header+"-other\n判定: 合格 — 対象 "+first)
+	submit(1, header+"\n判定: 要修正 — 対象 "+first+"\n**R1.1 / 境界 / 必ず直す / sample.txt:1**\n**R2 / 任意 / sample.txt:2**")
 	sample := filepath.Join(str(entry["checkout"]), "sample.txt")
 	write(t, sample, "changed\n")
 	submit(1, header+"\n判定: 合格 — 対象 "+first)
+	s.git(t, "-C", str(entry["checkout"]), "add", "sample.txt")
 	write(t, sample, "change\n")
+	submit(1, header+"\n判定: 合格 — 対象 "+first)
+	s.git(t, "-C", str(entry["checkout"]), "add", "sample.txt")
 	submit(0, header+"\n判定: 要修正 — 対象 "+first+"\n**R1 / 境界 / 必ず直す / `sample.txt:1`**\n失敗します。\n")
 	submit(1, header+"\n判定: 合格 — 対象 "+first)
 	s.gate(t, 1, "finish", parent, "--summary", "unresolved")
@@ -357,6 +362,11 @@ func TestExternalReview(t *testing.T) {
 		t.Fatal(again)
 	}
 	submit(1, header+"\n判定: 合格 — 対象 "+next)
+	submit(1, str(again["report_header"])+"\n"+header+"\n判定: 合格 — 対象 "+next)
+	submit(1, str(again["report_header"])+"\n判定: 要修正 — 対象 "+next+"\n| R1 | 閉じた |\n**R2.1 / 境界 / 必ず直す / sample.txt:1**")
+	if len(array(read(parent, requestsFile)["requests"])) != 1 {
+		t.Fatal("missing coverage for pending request")
+	}
 	submit(0, str(again["report_header"])+"\n判定: 合格 — 対象 "+next+"\n| R1 | 閉じた | 確認した |\n")
 	if result := obj(decode(t, s.gate(t, 0, "finish", parent, "--summary", "verified"))); result["reviewed_head"] != next {
 		t.Fatal(result)
@@ -365,4 +375,13 @@ func TestExternalReview(t *testing.T) {
 		t.Fatal("completed request remains")
 	}
 	s.verifyLand(t, parent, base, next)
+}
+
+func TestExternalReportEvidence(t *testing.T) {
+	head := strings.Repeat("a", 64)
+	text := "判定: 要修正 — 対象 " + head + "\n```text\n**R2 / 任意 / sample.txt:1**\n```\n**R2 / 境界 / 必ず直す / sample.txt:2**"
+	report := parseReport(text, "test", 1)
+	if report.Target != head || len(report.Findings) != 1 || report.Findings[0].Severity != must {
+		t.Fatal(report)
+	}
 }

@@ -22,7 +22,7 @@ const (
 var (
 	conditions     = map[string]string{"目的が未達": must, "普段の操作": must, "境界": must, "特別な条件": should}
 	verdictLine    = regexp.MustCompile(`^[\s\p{Z}>*#-]*(?:(?:DONE|PARTIAL|BLOCKED)[\s\p{Z}]*[—–:：-]+[\s\p{Z}]*)?\**判定[\s\p{Z}*_]*[:：][\s\p{Z}*_]*(合格|要修正|判定不能)\**(?:$|[\s\p{Z}—–（(。、-])`)
-	targetLine     = regexp.MustCompile("対象[\\s\\p{Z}]*[:：]?[\\s\\p{Z}]*`?([0-9a-fA-F]{4,40})")
+	targetLine     = regexp.MustCompile("対象[\\s\\p{Z}]*[:：]?[\\s\\p{Z}]*`?([0-9a-fA-F]{4,})")
 	separator      = regexp.MustCompile(`[\s\p{Z}]+[/—–][\s\p{Z}]+|[\s\p{Z}]*·[\s\p{Z}]*|／|｜|\|`)
 	label          = regexp.MustCompile(`^[A-Z]{1,3}(?:\d{1,4}|\d{0,4}-[A-Z]{0,2}\d{1,3})$`)
 	location       = regexp.MustCompile(`[A-Za-z0-9_./-]+\.[A-Za-z0-9]+:\d+(?:-\d+)?`)
@@ -179,7 +179,19 @@ func parseReport(text, reviewer string, round int) report {
 	var headings []heading
 	detailed := map[string]int{}
 	opening := 0
+	fence := ""
 	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if fence != "" {
+			if strings.HasPrefix(trimmed, fence) && strings.Trim(trimmed, fence[:1]) == "" {
+				fence = ""
+			}
+			continue
+		}
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			fence = trimmed[:len(trimmed)-len(strings.TrimLeft(trimmed, trimmed[:1]))]
+			continue
+		}
 		if r.Verdict == "" && opening < 5 && strings.TrimSpace(line) != "" && !strings.HasPrefix(line, "# ") {
 			opening++
 			if m := verdictLine.FindStringSubmatch(line); m != nil {

@@ -61,18 +61,22 @@ func (r reviewRun) importExternal(a args.Args) error {
 		return errors.New("Review report exceeds 50000 characters")
 	}
 	body = core.Sanitize(body, 50000)
-	report := parseReport(body, str(w["kind"]), 1)
+	verdict, _, _ := strings.Cut(body, "\n")
+	if !verdictLine.MatchString(verdict) || !targetLine.MatchString(verdict) {
+		return refuse("The line immediately after report_header must give the verdict and target commit")
+	}
+	report := parseReport(body, str(w["kind"]), len(rounds(r.dir))+1)
 	head := str(w["head"])
 	if report.Verdict == "" || len(report.Target) < 7 || !strings.HasPrefix(head, report.Target) || !fullSHA.MatchString(head) {
 		return refuse("Include a verdict and the target commit, e.g. 判定: 合格 — 対象 %s", clip(head, 12))
 	}
-	if report.Verdict == "要修正" && len(report.Findings) == 0 && len(report.Closures) == 0 {
+	if report.Verdict == "要修正" && !r.actionable(report) {
 		return refuse("Include the findings in the requested format before importing a change request")
 	}
 	if value(str(w["cwd"]), "rev-parse", "HEAD") != head {
 		return refuse("External checkout HEAD differs from the review request")
 	}
-	if _, err := git(str(w["cwd"]), "diff", "--quiet", "--no-ext-diff", "--ignore-submodules=none", "HEAD", "--"); err != nil {
+	if edits, err := git(str(w["cwd"]), "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=none"); err != nil || len(edits) > 0 {
 		return refuse("Review checkout has tracked edits or cannot be verified")
 	}
 	return core.AtomicText(filepath.Join(r.dir, "report.md"), []byte("# "+header+"\n\n"+body+"\n"))
@@ -91,7 +95,8 @@ func (r reviewRun) pending() error {
 		}
 		w := obj(status["worker"])
 		if status["state"] != "waiting" || w["external"] != true || str(w["report_header"]) == "" {
-			return refuse("Incomplete assignment for %s. Inspect the session before starting a new review", slot.RunID)
+			entries = append(entries, object{"run_id": slot.RunID, "run_dir": slot.dir, "error": "Incomplete assignment. Inspect the session before starting a new review"})
+			continue
 		}
 		brief := "run.json"
 		if obj(status["followup_request"])["delivery"] == "external" {
@@ -103,4 +108,34 @@ func (r reviewRun) pending() error {
 	}
 	emit(object{"review_run": r.dir, "reviewers": entries}, true)
 	return nil
+}
+
+// An optional suggestion cannot account for a request for changes. On a
+// follow-up an explicitly open, previously recorded blocker also qualifies.
+func (r reviewRun) actionable(report report) bool {
+	for _, f := range report.Findings {
+		if f.Severity == must {
+			return true
+		}
+	}
+	if len(report.Closures) == 0 {
+		return false
+	}
+	ledger := load(str(r.spec["parent_run_dir"])).build()
+	for _, rv := range ledger.Reviewers {
+		if rv.dir != r.dir {
+			continue
+		}
+		for _, c := range report.Closures {
+			if c.Status != open {
+				continue
+			}
+			for _, f := range ledger.Findings {
+				if f.Severity == must && f.Reviewer == rv.ID && (c.ID == f.ID || c.ID == strings.TrimPrefix(f.ID, rv.ID+"-")) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
