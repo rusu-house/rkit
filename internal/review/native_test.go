@@ -300,3 +300,47 @@ func TestShipRenameFix(t *testing.T) {
 		t.Fatal(msg)
 	}
 }
+
+func TestShipIndependentFixes(t *testing.T) {
+	s := shipFixture(t)
+	s.git(t, "branch", "release")
+	s.git(t, "branch", "unfixed")
+	s.git(t, "branch", "backport")
+	ship := func(code int) string {
+		out, _ := s.invoke(t, code, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+		return out
+	}
+	shipVerdict(t, s, false)
+	parent := str(obj(decode(t, ship(1)))["review_run"])
+	shipVerdict(t, s, true)
+	for _, branch := range []string{"feature", "release", "backport"} {
+		s.git(t, "switch", branch)
+		fix := s.commit(t, "repair "+branch)
+		s.gate(t, 0, "dispose", parent, "claude-R1", "--fixed", fix)
+		ship(0)
+		if branch == "release" {
+			b, e := os.ReadFile(filepath.Join(s.root, "claude-prompt"))
+			if e != nil || !strings.Contains(string(b), "claude-R1") || !strings.Contains(string(b), fix) {
+				t.Fatal("review did not cover independent fix", e)
+			}
+		}
+	}
+	s.git(t, "switch", "release")
+	ship(0)
+	s.git(t, "switch", "unfixed")
+	ship(1)
+}
+
+func TestShipWithoutOriginHEAD(t *testing.T) {
+	s := shipFixture(t)
+	s.git(t, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+	old := "feature"
+	for _, next := range []string{"one", "two", "three", "four"} {
+		s.invoke(t, 0, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+		s.git(t, "update-ref", "refs/remotes/origin/main", "HEAD")
+		s.git(t, "switch", "-c", next, "origin/main")
+		s.git(t, "branch", "-d", old)
+		s.commit(t, next)
+		old = next
+	}
+}

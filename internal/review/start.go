@@ -88,6 +88,7 @@ type request struct {
 	diff
 	human                              object
 	root, pane, session, over, context string
+	forkChecks                         string
 	team                               []object
 	focus                              []string
 }

@@ -127,14 +127,22 @@ func (r reviewRun) covered() string {
 const reviewLimit = 3
 
 func counted(root, cwd, branch, head string) (reviewRun, int) {
+	base := baseRef(cwd, "")
+	if base == "" {
+		base = value(cwd, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/main")
+	}
+	return countedFrom(root, cwd, branch, head, base)
+}
+
+func countedFrom(root, cwd, branch, head, base string) (reviewRun, int) {
 	var latest reviewRun
 	done := 0
-	base := baseRef(cwd, "")
 	for _, r := range repositoryReviews(root) {
-		if r.trigger["branch"] != branch && (r.spec["cwd"] != cwd || !ancestor(cwd, str(r.trigger["head"]), head) || ancestor(cwd, str(r.trigger["head"]), base) || r.branch() != branch) {
+		start := str(r.trigger["head"])
+		if !ancestor(cwd, start, head) || r.merged(cwd, reviewedHead(r.dir, r.trigger), base) {
 			continue
 		}
-		if !ancestor(cwd, str(r.trigger["head"]), head) || r.merged(cwd, reviewedHead(r.dir, r.trigger), base) {
+		if r.trigger["branch"] != branch && (r.spec["cwd"] != cwd || ancestor(cwd, start, base) || r.branch() != branch) {
 			continue
 		}
 		most := 0

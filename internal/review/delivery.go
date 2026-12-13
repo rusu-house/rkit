@@ -115,9 +115,13 @@ func Delivery(cwd, branch, base, head, repo, context string, human object) (stri
 	for range q.team {
 		q.focus = append(q.focus, "read")
 	}
-	r, done := counted(q.root, cwd, branch, head)
-	if err = otherBlockers(q.root, cwd, base, head, r.dir); err != nil {
+	r, done := countedFrom(q.root, cwd, branch, head, base)
+	q.forkChecks, err = forkChecks(q.root, cwd, base, head, r.dir, q.team)
+	if err != nil {
 		return "", err
+	}
+	if q.forkChecks != "" {
+		q.context += "\nVerify each inherited must-fix on this branch. Only pass if every listed issue is fixed:\n" + q.forkChecks
 	}
 	if r.dir != "" && read(r.dir, "status.json")["state"] != "completed" {
 		if !q.matches(r) {
@@ -146,7 +150,7 @@ func Delivery(cwd, branch, base, head, repo, context string, human object) (stri
 		}
 		r = load(filepath.Join(q.root, id))
 	}
-	if err = otherBlockers(q.root, cwd, base, head, r.dir); err != nil {
+	if err = r.checkForks(q.root, cwd, base, head); err != nil {
 		return "", err
 	}
 	if err = r.approved(head); err != nil {
@@ -166,7 +170,7 @@ func Delivery(cwd, branch, base, head, repo, context string, human object) (stri
 
 func CheckDelivery(dir, cwd, branch, base, head, repo string) error {
 	r := load(dir)
-	if err := otherBlockers(Ledger(repo), cwd, base, head, dir); err != nil {
+	if err := r.checkForks(Ledger(repo), cwd, base, head); err != nil {
 		return err
 	}
 	records, _ := ExactReviews([]string{Ledger(repo)}, cwd, head, base)
@@ -208,7 +212,25 @@ func (q request) resume(r reviewRun) error {
 	return nil
 }
 
-func otherBlockers(root, cwd, base, head, except string) error {
+func (r reviewRun) checkForks(root, cwd, base, head string) error {
+	var team []object
+	for _, seat := range array(r.trigger["reviewer_slots"]) {
+		team = append(team, obj(obj(seat)["routing"]))
+	}
+	required, err := forkChecks(root, cwd, base, head, r.dir, team)
+	if err != nil {
+		return err
+	}
+	if required != str(r.trigger["fork_checks"]) {
+		return errors.New("Cross-branch findings changed. Rerun pr ship")
+	}
+	return nil
+}
+
+// A separate fork cannot use another branch's confirmation. Include the
+// issue and its reachable fix in a fresh request to the original reviewer.
+func forkChecks(root, cwd, base, head, except string, team []object) (string, error) {
+	var checks strings.Builder
 	for _, other := range repositoryReviews(root) {
 		if other.dir == except || other.trigger["base_sha"] != base || !ancestor(cwd, str(other.trigger["head"]), head) {
 			continue
@@ -234,10 +256,55 @@ func otherBlockers(root, cwd, base, head, except string) error {
 			return true
 		})
 		for _, b := range relevant.blockers() {
-			if b.Code == "open-must-fix" || b.Code == "unconfirmed-fix" {
-				return errors.New(explain(other.dir, []reason{b}))
+			if b.Code == "open-must-fix" {
+				return "", errors.New(explain(other.dir, []reason{b}))
+			}
+			if b.Code != "unconfirmed-fix" {
+				continue
+			}
+			for _, id := range b.Findings {
+				for _, f := range relevant.Findings {
+					if f.ID != id {
+						continue
+					}
+					fix := reachableFix(obj(f.Disposition), cwd, str(other.trigger["head"]), head)
+					if fix == "" {
+						return "", fmt.Errorf("Unverified fixes: record the fix on this branch with rkit review dispose %s %s --fixed COMMIT", other.dir, id)
+					}
+					if !sameReviewer(other, f.Reviewer, team) {
+						return "", fmt.Errorf("Restore the original reviewer for %s in %s", id, other.dir)
+					}
+					fmt.Fprintf(&checks, "%s %s %s %s %s (fix %s)\n", filepath.Base(other.dir), id, f.Location, f.Condition, f.Summary, fix)
+				}
 			}
 		}
 	}
-	return nil
+	return checks.String(), nil
+}
+
+func reachableFix(disposition object, cwd, start, head string) string {
+	fixes := append(array(disposition["previous_fixes"]), disposition["value"])
+	for i := len(fixes) - 1; i >= 0; i-- {
+		fix := str(fixes[i])
+		if fullSHA.MatchString(fix) && fix != start && ancestor(cwd, start, fix) && ancestor(cwd, fix, head) {
+			return fix
+		}
+	}
+	return ""
+}
+
+func sameReviewer(r reviewRun, who string, team []object) bool {
+	slots := array(r.trigger["reviewer_slots"])
+	for i, rv := range r.reviewers() {
+		if rv.ID != who || i >= len(slots) {
+			continue
+		}
+		original := obj(obj(slots[i])["routing"])
+		for _, route := range team {
+			if original["kind"] == route["kind"] && original["model"] == route["model"] && original["effort"] == route["effort"] {
+				return true
+			}
+		}
+	}
+	return false
 }

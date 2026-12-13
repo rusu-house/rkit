@@ -70,11 +70,22 @@ func (l *ledger) dispose(ids []string, kind, value string) error {
 		}
 		return fmt.Errorf("Unknown finding IDs: %s. Available: %s", strings.Join(unknown, ", "), strings.Join(known, ", "))
 	}
-	entry := object{"kind": kind, "value": core.Sanitize(value, 500), "at": core.Timestamp()}
 	for _, f := range l.Findings {
-		if slices.Contains(ids, f.ID) {
-			f.Disposition = entry
+		if !slices.Contains(ids, f.ID) {
+			continue
 		}
+		entry := object{"kind": kind, "value": core.Sanitize(value, 500), "at": core.Timestamp()}
+		// Recording a fix on a sibling branch must not discard earlier fixes.
+		if prev := obj(f.Disposition); kind == "fixed" && prev["kind"] == "fixed" {
+			previous := array(prev["previous_fixes"])
+			if old := str(prev["value"]); old != value && fullSHA.MatchString(old) && !slices.Contains(previous, any(old)) {
+				previous = append(previous, old)
+			}
+			if len(previous) > 0 {
+				entry["previous_fixes"] = previous
+			}
+		}
+		f.Disposition = entry
 	}
 	return nil
 }
