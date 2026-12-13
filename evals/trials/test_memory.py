@@ -34,7 +34,7 @@ class MemoryReplay(TestCase):
                    GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
         parent = home/"outer"
         subprocess.run(["git", "init", "-q", "--template=", parent], env=env, check=True)
-        repo, other = parent/"task", home/"other"
+        repo, other = parent/"task", parent/"other"
         for root in (repo, other):
             subprocess.run(["git", "init", "-q", "--template=", root], env=env, check=True)
             (root/"solution.go").write_bytes(START["retry"])
@@ -140,10 +140,22 @@ class MemoryReplay(TestCase):
         for hook in ("memory-failure", "codex-hook"):
             self.assertEqual(cli(hook, event=npm), {})
         self.assertEqual(cli("memory", "export"), before)
-        (repo/"package.json").write_text('{"scripts":{"test":"exit 1"}}')
+        (repo/"package.json").write_text('{"scripts":{"test":"node --test"}}')
         for hook in ("memory-failure", "codex-hook"):
             self.assertEqual(cli(hook, event=npm)["hookSpecificOutput"]["additionalContext"], lookup)
         before = cli("memory", "export")
+        child = repo/"member"
+        subprocess.run(["git", "init", "-q", "--template=", child], env=env, check=True)
+        (child/"package.json").write_text('{"scripts":{"test":"exit 1"}}')
+        (repo/"package.json").write_text('{"workspaces":["member"],"scripts":{"test":"node --test"}}')
+        (repo/".npmrc").write_text("workspaces=true\n")
+        (repo/"Cargo.toml").write_text('[workspace]\nmembers=["member"]\n')
+        (child/"Cargo.toml").write_text('[package]\nname="member"\nversion="0.1.0"\n')
+        for command in ("npm test", "cargo test"):
+            for hook, event in (("memory-failure", failed), ("codex-hook", codex)):
+                workspace = dict(event, session_id="workspace", tool_input={"command":command})
+                self.assertEqual(cli(hook, event=workspace), {})
+        self.assertEqual(cli("memory", "export"), before)
         for args in ({"command": "cd ../other && go test"}, {"command": "cd absent && go test"},
                      {"command": "go test && cat absent"}, {"command": "go test", "workdir": str(other)},
                      {"command": "npm --prefix ../other test"}):

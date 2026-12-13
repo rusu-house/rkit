@@ -31,7 +31,19 @@ func memoryContext(event object, path, category string) []string {
 
 // Only attribute single, local checks to the hook's repository. The wider
 // heuristic for unverified signals also accepts wrappers and compound commands.
-var localCheck = regexp.MustCompile(`^(go (test|vet|build)( \./\.\.\.)?|cargo (test|clippy|check|build)|(npm|pnpm|bun|yarn) (run )?(test|build|lint|typecheck)|make (check|test|build|lint|typecheck)|pytest|python3? -m (pytest|unittest)|tsc( --noEmit)?)$`)
+var localCheck = regexp.MustCompile(`^(go (test|vet|build)( \./\.\.\.)?|cargo (test|clippy|check|build)|npm (run )?(test|build|lint|typecheck)|pytest|python3? -m (pytest|unittest)|tsc( --noEmit)?)$`)
+
+func manifest(cwd, name string) []byte {
+	path := filepath.Join(cwd, name)
+	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() || info.Size() > 1<<20 {
+		return nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	return data
+}
 
 // Tools that search parents for a project can otherwise attribute an
 // enclosing repository's failure to a nested checkout.
@@ -42,16 +54,35 @@ func localTarget(cwd, cmd string) bool {
 	tool, _, _ := strings.Cut(cmd, " ")
 	var files []string
 	switch tool {
-	case "npm", "pnpm", "yarn", "bun":
-		files = []string{"package.json"}
+	case "npm":
+		// A workspace or a script that dispatches other commands cannot be
+		// attributed from the hook's working directory alone.
+		data := manifest(cwd, "package.json")
+		raw, err := core.DecodeJSON(data)
+		pkg := obj(raw)
+		if _, workspace := pkg["workspaces"]; err != nil || workspace {
+			return false
+		}
+		scripts := obj(pkg["scripts"])
+		name := cmd[strings.LastIndexByte(cmd, ' ')+1:]
+		if scripts["pre"+name] != nil || scripts["post"+name] != nil {
+			return false
+		}
+		switch str(scripts[name]) {
+		case "jest", "vitest", "vitest run", "node --test", "tsc", "tsc --noEmit", "eslint .":
+			return true
+		}
+		return false
 	case "cargo":
-		files = []string{"Cargo.toml"}
+		data := strings.ToLower(string(manifest(cwd, "Cargo.toml")))
+		return strings.Contains(data, "[package]") && !strings.Contains(data, "workspace")
 	case "go":
-		files = []string{"go.mod", "go.work"}
+		if _, err := os.Lstat(filepath.Join(cwd, "go.work")); !os.IsNotExist(err) {
+			return false
+		}
+		files = []string{"go.mod"}
 	case "tsc":
 		files = []string{"tsconfig.json"}
-	case "make":
-		files = []string{"Makefile", "makefile", "GNUmakefile"}
 	case "pytest", "python", "python3":
 		files = []string{"pytest.ini", "pyproject.toml", "setup.cfg", "tox.ini"}
 	}
