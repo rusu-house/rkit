@@ -24,7 +24,7 @@ while IFS= read -r line; do
 done
 test -n "$header"
 test -n "$patch"
-head=$(git rev-parse HEAD)
+head=$(GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git rev-parse HEAD)
 case "$0" in
  */claude)
    echo run >> "$HOME/claude-count"

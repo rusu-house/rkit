@@ -18,7 +18,12 @@ import (
 func TestCodexReviewShell(t *testing.T) {
 	dir := resolved(t.TempDir())
 	tree := filepath.Join(dir, "checkout")
-	if err := exec.Command("git", "init", "--template=", "-q", tree).Run(); err != nil {
+	git := func(args ...string) *exec.Cmd {
+		cmd := exec.Command("git", args...)
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null"}
+		return cmd
+	}
+	if err := git("init", "--template=", "-q", tree).Run(); err != nil {
 		t.Fatal(err)
 	}
 	// The prompt alone cannot supply the answer. The reviewer must read
@@ -30,7 +35,7 @@ func TestCodexReviewShell(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(tree, "probe.txt"), []byte(token+"\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	want, err := exec.Command("git", "-C", tree, "hash-object", "probe.txt").Output()
+	want, err := git("-C", tree, "hash-object", "probe.txt").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
