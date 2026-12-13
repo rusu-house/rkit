@@ -356,11 +356,33 @@ func TestExternalReview(t *testing.T) {
 	s.gate(t, 1, "finish", parent, "--summary", "unresolved")
 	next := s.commit(t, "fixed")
 	s.gate(t, 0, "dispose", parent, "claude-R1", "--fixed", next)
+	// Simulate an interrupted archive: the previous answer is in both places.
+	archive := filepath.Join(child, "followups", "interrupted")
+	for _, name := range []string{"report.md", "status.json"} {
+		data, err := os.ReadFile(filepath.Join(child, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(archive, name), string(data))
+	}
+	if n := len(rounds(child)); n != 1 {
+		t.Fatalf("duplicate report: %d", n)
+	}
 	asked := obj(decode(t, s.gate(t, 0, "rereview", parent)))
 	again := obj(array(asked["reviewers"])[0])
 	if obj(pending()[0])["report_header"] != again["report_header"] || again["report_header"] == header || !regular(str(again["brief"])) {
 		t.Fatal(again)
 	}
+	// The child has a new assignment but an old report may still exist.
+	old, err := os.ReadFile(filepath.Join(archive, "report.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(child, "report.md"), string(old))
+	if n := len(rounds(child)); n != 1 {
+		t.Fatalf("stale report: %d", n)
+	}
+	s.gate(t, 1, "finish", parent, "--summary", "not yet")
 	submit(1, header+"\n判定: 合格 — 対象 "+next)
 	submit(1, str(again["report_header"])+"\n"+header+"\n判定: 合格 — 対象 "+next)
 	submit(1, str(again["report_header"])+"\n判定: 要修正 — 対象 "+next+"\n| R1 | 閉じた |\n**R2.1 / 境界 / 必ず直す / sample.txt:1**")
@@ -383,5 +405,15 @@ func TestExternalReportEvidence(t *testing.T) {
 	report := parseReport(text, "test", 1)
 	if report.Target != head || len(report.Findings) != 1 || report.Findings[0].Severity != must {
 		t.Fatal(report)
+	}
+}
+
+func TestFindingsAroundExamples(t *testing.T) {
+	for _, prefix := range []string{"", "- ", "1. ", "> ", "* "} {
+		text := "判定: 要修正 — 対象 abcdef1\n**R1 / 境界 / 必ず直す / a.go:1**\n" + prefix + "```sh\n**R2 / 任意 / demo.go:1**\n  ```\n**R2 / 境界 / 必ず直す / a.go:2**"
+		got := parseReport(text, "test", 1)
+		if len(got.Findings) != 2 || got.Findings[1].Severity != must {
+			t.Fatal(prefix, got)
+		}
 	}
 }

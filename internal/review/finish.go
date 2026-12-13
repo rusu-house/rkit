@@ -95,8 +95,12 @@ func (r reviewRun) finish(a args.Args) error {
 				return refusal(explain(r.dir, reasons))
 			}
 		}
+		covered := r.covered()
+		if r.trigger["external"] == true && (covered == "" || covered != r.tip()) {
+			return refuse("External reviews do not cover the current commit. Check pending requests and run review rereview.")
+		}
 		summary := r.atFinish(unverified)
-		result["findings"], result["reviewed_head"] = summary, r.covered()
+		result["findings"], result["reviewed_head"] = summary, covered
 		if a.Has("--unverified") && summary["error"] != nil {
 			return refuse("Cannot finish review. Failed to record --unverified reason: %s", summary["error"])
 		}

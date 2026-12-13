@@ -173,25 +173,37 @@ func parseHeading(line string) item {
 	return f
 }
 
+var fenceStart = regexp.MustCompile("^(?:>[ \t]*)*(?:(?:[-+*]|[0-9]+[.)])[ \t]+)?(```+|~~~+)")
+
+// Ignore examples only after a matching closing fence. An unmatched fence
+// must never hide all remaining findings.
+func skipExamples(lines []string) {
+	start := -1
+	fence := ""
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if start < 0 {
+			if m := fenceStart.FindStringSubmatch(trimmed); m != nil {
+				start, fence = i, m[1]
+			}
+			continue
+		}
+		end := strings.TrimLeft(trimmed, "> \t")
+		if strings.HasPrefix(end, fence) && strings.Trim(end, fence[:1]) == "" {
+			clear(lines[start : i+1])
+			start = -1
+		}
+	}
+}
+
 func parseReport(text, reviewer string, round int) report {
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	r := report{Closures: []mark{}, Findings: []item{}, Notes: []object{}}
 	var headings []heading
 	detailed := map[string]int{}
 	opening := 0
-	fence := ""
+	skipExamples(lines)
 	for i, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if fence != "" {
-			if strings.HasPrefix(trimmed, fence) && strings.Trim(trimmed, fence[:1]) == "" {
-				fence = ""
-			}
-			continue
-		}
-		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
-			fence = trimmed[:len(trimmed)-len(strings.TrimLeft(trimmed, trimmed[:1]))]
-			continue
-		}
 		if r.Verdict == "" && opening < 5 && strings.TrimSpace(line) != "" && !strings.HasPrefix(line, "# ") {
 			opening++
 			if m := verdictLine.FindStringSubmatch(line); m != nil {

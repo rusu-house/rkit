@@ -93,7 +93,7 @@ func (r reviewRun) rereview(a args.Args) error {
 		if over != "" {
 			req["over_limit"] = core.Sanitize(over, 500)
 		}
-		response, err := check.ask(cwd, branch, path, note, func() error { return r.saveCoverage(req, "") })
+		response, err := check.ask(cwd, branch, path, note, func(header string) error { req["report_header"] = header; return r.saveCoverage(req, "") })
 		if err != nil {
 			entry["error"] = core.Sanitize(err.Error(), 300)
 		} else {
@@ -119,7 +119,7 @@ func (r reviewRun) rereview(a args.Args) error {
 	return result
 }
 
-func (c recheck) ask(cwd, branch, path, note string, record func() error) (object, error) {
+func (c recheck) ask(cwd, branch, path, note string, record func(string) error) (object, error) {
 	guard, err := core.Lock(filepath.Join(c.dir, ".rereview.lock"), true)
 	if err != nil {
 		return nil, err
@@ -179,7 +179,7 @@ func (c recheck) ask(cwd, branch, path, note string, record func() error) (objec
 		}
 		// A pending request must always have a durable coverage record.
 		// An interrupted preparation without a report cannot establish coverage.
-		if err = record(); err != nil {
+		if err = record(str(next["report_header"])); err != nil {
 			return nil, err
 		}
 		if _, err = run.PrepareExternalReview(dir, rev, brief, next); err != nil {
