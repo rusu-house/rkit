@@ -115,3 +115,46 @@ func TestAdviceDiffRejectsLinkedParent(t *testing.T) {
 		t.Fatal("followed linked parent")
 	}
 }
+
+func TestEffectiveConversions(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "config"))
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	git := func(args ...string) {
+		if _, err := localGit(root, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(name, data string) {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("init", "-q")
+	write("source", "one\n")
+	write("binary", "\x01\x02\x03\x04\n")
+	write("raw", "one\n")
+	write(".gitattributes", "binary text=auto\nraw -crlf\n")
+	git("add", ".")
+	git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "initial")
+	p := project{root: root}
+	for _, setting := range []string{"true", "True", "1", "yes"} {
+		git("config", "--global", "core.autocrlf", setting)
+		write("source", "one\r\n")
+		write("binary", "\x01\x02\x03\x04\r\n")
+		write("raw", "one\r\n")
+		want := map[string][]string{digest("source"): {"a"}, digest("raw"): {"a"}, digest("binary"): {"a"}}
+		got, e := p.changed(want)
+		if e != nil || got[digest("source")] || !got[digest("raw")] || !got[digest("binary")] {
+			t.Fatal(setting, got, e)
+		}
+		write("source", "two\r\n")
+		got, e = p.changed(want)
+		if e != nil || !got[digest("source")] {
+			t.Fatal(e, got)
+		}
+	}
+}

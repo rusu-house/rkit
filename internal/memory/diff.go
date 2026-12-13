@@ -145,18 +145,41 @@ func (entry gitEntry) matches(root, path string) bool {
 // Reproduce Git's built-in CRLF conversion without invoking repository filters.
 // The normalized length must precede the contents in the Git blob hash.
 func (entry gitEntry) matchesText(repo, path string, f *os.File, h hash.Hash, size int64) bool {
-	attrs, err := localGit(repo, "check-attr", "-z", "text", "eol", "--", path)
+	attrs, err := localGit(repo, "check-attr", "-z", "text", "eol", "crlf", "--", path)
 	parts := strings.Split(attrs, "\x00")
-	if err != nil || len(parts) != 7 || parts[2] == "unset" {
+	if err != nil || len(parts) != 10 {
 		return false
 	}
-	if parts[2] == "unspecified" && parts[5] != "crlf" && parts[5] != "lf" {
-		setting, _ := localGit(repo, "config", "core.autocrlf")
-		if setting != "true" && setting != "input" {
+	text, eol := parts[2], parts[5]
+	if text == "unspecified" {
+		switch parts[8] {
+		case "unset":
+			return false
+		case "input", "set":
+			text = "set"
+		}
+	}
+	if text == "unset" {
+		return false
+	}
+	auto := text == "auto" || text == "unspecified" && eol != "crlf" && eol != "lf"
+	if auto {
+		if text != "auto" {
+			setting, _ := localGit(repo, "config", "--bool", "core.autocrlf")
+			if setting != "true" {
+				raw, _ := localGit(repo, "config", "core.autocrlf")
+				if !strings.EqualFold(raw, "input") {
+					return false
+				}
+			}
+		}
+		// Ask Git for its binary classification, without applying filters.
+		stats, err := localGit(repo, "ls-files", "--eol", "-z", "--", ":(literal)"+path)
+		fields := strings.Fields(stats)
+		if err != nil || len(fields) < 2 || fields[1] == "w/-text" || fields[0] == "i/crlf" || fields[0] == "i/mixed" {
 			return false
 		}
 	}
-	auto := parts[2] == "auto" || parts[2] == "unspecified" && parts[5] == "unspecified"
 	n, err := normalizedLength(f, io.Discard, auto)
 	if err != nil || n >= size {
 		return false

@@ -151,3 +151,20 @@ func TestEditKeepsEventRepository(t *testing.T) {
 		t.Fatal(code, out, err, e)
 	}
 }
+
+func TestMissingEditOrigin(t *testing.T) {
+	root := t.TempDir()
+	exe := filepath.Join(root, "capture")
+	file := filepath.Join(root, "saved")
+	t.Setenv("EVENT_PATH", file)
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\nif [ \"$1\" = post-edit-format ]; then /bin/cat > \"$EVENT_PATH\"; fi\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"relative.txt", filepath.Join(root, "absolute.txt")} {
+		_, _, err := serial(exe, nil, object{"hook_event_name": "PostToolUse", "tool_name": "apply_patch", "tool_input": object{"command": "*** Update File: " + path}})
+		event, e := core.Object(file)
+		if err != nil || e != nil || str(event["cwd"]) != "" {
+			t.Fatal(err, e, event)
+		}
+	}
+}
