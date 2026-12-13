@@ -172,7 +172,7 @@ func launch(args []string) (int, error) {
 	if err := config.Require(selected["agent"]); err != nil {
 		return 2, err
 	}
-	native, model, pane, err := l.native(selected)
+	native, _, pane, err := l.native(selected)
 	if err != nil {
 		return 2, err
 	}
@@ -217,10 +217,7 @@ func launch(args []string) (int, error) {
 		if err != nil {
 			return 2, err
 		}
-		check := exec.Command(self, probe)
-		if model != "" {
-			check.Args = append(check.Args, model)
-		}
+		check := exec.Command(self, probe, "--local")
 		check.Stdin, check.Stdout, check.Stderr = os.Stdin, os.Stdout, os.Stderr
 		if err := check.Run(); err != nil {
 			if e, ok := err.(*exec.ExitError); ok {

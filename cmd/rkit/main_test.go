@@ -224,7 +224,7 @@ run-state run-inbox worker-guide run-lifecycle stop-run-guard
 dispatch-worker herdr-layout harness-config codex-hook codex-ready claude-channel
 advisor advisor-hook mcp-read-gate worker-write-gate worker-tools
 land review-gate post-pr-created resume-runs pr-watch
-resume config session inbox worker review pr layout`
+resume config session inbox worker review pr layout doctor`
 	got := invoke(t, t.TempDir(), candidate, "", "--list-commands")
 	if got.code != 0 || got.stderr != "" || got.stdout != strings.Join(strings.Fields(want), "\n")+"\n" {
 		t.Fatalf("unexpected command surface: %+v", got)

@@ -1,4 +1,4 @@
-# 公開版の既定ブランチは preview。初回コミットも含め、現在の履歴全体を検査する。
+# 公開版の既定ブランチは main。初回コミットも含め、現在の履歴全体を検査する。
 export RANGE ?= HEAD
 
 # 検査の一覧は go run ./cmd/check check --list で確認できる。

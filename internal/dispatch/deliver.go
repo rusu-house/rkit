@@ -29,7 +29,7 @@ func readiness(w object, role string) error {
 	}
 	argv := []string{adapter.Lookup(str(w["kind"])).Ready}
 	if model := str(w["model"]); model != "" {
-		argv = append(argv, model)
+		argv = append(argv, "--model", model)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
