@@ -248,6 +248,7 @@ func stats(o options) (obj, error) {
 		}
 		t.since = since
 	}
+	var tasks taskTotals
 	for _, dir := range runDirs(root) {
 		r, e := readRun(dir)
 		if e != nil {
@@ -257,7 +258,11 @@ func stats(o options) (obj, error) {
 		if e != nil {
 			continue
 		}
-		t.count(r, s, events(dir), now)
+		log := events(dir)
+		t.count(r, s, log, now)
+		if measuredTask(r, s) && t.inside(r["created_at"]) {
+			tasks.add(measure(r, s, log))
+		}
 	}
 	var gaps []gap
 	held, left := 0, 0
@@ -301,6 +306,9 @@ func stats(o options) (obj, error) {
 	}
 	t.outcomes["stuck"], t.outcomes["stuck_with_options_unprompted"] = t.stuck, t.withOptions
 	result := obj{"window_days": days, "runs": obj{"execution": t.execution, "coordination": t.coordination}, "reports": t.reports.report("handoff"), "questions": t.questions.report("handoff"), "outcomes": t.outcomes, "stalls": stalls, "gaps": mergeGaps(gaps), "coordinator_stops": obj{"held": held, "left": left}, "components": components, "durations": durations, "now": obj{"parents_unintegrated_over_7_days": t.unintegrated, "running_silent_over_60_minutes": t.silent}}
+	if tasks.total > 0 {
+		result["tasks"] = tasks.report()
+	}
 	if t.observations != nil {
 		result["observe"] = t.observations
 	}

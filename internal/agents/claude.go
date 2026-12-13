@@ -186,6 +186,7 @@ func (l launch) declared(name, target string) (string, error) {
 
 func init() {
 	workers.Register(adapter.Claude, workerAdapter{
+		usageEvent: "result",
 		batch: func(a []string) []string {
 			return append(a, "--print", "--output-format", "json", "--no-session-persistence", "--strict-mcp-config", "--setting-sources", "user")
 		}, report: claudeReport, permissions: launch.claude, environment: func(prepared bool) (map[string]string, error) {

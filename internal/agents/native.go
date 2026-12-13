@@ -34,6 +34,10 @@ var ErrTemporary = errors.New("Temporary agent CLI failure")
 // RunNative uses the same generated role permissions as an interactive worker.
 // Only the final message crosses the process boundary into the session log.
 func RunNative(ctx context.Context, route object, dir, repo string, w object, prompt string) (string, error) {
+	return RunMetered(ctx, route, dir, repo, w, prompt, dir)
+}
+
+func RunMetered(ctx context.Context, route object, dir, repo string, w object, prompt, ledger string) (string, error) {
 	kind := str(route["kind"])
 	host, err := workers.Require(kind)
 	if err != nil || host.batch == nil || host.report == nil || truth(route["settings"]) || truth(route[adapter.Lookup(kind).ChannelKey]) {
@@ -73,7 +77,13 @@ func RunNative(ctx context.Context, route object, dir, repo string, w object, pr
 		return err
 	}
 	cmd.WaitDelay = 2 * time.Second
+	started := time.Now()
 	err = cmd.Run()
+	// Usage is observational only. Never write raw model output to the ledger.
+	usage := nativeUsage(kind, out.buf.Bytes(), out.overflow || err != nil)
+	usage["duration_ms"] = time.Since(started).Milliseconds()
+	usage["kind"] = kind
+	_ = core.AppendEvent(ledger, "native.usage", "runtime", usage, 0600)
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}

@@ -239,7 +239,7 @@ func initRecord(dir string, o options, policy obj) (bool, error) {
 	if m == "coordination" {
 		summary, action = "No child sessions registered", "create child sessions"
 	}
-	r := obj{"schema_version": 2, "run_id": id, "mode": m, "parent_run_dir": parent, "parent_run_id": parentID, "kind": o.text("--kind"), "objective": o.text("--objective"),
+	r := obj{"schema_version": 2, "run_id": id, "mode": m, "parent_run_dir": parent, "parent_run_id": parentID, "kind": o.text("--kind"), "delivery_tag_supported": true, "objective": o.text("--objective"),
 		"acceptance_criteria": o.all("--acceptance"), "cwd": cwd, "coordinator": obj{"pane_id": o.text("--coordinator-pane"), "session_id": o.text("--session-id")},
 		"retry_policy": obj{"max_attempts": o.number("--max-attempts", 3)}, "trigger": trigger, "created_at": at}
 	if o.has("--check") {
@@ -251,6 +251,9 @@ func initRecord(dir string, o options, policy obj) (bool, error) {
 	s = obj{"schema_version": 2, "run_id": id, "state": "queued", "actor": "hook", "attempt": 0, "summary": summary, "next_action": action, "updated_at": at, "heartbeat_at": at, "lease_expires_at": nil, "lease_owner": nil, "lease_generation": 0, "revision": 0, "worker": nil, "attempts": []any{}}
 	if m == "coordination" {
 		s["children"] = obj{}
+	}
+	if err := declareProofs(r, o); err != nil {
+		return false, err
 	}
 	if err := core.AtomicJSON(filepath.Join(dir, "run.json"), r); err != nil {
 		return false, err
