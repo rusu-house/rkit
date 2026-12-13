@@ -172,7 +172,8 @@ func rounds(child string) []string {
 func (r reviewRun) build() *ledger {
 	head := ""
 	if r.trigger["native"] == true && read(r.dir, "status.json")["state"] == "completed" {
-		head = reviewedHead(r.dir, r.trigger)
+		// A failed save after completion must still allow finish to be retried.
+		head = str(obj(read(r.dir, requestsFile)["finished"])["head"])
 	}
 	return r.project(r.buildFor(nil), head)
 }

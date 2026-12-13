@@ -98,7 +98,7 @@ func (r reviewRun) covered() string {
 	tip := r.tip()
 	requests := array(read(r.dir, requestsFile)["requests"])
 	var common []string
-	for _, rv := range r.build().Reviewers {
+	for _, rv := range r.buildFor(nil).Reviewers {
 		if rv.dir == "" {
 			return start
 		}

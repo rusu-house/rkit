@@ -113,8 +113,11 @@ func Delivery(cwd, branch, base, head, repo, context string, human object) (stri
 		return "", errors.New("No configured reviewers")
 	}
 	r, done := countedFrom(q.root, cwd, branch, head, base)
+	pending := r.dir != "" && read(r.dir, "status.json")["state"] != "completed"
+	exact := r.dir != "" && !pending && reviewedHead(r.dir, r.trigger) == head
+	seats := len(array(r.trigger["reviewer_slots"]))
 	// A smaller diff must not remove the reviewer who requested a fix.
-	if r.dir != "" && len(array(r.trigger["reviewer_slots"])) > len(q.team) && (read(r.dir, "status.json")["state"] != "completed" || reviewedHead(r.dir, r.trigger) == head) {
+	if (pending || exact) && seats > len(q.team) {
 		q.team, err = config.DefaultReviewTeam(false)
 		if err != nil {
 			return "", err
@@ -137,11 +140,21 @@ func Delivery(cwd, branch, base, head, repo, context string, human object) (stri
 	if q.forkChecks != "" {
 		q.context += "\nVerify each inherited must-fix on this branch. Only pass if every listed issue is fixed:\n" + q.forkChecks
 	}
-	if r.dir != "" && read(r.dir, "status.json")["state"] != "completed" {
-		if !q.matches(r) {
+	if pending {
+		// If a fix outgrows single review, finish the original recheck first.
+		// The full team must then review the latest commit before publication.
+		growing := seats == 1 && len(q.team) > 1
+		prior := q
+		if growing {
+			prior.team, err = config.DefaultReviewTeam(true)
+			if err != nil {
+				return "", err
+			}
+		}
+		if !prior.matches(r) {
 			return "", fmt.Errorf("Review settings, base or context changed. Resolve the outstanding review first: %s", r.dir)
 		}
-		if err = q.resume(r); err != nil {
+		if err = prior.resume(r); err != nil {
 			return "", err
 		}
 		if r.covered() != head {
@@ -149,7 +162,13 @@ func Delivery(cwd, branch, base, head, repo, context string, human object) (stri
 				return "", err
 			}
 		}
-	} else if r.dir != "" && q.matches(r) && reviewedHead(r.dir, r.trigger) == head {
+		if growing {
+			if _, err = q.completeDelivery(r, repo); err != nil {
+				return "", err
+			}
+			return Delivery(cwd, branch, base, head, repo, context, human)
+		}
+	} else if exact && q.matches(r) {
 		fmt.Fprintln(os.Stderr, "Reusing review:", r.dir)
 	} else {
 		if done >= reviewLimit {
@@ -164,10 +183,15 @@ func Delivery(cwd, branch, base, head, repo, context string, human object) (stri
 		}
 		r = load(filepath.Join(q.root, id))
 	}
-	if err = r.checkForks(q.root, cwd, base, head); err != nil {
+	return q.completeDelivery(r, repo)
+}
+
+func (q request) completeDelivery(r reviewRun, repo string) (string, error) {
+	cwd, branch, base, head := q.cwd, q.branch, q.fork, q.head
+	if err := r.checkForks(q.root, cwd, base, head); err != nil {
 		return "", err
 	}
-	if err = r.approved(head); err != nil {
+	if err := r.approved(head); err != nil {
 		return "", err
 	}
 	if read(r.dir, "status.json")["state"] != "completed" {

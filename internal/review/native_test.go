@@ -355,23 +355,28 @@ func TestShipWithoutOriginHEAD(t *testing.T) {
 	}
 }
 
-func TestShipRetainsReviewTeam(t *testing.T) {
+func teamFixture(t *testing.T, order string) sandbox {
 	s := shipFixture(t)
-	ship := func(code int) string {
-		out, _ := s.invoke(t, code, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
-		return out
-	}
 	write(t, filepath.Join(s.root, "shared/agents/worker-roles.json"), `{"roles":{"reviewer":{"profile":"review"}},"profiles":{"review":[{"kind":"codex","model":"fixture","write":false},{"kind":"claude","model":"fixture","write":false}]},"models":{"codex":"fixture","claude":"fixture"}}`)
 	if e := os.WriteFile(filepath.Join(s.bin, "codex"), []byte(fakeReviewCLI), 0700); e != nil {
 		t.Fatal(e)
 	}
 	path := filepath.Join(s.root, "cfg.json")
-	write(t, path, `{"review_selection":"one-or-all","workers":{"reviewers":["codex","claude"]}}`)
+	write(t, path, `{"review_selection":"one-or-all","workers":{"reviewers":[`+order+`]}}`)
 	s.env = append(s.env, "RKIT_CONFIG="+path)
 	write(t, filepath.Join(s.repo, ".rkit/review.json"), `{"routine":["sample.txt"]}`)
 	s.git(t, "add", ".rkit/review.json")
 	base := s.commit(t, "base with policy")
 	s.git(t, "update-ref", "refs/remotes/origin/main", base)
+	return s
+}
+
+func TestShipRetainsReviewTeam(t *testing.T) {
+	s := teamFixture(t, `"codex","claude"`)
+	ship := func(code int) string {
+		out, _ := s.invoke(t, code, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+		return out
+	}
 	s.git(t, "switch", "-c", "small")
 	s.commit(t, "small")
 	ship(0)
@@ -426,5 +431,55 @@ func TestShipOriginalBranchFix(t *testing.T) {
 				t.Fatal("incorrect branch fix", v)
 			}
 		}
+	}
+}
+
+func TestShipGrowingReview(t *testing.T) {
+	s := teamFixture(t, `"claude","codex"`)
+	s.commit(t, "small")
+	shipVerdict(t, s, false)
+	out, _ := s.invoke(t, 1, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+	p := str(obj(decode(t, out))["review_run"])
+	fix := s.commit(t, strings.Repeat("corrected line\n", 210))
+	s.gate(t, 0, "dispose", p, "claude-R1", "--fixed", fix)
+	shipVerdict(t, s, true)
+	for i := 0; i < 2; i++ {
+		s.invoke(t, 0, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+	}
+	if _, err := os.Stat(filepath.Join(s.root, "codex-prompt")); err != nil {
+		t.Fatal("missing second reviewer")
+	}
+	if reviewedHead(p, load(p).trigger) != fix {
+		t.Fatal("original review incomplete")
+	}
+}
+
+func TestShipFinishRetry(t *testing.T) {
+	s := shipFixture(t)
+	shipVerdict(t, s, false)
+	out, _ := s.invoke(t, 1, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+	p := str(obj(decode(t, out))["review_run"])
+	fix := s.commit(t, "fixed")
+	s.gate(t, 0, "dispose", p, "claude-R1", "--fixed", fix)
+	shipVerdict(t, s, true)
+	s.gate(t, 0, "rereview", p)
+	lock := filepath.Join(p, ".rereview.lock")
+	if e := os.Rename(lock, lock+".bak"); e != nil {
+		t.Fatal(e)
+	}
+	if e := os.Mkdir(lock, 0700); e != nil {
+		t.Fatal(e)
+	}
+	args := []string{"rkit", "review", "finish", p, "--summary", "verified"}
+	_, msg := s.invoke(t, 1, "", nil, args...)
+	if !strings.Contains(msg, "Retry finish") {
+		t.Fatal(msg)
+	}
+	if e := os.Remove(lock); e != nil {
+		t.Fatal(e)
+	}
+	s.invoke(t, 0, "", nil, args...)
+	if reviewedHead(p, load(p).trigger) != fix {
+		t.Fatal("missing fixed head")
 	}
 }
