@@ -1,13 +1,13 @@
 package advisor
 
 import (
-	"ai-harness/internal/args"
-	"ai-harness/internal/config"
-	"ai-harness/internal/core"
-	"ai-harness/internal/provider"
 	"errors"
 	"fmt"
 	"os"
+	"rkit/internal/args"
+	"rkit/internal/config"
+	"rkit/internal/core"
+	"rkit/internal/provider"
 	"strconv"
 )
 

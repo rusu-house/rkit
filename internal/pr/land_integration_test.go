@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"ai-harness/internal/core"
-	"ai-harness/internal/review"
+	"rkit/internal/core"
+	"rkit/internal/review"
 )
 
 // A private bare repository and a stub srt exercise the whole command without
@@ -33,7 +33,7 @@ func TestLand(t *testing.T) {
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("HOME", root)
 	t.Setenv("TMPDIR", root)
-	t.Setenv("AI_HARNESS_STATE_DIR", filepath.Join(root, "state"))
+	t.Setenv("RKIT_STATE_DIR", filepath.Join(root, "state"))
 	t.Setenv("PATH", root)
 	t.Setenv("GH_TOKEN", "fixture")
 	if err := os.Symlink(git, filepath.Join(root, "git")); err != nil {
@@ -116,9 +116,9 @@ test "$4" = "make check"
 	if err := os.WriteFile(filepath.Join(root, "srt"), []byte(stub), 0700); err != nil {
 		t.Fatal(err)
 	}
-	run(tree, "config", "ai-harness.landCheck", "broken")
+	run(tree, "config", "rkit.landCheck", "broken")
 	land("Sandbox check failed", base)
-	run(tree, "config", "--unset", "ai-harness.landCheck")
+	run(tree, "config", "--unset", "rkit.landCheck")
 	land("", base, "--dry-run")
 	land("", head)
 	land("already on main", head)

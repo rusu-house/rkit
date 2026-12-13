@@ -1,15 +1,15 @@
 package hooks
 
 import (
-	"ai-harness/internal/adapter"
-	"ai-harness/internal/core"
-	"ai-harness/internal/origin"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"rkit/internal/adapter"
+	"rkit/internal/core"
+	"rkit/internal/origin"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,12 +23,12 @@ func markPane(args []string) error {
 		return nil
 	}
 	if !slices.Contains(args, "--deferred") {
-		if _, role := os.LookupEnv("AI_HARNESS_ROLE"); !role {
-			launch, ok := os.LookupEnv("AI_HARNESS_LAUNCH_TERMINAL")
+		if _, role := os.LookupEnv("RKIT_ROLE"); !role {
+			launch, ok := os.LookupEnv("RKIT_LAUNCH_TERMINAL")
 			if !ok {
 				return nil
 			}
-			if session, ok := os.LookupEnv(adapter.HookHost().SessionEnv); ok && os.Getenv("AI_HARNESS_HOOK_AGENT") == "" {
+			if session, ok := os.LookupEnv(adapter.HookHost().SessionEnv); ok && os.Getenv("RKIT_HOOK_AGENT") == "" {
 				if err := origin.RegisterLaunch(session, launch); err != nil {
 					return err
 				}
@@ -44,7 +44,7 @@ func markPane(args []string) error {
 		}
 		return cmd.Process.Release()
 	}
-	scale, _ := strconv.ParseFloat(strings.TrimSpace(os.Getenv("AI_HARNESS_POLL_SCALE")), 64)
+	scale, _ := strconv.ParseFloat(strings.TrimSpace(os.Getenv("RKIT_POLL_SCALE")), 64)
 	if !(scale > 0 && scale <= 1) {
 		scale = 1
 	}
@@ -61,8 +61,8 @@ func markPane(args []string) error {
 			break
 		}
 	}
-	task := os.Getenv("AI_HARNESS_TASK_ID")
-	_, run := os.LookupEnv("AI_HARNESS_RUN_DIR")
+	task := os.Getenv("RKIT_TASK_ID")
+	_, run := os.LookupEnv("RKIT_RUN_DIR")
 	var label string
 	switch {
 	case task != "" && !run:
@@ -179,7 +179,7 @@ func saveLabel(path, id, label string) error {
 }
 func labelWorkspace(all, write bool) error {
 	pane, own := os.Getenv("HERDR_PANE_ID"), os.Getenv("HERDR_WORKSPACE_ID")
-	_, run := os.LookupEnv("AI_HARNESS_RUN_DIR")
+	_, run := os.LookupEnv("RKIT_RUN_DIR")
 	if !all && (os.Getenv("HERDR_ENV") != "1" || pane == "" || own == "" || run) {
 		return nil
 	}
@@ -198,13 +198,13 @@ func labelWorkspace(all, write bool) error {
 	if os.Getenv("HOME") == "" {
 		return errors.New(noHome)
 	}
-	root := os.Getenv("AI_HARNESS_STATE_DIR")
+	root := os.Getenv("RKIT_STATE_DIR")
 	if root == "" {
 		base := os.Getenv("XDG_STATE_HOME")
 		if !filepath.IsAbs(base) {
 			base = filepath.Join(os.Getenv("HOME"), ".local/state")
 		}
-		root = filepath.Join(base, "ai-harness")
+		root = filepath.Join(base, "rkit")
 	}
 	path := filepath.Join(root, "herdr-workspace-labels.json")
 	written, _ := core.Object(path)

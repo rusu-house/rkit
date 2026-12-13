@@ -1,18 +1,18 @@
 package dispatch
 
 import (
-	"ai-harness/internal/core"
 	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"rkit/internal/core"
 	"strings"
 	"time"
 )
 
 func mode() string {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("AI_HARNESS_LAYOUT"))) {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("RKIT_LAYOUT"))) {
 	case "column":
 		return "column"
 	case "roles":

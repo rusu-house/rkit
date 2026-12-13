@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"ai-harness/internal/core"
+	"rkit/internal/core"
 )
 
 type fileStamp struct {
@@ -65,7 +65,7 @@ func unchanged(t *testing.T, before map[string]fileStamp) {
 
 func buildCLI(t *testing.T, flags ...string) string {
 	t.Helper()
-	bin := filepath.Join(t.TempDir(), "ai-harness")
+	bin := filepath.Join(t.TempDir(), "rkit")
 	args := append([]string{"build", "-o", bin}, flags...)
 	cmd := exec.Command("go", append(args, "./cmd/rkit")...)
 	cmd.Dir = filepath.Join("..", "..")
@@ -78,12 +78,12 @@ func buildCLI(t *testing.T, flags ...string) string {
 
 func candidate(t *testing.T) string {
 	t.Helper()
-	path := os.Getenv("AI_HARNESS_PARITY_BIN")
+	path := os.Getenv("RKIT_PARITY_BIN")
 	if path == "" {
 		return buildCLI(t)
 	}
 	if !filepath.IsAbs(path) {
-		t.Fatal("AI_HARNESS_PARITY_BIN must be absolute")
+		t.Fatal("RKIT_PARITY_BIN must be absolute")
 	}
 	return path
 }
@@ -92,13 +92,13 @@ func TestRollbackFromBackup(t *testing.T) {
 	bin := candidate(t)
 	t.Run("Go", func(t *testing.T) {
 		// Make the two builds distinct without editing the source or publishing.
-		previous := buildCLI(t, "-ldflags=-X ai-harness.ReleaseRepo=example/previous")
+		previous := buildCLI(t, "-ldflags=-X rkit.ReleaseRepo=example/previous")
 		rollback(t, previous, bin)
 	})
-	if rust := os.Getenv("AI_HARNESS_REFERENCE"); rust != "" {
+	if rust := os.Getenv("RKIT_REFERENCE"); rust != "" {
 		t.Run("Rust", func(t *testing.T) {
 			if !filepath.IsAbs(rust) {
-				t.Fatal("AI_HARNESS_REFERENCE must be absolute")
+				t.Fatal("RKIT_REFERENCE must be absolute")
 			}
 			rollback(t, rust, bin)
 		})
@@ -108,7 +108,7 @@ func TestRollbackFromBackup(t *testing.T) {
 func rollback(t *testing.T, previous, bin string) {
 	home := isolatedHome(t)
 	config := filepath.Join(home, "agent settings.json")
-	dir := filepath.Join(home, ".local/state/ai-harness/runs/repo/id")
+	dir := filepath.Join(home, ".local/state/rkit/runs/repo/id")
 	if err := core.AtomicJSON(config, object{"orchestrator": "codex"}); err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func rollback(t *testing.T, previous, bin string) {
 		t.Helper()
 		cmd := exec.Command(exe, args...)
 		cmd.Dir = home
-		cmd.Env = []string{"HOME=" + home, "PATH=" + home, "AI_HARNESS_ROOT=" + os.Getenv("AI_HARNESS_ROOT")}
+		cmd.Env = []string{"HOME=" + home, "PATH=" + home, "RKIT_ROOT=" + os.Getenv("RKIT_ROOT")}
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%s %v: %v\n%s", exe, args, err, out)
@@ -125,7 +125,7 @@ func rollback(t *testing.T, previous, bin string) {
 	}
 	current := core.InstalledBin(home)
 	installed := current
-	if previous == os.Getenv("AI_HARNESS_REFERENCE") {
+	if previous == os.Getenv("RKIT_REFERENCE") {
 		installed = filepath.Join(home, ".local/bin/ai-harness")
 	}
 	original := installed
@@ -173,7 +173,7 @@ func rollback(t *testing.T, previous, bin string) {
 	suspended = files(t, dir)
 
 	// Exercise recovery of bundled data even when both builds embed the same release.
-	asset := filepath.Join(os.Getenv("AI_HARNESS_ROOT"), ".claude-plugin/plugin.json")
+	asset := filepath.Join(os.Getenv("RKIT_ROOT"), ".claude-plugin/plugin.json")
 	if err := os.WriteFile(asset, []byte(`{"version":"2.0.0"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func TestShellEntryPoints(t *testing.T) {
 	if err := os.Symlink(goTool, filepath.Join(checkout, "go")); err != nil {
 		t.Fatal(err)
 	}
-	cfg := filepath.Join(checkout, "harness.local.json")
+	cfg := filepath.Join(checkout, "rkit.local.json")
 	if err := core.AtomicJSON(cfg, object{"orchestrator": object{"agent": "claude", "model": "test-model"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +238,7 @@ func TestShellEntryPoints(t *testing.T) {
 		cmd.Dir = home
 		cmd.Env = []string{"HOME=" + home, "PATH=" + checkout}
 		if name == "install.sh" {
-			cmd.Env = append(cmd.Env, "AI_HARNESS_BIN="+bin)
+			cmd.Env = append(cmd.Env, "RKIT_BIN="+bin)
 		}
 		out, err := cmd.CombinedOutput()
 		if err != nil {
@@ -250,12 +250,12 @@ func TestShellEntryPoints(t *testing.T) {
 	if inspect(t, core.InstalledBin(home)).sum != inspect(t, bin).sum {
 		t.Fatal("install.sh did not install the selected executable")
 	}
-	profile := filepath.Join(home, ".local/share/ai-harness/install-profile.json")
+	profile := filepath.Join(home, ".local/share/rkit/install-profile.json")
 	record, err := core.Object(profile)
 	if err != nil || record["config"] != cfg {
 		t.Fatalf("checkout config missing from install profile: %v (%v)", record, err)
 	}
-	if got := shell("harness", "--dry-run"); got != "claude --model test-model\n" {
+	if got := shell("rkit.sh", "--dry-run"); got != "claude --model test-model\n" {
 		t.Fatalf("launch: %q", got)
 	}
 	shell("uninstall.sh", "--agent=all")

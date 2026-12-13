@@ -7,7 +7,7 @@ import (
 )
 
 func TestAdapterCatalog(t *testing.T) {
-	t.Setenv("AI_HARNESS_FAKE_AGENT", "1")
+	t.Setenv("RKIT_FAKE_AGENT", "1")
 	valid := regexp.MustCompile("^[a-z][a-z0-9-]*$")
 	seen := map[string]bool{"generic": true, "all": true, "configured": true}
 	sessions := map[string]bool{}
@@ -53,12 +53,12 @@ func TestAdapterSessionIsolation(t *testing.T) {
 	t.Setenv("CLAUDE_HOME", "/other")
 	t.Setenv("CLAUDE_PROJECT_DIR", "/other")
 	t.Setenv("CODEX_HOME", "/custom")
-	t.Setenv("AI_HARNESS_PROJECT_DIR", "/job")
-	t.Setenv("AI_HARNESS_HOOK_AGENT", "codex")
-	if HookHost().Learnings("/user") != "/custom/ai-harness/learnings" || ProjectDir() != "/job" {
+	t.Setenv("RKIT_PROJECT_DIR", "/job")
+	t.Setenv("RKIT_HOOK_AGENT", "codex")
+	if HookHost().Learnings("/user") != "/custom/rkit/learnings" || ProjectDir() != "/job" {
 		t.Fatal("hook inherited another product's paths")
 	}
-	t.Setenv("AI_HARNESS_HOOK_AGENT", "unknown")
+	t.Setenv("RKIT_HOOK_AGENT", "unknown")
 	if HookHost().ID != "" {
 		t.Fatal("unregistered hook host inherited native defaults")
 	}

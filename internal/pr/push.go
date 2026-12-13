@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"ai-harness/internal/agents"
-	"ai-harness/internal/core"
-	"ai-harness/internal/run"
+	"rkit/internal/agents"
+	"rkit/internal/core"
+	"rkit/internal/run"
 )
 
 func git(cwd string, args ...string) string {

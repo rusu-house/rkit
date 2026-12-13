@@ -1,12 +1,12 @@
 package dispatch
 
 import (
-	"ai-harness/internal/core"
-	"ai-harness/internal/origin"
-	"ai-harness/internal/run"
 	"os"
 	"path/filepath"
 	"reflect"
+	"rkit/internal/core"
+	"rkit/internal/origin"
+	"rkit/internal/run"
 	"strings"
 	"time"
 )
@@ -132,8 +132,8 @@ func stallAgent(w object) string {
 func detectStalls(panes map[string]object, watching map[string]bool, apply bool) []object {
 	l := limits{
 		now:     time.Now(),
-		quiet:   time.Duration(minutes("AI_HARNESS_STALL_QUIET_MINUTES", 10, 1440)) * time.Minute,
-		unbound: time.Duration(minutes("AI_HARNESS_STALL_UNBOUND_MINUTES", 3, 1440)) * time.Minute,
+		quiet:   time.Duration(minutes("RKIT_STALL_QUIET_MINUTES", 10, 1440)) * time.Minute,
+		unbound: time.Duration(minutes("RKIT_STALL_UNBOUND_MINUTES", 3, 1440)) * time.Minute,
 	}
 	session := sessionKey()
 	ours := func(w object) bool {

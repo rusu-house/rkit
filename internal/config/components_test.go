@@ -8,9 +8,9 @@ import (
 
 func TestComponentPolicy(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
-	t.Setenv("AI_HARNESS_CONFIG", path)
-	t.Setenv("AI_HARNESS_WORKER_REAP", "off")
-	t.Setenv("AI_HARNESS_REVIEW_GATE", "0")
+	t.Setenv("RKIT_CONFIG", path)
+	t.Setenv("RKIT_WORKER_REAP", "off")
+	t.Setenv("RKIT_REVIEW_GATE", "0")
 	for _, test := range []struct{ input, reap, review string }{
 		{`{}`, "off", "off"},
 		{`{"components":{"worker-reap":"on","review-gate":"shadow"}}`, "on", "shadow"},

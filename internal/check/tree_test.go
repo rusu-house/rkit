@@ -92,7 +92,7 @@ func TestIgnoreRules(t *testing.T) {
 		if err != nil || result != tc.want || !strings.Contains(out.String(), tc.reason) {
 			t.Errorf("%q: %v %v %s", tc.rules, result, err, &out)
 		}
-		if ref := os.Getenv("AI_HARNESS_XTASK_REFERENCE"); ref != "" {
+		if ref := os.Getenv("RKIT_XTASK_REFERENCE"); ref != "" {
 			cmd := exec.Command(ref, "gitignore")
 			cmd.Env = append(os.Environ(), "CARGO_MANIFEST_DIR="+filepath.Join(root, "crates", "xtask"))
 			rust, err := cmd.CombinedOutput()

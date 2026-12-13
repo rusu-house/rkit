@@ -37,13 +37,13 @@ func (c Component) Mode() string {
 	var off bool
 	switch c {
 	case ReviewGate:
-		off = os.Getenv("AI_HARNESS_REVIEW_GATE") == "0"
+		off = os.Getenv("RKIT_REVIEW_GATE") == "0"
 	case PRExplain:
-		off = os.Getenv("AI_HARNESS_PR_EXPLAIN") == "0"
+		off = os.Getenv("RKIT_PR_EXPLAIN") == "0"
 	case CoordinatorStop:
-		off = os.Getenv("AI_HARNESS_COORDINATOR_STOP") == "off"
+		off = os.Getenv("RKIT_COORDINATOR_STOP") == "off"
 	case WorkerReap:
-		off = os.Getenv("AI_HARNESS_WORKER_REAP") == "off"
+		off = os.Getenv("RKIT_WORKER_REAP") == "off"
 	}
 	if off {
 		return "off"

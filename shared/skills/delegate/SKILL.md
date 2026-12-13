@@ -6,7 +6,7 @@ description: 別セッションへの連絡、作業の委譲、独立レビュ�
 # delegate (session updates and delegated work)
 
 A session update leaves ownership where it is. An assignment gives someone work to do.
-Workers (`[HERDR-WORKER]` or `AI_HARNESS_RUN_DIR`) use their bound inbox and never delegate.
+Workers (`[HERDR-WORKER]` or `RKIT_RUN_DIR`) use their bound inbox and never delegate.
 Honor a ban on delegation. Send messages only within the user's authorization.
 
 ## Share a result with an existing session

@@ -2,14 +2,14 @@
 package config
 
 import (
-	"ai-harness/internal/adapter"
-	"ai-harness/internal/core"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"rkit/internal/adapter"
+	"rkit/internal/core"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,7 +36,7 @@ func Pointer() string {
 	if !filepath.IsAbs(base) {
 		base = filepath.Join(os.Getenv("HOME"), ".config")
 	}
-	return filepath.Join(base, "ai-harness/config-path.json")
+	return filepath.Join(base, "rkit/config-path.json")
 }
 
 func explicitPath(path string) (string, error) {
@@ -83,14 +83,14 @@ func SetExplicit(paths []string) error {
 	if err != nil {
 		return err
 	}
-	return os.Setenv("AI_HARNESS_CONFIG", path)
+	return os.Setenv("RKIT_CONFIG", path)
 }
 
 func BeforePointer() (string, error) {
-	if path := os.Getenv("AI_HARNESS_CONFIG"); path != "" {
+	if path := os.Getenv("RKIT_CONFIG"); path != "" {
 		return explicitPath(path)
 	}
-	path := filepath.Join(os.Getenv("AI_HARNESS_ROOT"), "harness.local.json")
+	path := filepath.Join(os.Getenv("RKIT_ROOT"), "rkit.local.json")
 	if fi, err := os.Stat(path); err == nil && fi.Mode().IsRegular() {
 		return path, nil
 	}

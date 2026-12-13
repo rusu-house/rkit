@@ -1,10 +1,10 @@
 package main
 
 import (
-	"ai-harness/internal/config"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"rkit/internal/config"
 	"strings"
 	"testing"
 )
@@ -18,9 +18,9 @@ func terminalFixture(t *testing.T) string {
 		t.Fatal(err)
 	}
 	for k, v := range map[string]string{
-		"HOME": dir, "PATH": dir, "CODEX_HOME": dir, "AI_HARNESS_STATE_DIR": dir,
+		"HOME": dir, "PATH": dir, "CODEX_HOME": dir, "RKIT_STATE_DIR": dir,
 		"HERDR_ENV": "1", "HERDR_PANE_ID": "retired", "HERDR_WORKSPACE_ID": "old",
-		"AI_HARNESS_POLL_SCALE": "0.001", "CLI": candidate, "OWNER": "new",
+		"RKIT_POLL_SCALE": "0.001", "CLI": candidate, "OWNER": "new",
 		"CODEX_THREAD_ID": "", "CLAUDE_CODE_SESSION_ID": "", "OLD": "", "TERM_ID": "",
 	} {
 		t.Setenv(k, v)
@@ -55,11 +55,11 @@ case "$1 $2" in
 esac`,
 		"codex": `
 if [ "$1" = --version ]; then echo version >> "$CODEX_HOME/calls"; echo fixture; exit; fi
-if [ -n "${AI_HARNESS_PROBE_DIR:-}" ]; then
+if [ -n "${RKIT_PROBE_DIR:-}" ]; then
     echo probe >> "$CODEX_HOME/calls"
     [ -z "${FAIL_PROBE:-}" ] || exit 1
     for e in SessionStart UserPromptSubmit PreToolUse PostToolUse Stop; do
-        printf '{"session_id":"probe","executable":"%s"}' "$CLI" > "$AI_HARNESS_PROBE_DIR/$e.json"
+        printf '{"session_id":"probe","executable":"%s"}' "$CLI" > "$RKIT_PROBE_DIR/$e.json"
     done
     exit
 fi
@@ -68,7 +68,7 @@ case " $* " in *" --no-daemon "*) ;; *) exit 51 ;; esac
 export OWNER=detached CODEX_THREAD_ID=chat
 echo '{"hook_event_name":"SessionStart","source":"resume","session_id":"chat"}' | "$CLI" codex-hook
 exec "$CLI" inbox "$CODEX_HOME/job" list`,
-		"claude": `printf '%s %s' "${AI_HARNESS_LAZY_TERMINAL:-none}" "${AI_HARNESS_LAUNCH_TERMINAL:-none}"`,
+		"claude": `printf '%s %s' "${RKIT_LAZY_TERMINAL:-none}" "${RKIT_LAUNCH_TERMINAL:-none}"`,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\nset -e\n"+script+"\n"), 0700); err != nil {
 			t.Fatal(err)
@@ -82,7 +82,7 @@ func writeHookFixture(t *testing.T, dir, command string) string {
 	t.Helper()
 	groups := map[string]any{}
 	for _, event := range []string{"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"} {
-		groups[event] = []any{map[string]any{"hooks": []any{map[string]any{"type": "command", "statusMessage": "ai-harness-managed", "command": command}}}}
+		groups[event] = []any{map[string]any{"hooks": []any{map[string]any{"type": "command", "statusMessage": "rkit-managed", "command": command}}}}
 	}
 	data, err := json.Marshal(map[string]any{"hooks": groups})
 	if err != nil {
@@ -160,7 +160,7 @@ func TestResumeHerdrLazy(t *testing.T) {
 	t.Setenv("OLD", "old")
 	check(0, "herdr-layout", "session", "bind", "chat")
 	t.Setenv("CODEX_THREAD_ID", "chat")
-	t.Setenv("AI_HARNESS_LAZY_TERMINAL", "1")
+	t.Setenv("RKIT_LAZY_TERMINAL", "1")
 	t.Setenv("OWNER", "new")
 	check(2, "inbox", job, "list")
 	t.Setenv("OLD", "")
@@ -187,7 +187,7 @@ func TestLaunchTerminalScope(t *testing.T) {
 			t.Errorf("%q: %+v", tc.args, got)
 		}
 	}
-	t.Setenv("AI_HARNESS_ROLE", "reviewer")
+	t.Setenv("RKIT_ROLE", "reviewer")
 	got := invoke(t, dir, candidate, "", "launch", "--agent", "claude", "--resume", "chat")
 	if got.code != 0 || got.stdout != "1 none" {
 		t.Fatal(got)
@@ -213,7 +213,7 @@ func TestLaunchChecksLocalHooksOnly(t *testing.T) {
 	t.Setenv("FAIL_PROBE", "")
 	const calls = "launch\nprobe\nlaunch\nprobe\n"
 	check(0, calls, "doctor", "--model", "test")
-	if _, err := os.Stat(filepath.Join(dir, "ai-harness/hooks-verified.json")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, "rkit/hooks-verified.json")); !os.IsNotExist(err) {
 		t.Fatal("unexpected verification cache")
 	}
 	path := filepath.Join(dir, "config.toml")

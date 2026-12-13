@@ -16,7 +16,7 @@ func init() {
 			if dir == "" {
 				dir = filepath.Join(home, ".codex")
 			}
-			return filepath.Join(dir, "ai-harness/learnings")
+			return filepath.Join(dir, "rkit/learnings")
 		},
 		ID: Codex, Program: Codex, Herdr: Codex,
 		SessionEnv: "CODEX_THREAD_ID", Resume: resumeCodex, Ready: "codex-ready",

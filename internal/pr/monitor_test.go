@@ -7,11 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"ai-harness/internal/agents"
-	"ai-harness/internal/args"
-	"ai-harness/internal/core"
-	"ai-harness/internal/dispatch"
-	"ai-harness/internal/run"
+	"rkit/internal/agents"
+	"rkit/internal/args"
+	"rkit/internal/core"
+	"rkit/internal/dispatch"
+	"rkit/internal/run"
 )
 
 func TestPRCommand(t *testing.T) {

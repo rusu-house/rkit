@@ -51,4 +51,4 @@ rkit advisor ask --thread cache-design --question 'ここに質問'
 
 ## 相談役を選ぶ
 
-相談役のエージェント、モデル、推論の強度は `harness.local.json` の `workers.advisor` で設定する。設定値は `rkit config`、デフォルトを含む実際の値は `rkit worker resolve --profile advise` で確認できる。複数の相談役を設定した場合は `--seat 1` のように番号で選ぶ。スレッドは最初の相談役に紐づくので、別の相談役に質問するときは新しいスレッド名を指定する。
+相談役のエージェント、モデル、推論の強度は `rkit.local.json` の `workers.advisor` で設定する。設定値は `rkit config`、デフォルトを含む実際の値は `rkit worker resolve --profile advise` で確認できる。複数の相談役を設定した場合は `--seat 1` のように番号で選ぶ。スレッドは最初の相談役に紐づくので、別の相談役に質問するときは新しいスレッド名を指定する。

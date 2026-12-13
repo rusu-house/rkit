@@ -1,9 +1,6 @@
 package review
 
 import (
-	"ai-harness/internal/config"
-	"ai-harness/internal/core"
-	"ai-harness/internal/origin"
 	"bufio"
 	"bytes"
 	"context"
@@ -13,6 +10,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"rkit/internal/config"
+	"rkit/internal/core"
+	"rkit/internal/origin"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -117,7 +117,7 @@ func (s site) check(command, session string) (string, string) {
 	}
 	if s.skipped {
 		if strings.TrimSpace(s.skip) == "" {
-			return "empty-skip-reason", "Blocked: AI_HARNESS_REVIEW_SKIP requires a reason"
+			return "empty-skip-reason", "Blocked: RKIT_REVIEW_SKIP requires a reason"
 		}
 		s.recordSkip(ledgers[0], head, session)
 		return "", ""

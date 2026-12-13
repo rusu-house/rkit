@@ -101,7 +101,7 @@ python3 evals/harness-audit/measure.py
 | `AGENTS.md`、`CLAUDE.md`、個人設定の読み込み | 残す | 目的、完了条件、権限、必要な結果の伝え方。導入済みの版と配布元の版は分けて記録する |
 | `migrations.md`、`security.md` | 測る | 関係ない依頼への全文連結を外す。対象の変更では規約が適用されるかを別途検査する |
 | `install`、`uninstall`、`update`、plugin、npm | 残す | 追跡する資材、個人設定の保護、復元、更新元の検証。指定先への導入からホストの設定を変えない |
-| `launch`、`harness-config`、`codex-hook`、`codex-ready`、Claude Code の hook 配線 | 残す | 実行環境と必須 hook の確認。Codex の起動確認のモデル呼び出しも費用に含める。確認を省いた条件では比べない |
+| `launch`、`rkit-config`、`codex-hook`、`codex-ready`、Claude Code の hook 配線 | 残す | 実行環境と必須 hook の確認。Codex の起動確認のモデル呼び出しも費用に含める。確認を省いた条件では比べない |
 | `pre-bash-guard`、`worker-write-gate`、`mcp-read-gate`、秘密の伏せ字、サンドボックス | 残す | 書き込み、外部操作、秘密の保護はモデルの判断だけに委ねない |
 | 外部 MCP サーバーの同梱 | 外す | 利用者が選ぶ。ワーカーの読み取り許可は既定で空にし、`worker-tools` は別に管理する |
 | `post-edit-format`、`stop-verify` | 測る | 編集ごとの整形と変更完了時の一括整形を比較。後者の hook は任意。既存の検査と同じコマンドを重ねない |

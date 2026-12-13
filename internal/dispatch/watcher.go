@@ -1,11 +1,11 @@
 package dispatch
 
 import (
-	"ai-harness/internal/config"
-	"ai-harness/internal/core"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"rkit/internal/config"
+	"rkit/internal/core"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,7 +14,7 @@ import (
 )
 
 func reapInterval() time.Duration {
-	n, err := strconv.ParseUint(strings.TrimSpace(os.Getenv("AI_HARNESS_REAPER_INTERVAL")), 10, 64)
+	n, err := strconv.ParseUint(strings.TrimSpace(os.Getenv("RKIT_REAPER_INTERVAL")), 10, 64)
 	if err != nil {
 		return time.Minute
 	}

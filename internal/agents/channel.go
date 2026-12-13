@@ -1,7 +1,6 @@
 package agents
 
 import (
-	"ai-harness/internal/core"
 	"bufio"
 	"bytes"
 	"crypto/sha256"
@@ -10,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"rkit/internal/core"
 	"slices"
 	"strings"
 	"syscall"
@@ -176,7 +176,7 @@ func rpc(req message) (bool, message) {
 		response["result"] = message{
 			"protocolVersion": version,
 			"capabilities":    message{"experimental": message{"claude/channel": message{}}},
-			"serverInfo":      message{"name": "ai-harness-inbox", "version": "1.0.0"},
+			"serverInfo":      message{"name": "rkit-inbox", "version": "1.0.0"},
 			"instructions":    "This local Channel wakes a worker to check its rkit inbox.",
 		}
 	case "ping":

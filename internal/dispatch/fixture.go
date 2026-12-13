@@ -1,7 +1,7 @@
-//go:build harness_test
+//go:build rkit_test
 
 package dispatch
 
-import "ai-harness/internal/adapter"
+import "rkit/internal/adapter"
 
 func init() { hosts.Register(adapter.Fake, host{workingReceipt: true}) }

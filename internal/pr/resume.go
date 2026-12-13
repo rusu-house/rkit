@@ -9,10 +9,10 @@ import (
 	"sync"
 	"time"
 
-	"ai-harness/internal/core"
-	"ai-harness/internal/dispatch"
-	"ai-harness/internal/origin"
-	"ai-harness/internal/run"
+	"rkit/internal/core"
+	"rkit/internal/dispatch"
+	"rkit/internal/origin"
+	"rkit/internal/run"
 )
 
 type recovery struct {
@@ -44,7 +44,7 @@ func sessions(args []string) (int, error) {
 }
 
 func resume(argv []string, interactive bool) (int, error) {
-	if os.Getenv("AI_HARNESS_RUN_DIR") != "" {
+	if os.Getenv("RKIT_RUN_DIR") != "" {
 		return 0, nil
 	}
 	r := recovery{now: time.Now(), project: sync.OnceValue(currentProject), pane: sync.OnceValue(workerPane)}

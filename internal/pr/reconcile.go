@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"ai-harness/internal/core"
-	"ai-harness/internal/dispatch"
-	"ai-harness/internal/origin"
-	"ai-harness/internal/run"
+	"rkit/internal/core"
+	"rkit/internal/dispatch"
+	"rkit/internal/origin"
+	"rkit/internal/run"
 )
 
 func truth(v any) bool {

@@ -10,7 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"ai-harness/internal/config"
+	"rkit/internal/config"
 )
 
 type scanner struct {
@@ -108,7 +108,7 @@ func patternSource(root string) string {
 		main = filepath.Dir(common)
 	}
 	for _, path := range []string{
-		sourcePath(os.Getenv("AI_HARNESS_INTERNAL_PATTERNS")),
+		sourcePath(os.Getenv("RKIT_INTERNAL_PATTERNS")),
 		filepath.Join(root, "internal-patterns.local.txt"),
 		filepath.Join(main, "internal-patterns.local.txt"),
 		configuredPatterns(),
@@ -173,19 +173,19 @@ func (r *runner) internalRefs(span string) (outcome, error) {
 		return fail, err
 	}
 	redact := os.Getenv("CI") != ""
-	strict := redact || os.Getenv("AI_HARNESS_STRICT_SCAN") == "1"
+	strict := redact || os.Getenv("RKIT_STRICT_SCAN") == "1"
 	span, commits, err := commitsIn(r.root, span)
 	if err != nil {
 		return fail, err
 	}
 	if len(rules) == 0 {
-		r.print(r.out, "Missing patterns. Set AI_HARNESS_INTERNAL_PATTERNS or use %s. See examples/internal-patterns.txt.", configuredPatterns())
+		r.print(r.out, "Missing patterns. Set RKIT_INTERNAL_PATTERNS or use %s. See examples/internal-patterns.txt.", configuredPatterns())
 		if len(commits) > 0 {
 			return fail, fmt.Errorf("Commits missing a pattern scan: %d.", len(commits))
 		}
 		r.print(r.out, "NOT-RUN: no patterns or commits to scan.")
 	} else if span == "" {
-		r.print(r.stderr, "NOT-RUN: cannot resolve history range. Set AI_HARNESS_SCAN_RANGE.")
+		r.print(r.stderr, "NOT-RUN: cannot resolve history range. Set RKIT_SCAN_RANGE.")
 	} else if len(commits) == 0 {
 		r.print(r.stderr, "NOT-RUN: no commits in %s. History not checked.", span)
 	}

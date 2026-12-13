@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"ai-harness/internal/core"
+	"rkit/internal/core"
 )
 
 const manifestPath = "claude/hooks/hooks.json"

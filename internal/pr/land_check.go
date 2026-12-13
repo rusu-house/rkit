@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"ai-harness/internal/agents"
-	"ai-harness/internal/core"
+	"rkit/internal/agents"
+	"rkit/internal/core"
 )
 
 type workspace struct {
@@ -106,7 +106,7 @@ func checkEnv(tmp string) ([]string, error) {
 	}
 	for _, key := range []string{
 		"PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE",
-		"TERM", "CARGO_HOME", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN", "AI_HARNESS_INTERNAL_PATTERNS",
+		"TERM", "CARGO_HOME", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN", "RKIT_INTERNAL_PATTERNS",
 	} {
 		if value, ok := os.LookupEnv(key); ok {
 			env = append(env, key+"="+value)

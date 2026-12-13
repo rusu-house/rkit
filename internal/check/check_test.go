@@ -42,9 +42,9 @@ func fixture(t *testing.T) string {
 	t.Setenv("GIT_COMMITTER_NAME", "tester")
 	t.Setenv("GIT_COMMITTER_EMAIL", "tester@example.invalid")
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
-	t.Setenv("AI_HARNESS_INTERNAL_PATTERNS", filepath.Join(tmp, "patterns.txt"))
-	t.Setenv("AI_HARNESS_SCAN_RANGE", "HEAD")
-	t.Setenv("AI_HARNESS_STRICT_SCAN", "")
+	t.Setenv("RKIT_INTERNAL_PATTERNS", filepath.Join(tmp, "patterns.txt"))
+	t.Setenv("RKIT_SCAN_RANGE", "HEAD")
+	t.Setenv("RKIT_STRICT_SCAN", "")
 	t.Setenv("CI", "")
 	root := filepath.Join(tmp, "repo")
 	if err := os.MkdirAll(root, 0700); err != nil {
@@ -65,7 +65,7 @@ func scan(t *testing.T, root string, want int) string {
 	if code != want {
 		t.Fatalf("exit %d, want %d\n%s\n%s", code, want, &out, &stderr)
 	}
-	if ref := os.Getenv("AI_HARNESS_XTASK_REFERENCE"); ref != "" {
+	if ref := os.Getenv("RKIT_XTASK_REFERENCE"); ref != "" {
 		cmd := exec.Command(ref, "internal-refs")
 		cmd.Env = append(os.Environ(), "CARGO_MANIFEST_DIR="+filepath.Join(root, "crates", "xtask"))
 		var rustOut, rustErr bytes.Buffer
@@ -80,22 +80,22 @@ func scan(t *testing.T, root string, want int) string {
 
 func TestInternalRefs(t *testing.T) {
 	root := fixture(t)
-	src := os.Getenv("AI_HARNESS_INTERNAL_PATTERNS")
+	src := os.Getenv("RKIT_INTERNAL_PATTERNS")
 	if !strings.Contains(scan(t, root, 1), "Commits missing a pattern scan: 1") {
 		t.Error("missing patterns")
 	}
-	t.Setenv("AI_HARNESS_SCAN_RANGE", "HEAD..HEAD")
+	t.Setenv("RKIT_SCAN_RANGE", "HEAD..HEAD")
 	if !strings.Contains(scan(t, root, 0), "NOT-RUN") {
 		t.Error("empty range")
 	}
-	t.Setenv("AI_HARNESS_STRICT_SCAN", "1")
+	t.Setenv("RKIT_STRICT_SCAN", "1")
 	scan(t, root, 1)
 	write(t, src, "# example\n(?i)kiwi\tfruit\n")
 	scan(t, root, 1)
-	t.Setenv("AI_HARNESS_STRICT_SCAN", "")
-	t.Setenv("AI_HARNESS_SCAN_RANGE", "missing")
+	t.Setenv("RKIT_STRICT_SCAN", "")
+	t.Setenv("RKIT_SCAN_RANGE", "missing")
 	scan(t, root, 1)
-	t.Setenv("AI_HARNESS_SCAN_RANGE", "HEAD")
+	t.Setenv("RKIT_SCAN_RANGE", "HEAD")
 	scan(t, root, 0)
 	write(t, src, "ok\n(unreadable\n")
 	if strings.Contains(scan(t, root, 1), "unreadable") {
@@ -128,7 +128,7 @@ func TestInternalRefs(t *testing.T) {
 func TestPatternSources(t *testing.T) {
 	root := fixture(t)
 	home := os.Getenv("HOME")
-	for path, count := range map[string]int{"config/ai-harness/internal-patterns.txt": 1, ".config/ai-harness/internal-patterns.txt": 2} {
+	for path, count := range map[string]int{"config/rkit/internal-patterns.txt": 1, ".config/rkit/internal-patterns.txt": 2} {
 		write(t, filepath.Join(home, path), strings.Repeat("fruit\n", count))
 	}
 	if !strings.Contains(scan(t, root, 0), "patterns: 1") {
@@ -142,7 +142,7 @@ func TestPatternSources(t *testing.T) {
 	if !strings.Contains(scan(t, root, 0), "patterns: 3") {
 		t.Error("local file")
 	}
-	write(t, os.Getenv("AI_HARNESS_INTERNAL_PATTERNS"), strings.Repeat("fruit\n", 4))
+	write(t, os.Getenv("RKIT_INTERNAL_PATTERNS"), strings.Repeat("fruit\n", 4))
 	if !strings.Contains(scan(t, root, 0), "patterns: 4") {
 		t.Error("explicit file")
 	}
@@ -179,7 +179,7 @@ func TestBoundary(t *testing.T) {
 	if !strings.Contains(check("HEAD", 1), "not-run  gitleaks") {
 		t.Error("continued after failed scan")
 	}
-	write(t, os.Getenv("AI_HARNESS_INTERNAL_PATTERNS"), "fruit")
+	write(t, os.Getenv("RKIT_INTERNAL_PATTERNS"), "fruit")
 	if !strings.Contains(check("HEAD", 1), "gitleaks not found") {
 		t.Error("missing gitleaks")
 	}
@@ -208,7 +208,7 @@ func TestText(t *testing.T) {
 
 func TestHistoryPaths(t *testing.T) {
 	root := fixture(t)
-	write(t, os.Getenv("AI_HARNESS_INTERNAL_PATTERNS"), "matchword")
+	write(t, os.Getenv("RKIT_INTERNAL_PATTERNS"), "matchword")
 	write(t, filepath.Join(root, "file.txt"), "other")
 	if _, err := git(root, nil, "add", "--", "."); err != nil {
 		t.Fatal(err)

@@ -1,8 +1,8 @@
 package pr
 
 import (
-	"ai-harness/internal/core"
 	"regexp"
+	"rkit/internal/core"
 	"strings"
 	"unicode/utf8"
 )

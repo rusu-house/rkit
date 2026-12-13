@@ -80,8 +80,8 @@ const UnreadablePush = "Run git push alone on one line with literal arguments. U
 func ReadPush(command string) (*Push, bool) {
 	var p Push
 	words, ok := SimpleLine(command)
-	if ok && len(words) > 0 && strings.HasPrefix(strings.TrimLeft(command, " \t\n"), "AI_HARNESS_REVIEW_SKIP=") {
-		p.Skip = strings.TrimPrefix(words[0], "AI_HARNESS_REVIEW_SKIP=")
+	if ok && len(words) > 0 && strings.HasPrefix(strings.TrimLeft(command, " \t\n"), "RKIT_REVIEW_SKIP=") {
+		p.Skip = strings.TrimPrefix(words[0], "RKIT_REVIEW_SKIP=")
 		words = words[1:]
 	}
 	if len(words) >= 2 && words[0] == "git" {

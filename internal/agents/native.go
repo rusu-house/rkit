@@ -1,13 +1,13 @@
 package agents
 
 import (
-	"ai-harness/internal/adapter"
-	"ai-harness/internal/core"
 	"bytes"
 	"context"
 	"errors"
 	"os"
 	"os/exec"
+	"rkit/internal/adapter"
+	"rkit/internal/core"
 	"slices"
 	"strings"
 	"syscall"
@@ -49,7 +49,7 @@ func RunNative(ctx context.Context, route object, dir, repo string, w object, pr
 	sessions := adapter.SessionKeys()
 	for _, pair := range cmd.Environ() {
 		key, _, _ := strings.Cut(pair, "=")
-		if strings.HasPrefix(key, "HERDR_") || strings.HasPrefix(key, "GIT_") || slices.Contains(sessions, key) || key == "AI_HARNESS_LAUNCH_TERMINAL" || key == "AI_HARNESS_RUN_DIR" || key == "AI_HARNESS_ASSIGNMENT_ID" || key == "AI_HARNESS_WORKER_ID" {
+		if strings.HasPrefix(key, "HERDR_") || strings.HasPrefix(key, "GIT_") || slices.Contains(sessions, key) || key == "RKIT_LAUNCH_TERMINAL" || key == "RKIT_RUN_DIR" || key == "RKIT_ASSIGNMENT_ID" || key == "RKIT_WORKER_ID" {
 			continue
 		}
 		cmd.Env = append(cmd.Env, pair)
@@ -57,7 +57,7 @@ func RunNative(ctx context.Context, route object, dir, repo string, w object, pr
 	for key, value := range env {
 		cmd.Env = append(cmd.Env, key+"="+value)
 	}
-	cmd.Env = append(cmd.Env, "AI_HARNESS_ROLE="+str(route["role"]))
+	cmd.Env = append(cmd.Env, "RKIT_ROLE="+str(route["role"]))
 	cmd.Stdin = strings.NewReader(prompt)
 	var out boundedOutput
 	cmd.Stdout = &out

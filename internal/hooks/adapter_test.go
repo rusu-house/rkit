@@ -1,7 +1,7 @@
 package hooks
 
 import (
-	"ai-harness/internal/adapter"
+	"rkit/internal/adapter"
 	"testing"
 )
 
@@ -22,7 +22,7 @@ func TestAdapterHooks(t *testing.T) {
 			t.Errorf("missing learning directory for %s", id)
 		}
 	}
-	t.Setenv("AI_HARNESS_HOOK_AGENT", "codex")
+	t.Setenv("RKIT_HOOK_AGENT", "codex")
 	test := object{"workspace_id": "ws", "agent": "codex", "pane_id": "w:p2"}
 	other := object{"workspace_id": "ws", "agent": "claude", "pane_id": "w:p1"}
 	if got := coordinator([]any{other, test}, "ws"); got["pane_id"] != "w:p2" {

@@ -1,8 +1,6 @@
 package run
 
 import (
-	"ai-harness/internal/agents"
-	"ai-harness/internal/core"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -10,11 +8,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"rkit/internal/agents"
+	"rkit/internal/core"
 	"strings"
 	"unicode/utf8"
 )
 
-const verificationFile = ".ai-harness/verification.json"
+const verificationFile = ".rkit/verification.json"
 
 type verificationPolicy struct {
 	mode           string
@@ -122,14 +122,19 @@ func projectPolicy(cwd string) (obj, verificationPolicy, error) {
 		}
 		return nil, p, nil
 	}
-	entry, err := core.GitOutput(top, "--no-replace-objects", "ls-tree", "-z", base, "--", verificationFile)
+	path := verificationFile
+	entry, err := core.GitOutput(top, "--no-replace-objects", "ls-tree", "-z", base, "--", path)
+	if err == nil && len(entry) == 0 {
+		path = ".ai-harness/verification.json"
+		entry, err = core.GitOutput(top, "--no-replace-objects", "ls-tree", "-z", base, "--", path)
+	}
 	if err != nil || len(entry) == 0 {
 		return nil, p, err
 	}
 	if !bytes.HasPrefix(entry, []byte("100644 blob ")) {
 		return nil, p, errors.New("Expected a regular verification policy file")
 	}
-	data, err := core.GitOutput(top, "--no-replace-objects", "cat-file", "blob", base+":"+verificationFile)
+	data, err := core.GitOutput(top, "--no-replace-objects", "cat-file", "blob", base+":"+path)
 	if err != nil {
 		return nil, p, err
 	}

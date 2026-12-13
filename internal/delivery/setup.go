@@ -6,7 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 
-	"ai-harness/internal/core"
+	"rkit/internal/core"
 )
 
 // Another project also ships a binary called rkit. Never probe an unknown

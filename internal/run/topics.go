@@ -1,7 +1,7 @@
 package run
 
 import (
-	"ai-harness/internal/args"
+	"rkit/internal/args"
 	"strings"
 )
 
@@ -19,7 +19,7 @@ var Session = args.Topic{Name: "session", OptionalAction: true, Summary: "Track 
 		},
 		{Name: "new", Summary: "Save a goal and print its session directory", Pos: "GOAL",
 			Values:  "--acceptance --check",
-			Notes:   "Repeat --acceptance for written criteria. Repeat --check for required commands in a Git worktree.\nProject checks come from .ai-harness/verification.json on origin/HEAD (fallback origin/main).\nUse session verify before session done. Commands are saved, so keep secrets in the environment.",
+			Notes:   "Repeat --acceptance for written criteria. Repeat --check for required commands in a Git worktree.\nProject checks come from .rkit/verification.json on origin/HEAD (fallback origin/main).\nUse session verify before session done. Commands are saved, so keep secrets in the environment.",
 			Example: `dir=$(rkit session new "Trace a login failure" --acceptance "Find a reproducer")`,
 		},
 		{Name: "verify", Summary: "List required checks or run one on the current worktree", Pos: "DIR [-- COMMAND ...]",

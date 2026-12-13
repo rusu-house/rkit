@@ -1,12 +1,12 @@
 package agents
 
 import (
-	"ai-harness/internal/adapter"
+	"rkit/internal/adapter"
 	"testing"
 )
 
 func TestAdapterBindings(t *testing.T) {
-	t.Setenv("AI_HARNESS_FAKE_AGENT", "1")
+	t.Setenv("RKIT_FAKE_AGENT", "1")
 	for _, id := range adapter.Names() {
 		binding, err := workers.Require(id)
 		if err != nil || binding.permissions == nil {

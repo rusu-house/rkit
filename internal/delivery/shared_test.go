@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"ai-harness/internal/core"
+	"rkit/internal/core"
 )
 
 func TestGenericPlacement(t *testing.T) {
@@ -29,7 +29,7 @@ func TestGenericPlacement(t *testing.T) {
 		t.Fatalf("expected one copy of the shared instructions: %v", err)
 	}
 	retro, err := os.ReadFile(filepath.Join(skills, "retro/SKILL.md"))
-	if err != nil || !strings.Contains(string(retro), "~/.local/state/ai-harness/learnings") {
+	if err != nil || !strings.Contains(string(retro), "~/.local/state/rkit/learnings") {
 		t.Fatalf("generic learning path: %v", err)
 	}
 	for _, path := range []string{".claude", ".codex", ".agents", ".local"} {
@@ -44,7 +44,7 @@ func TestGenericPlacement(t *testing.T) {
 
 func TestUpgradeMovesSourcesWithoutRetiringSkillsOrRules(t *testing.T) {
 	home := isolatedHome(t)
-	share := os.Getenv("AI_HARNESS_ROOT")
+	share := os.Getenv("RKIT_ROOT")
 	rule := "rules/security.md"
 	skill := "skills/retro/SKILL.md"
 	personal := filepath.Join(home, ".claude", rule)
@@ -80,7 +80,7 @@ func TestUpgradeMovesSourcesWithoutRetiringSkillsOrRules(t *testing.T) {
 	checkFile(personal, string(bundled("shared/"+rule)))
 	install("codex", false)
 	checkFile(filepath.Join(home, ".codex/AGENTS.md"), filepath.Join(share, "shared/rules"))
-	checkFile(filepath.Join(home, ".agents", skill), filepath.Join(home, ".codex/ai-harness/learnings"))
+	checkFile(filepath.Join(home, ".agents", skill), filepath.Join(home, ".codex/rkit/learnings"))
 	if exists(filepath.Join(share, "claude", rule)) {
 		t.Error("legacy rule remained after both upgrades")
 	}

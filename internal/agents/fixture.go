@@ -1,8 +1,8 @@
-//go:build harness_test
+//go:build rkit_test
 
 package agents
 
-import "ai-harness/internal/adapter"
+import "rkit/internal/adapter"
 
 func init() {
 	workers.Register(adapter.Fake, workerAdapter{permissions: func(l launch, _ string) ([]string, error) {

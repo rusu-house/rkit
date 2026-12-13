@@ -18,7 +18,7 @@ def percentiles(values):
 def bench(binaries, runs, foreign):
     with tempfile.TemporaryDirectory() as root:
         work = Path(root)
-        env = {"HOME": root, "PATH": os.defpath, "AI_HARNESS_STATE_DIR": root}
+        env = {"HOME": root, "PATH": os.defpath, "RKIT_STATE_DIR": root}
         for i in range(foreign):
             folder = work / "runs" / str(i) / "job"
             folder.mkdir(parents=True)

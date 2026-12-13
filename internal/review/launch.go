@@ -1,16 +1,16 @@
 package review
 
 import (
-	assets "ai-harness"
-	"ai-harness/internal/core"
-	"ai-harness/internal/dispatch"
-	"ai-harness/internal/run"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	assets "rkit"
+	"rkit/internal/core"
+	"rkit/internal/dispatch"
+	"rkit/internal/run"
 	"strings"
 )
 

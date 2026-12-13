@@ -1,12 +1,12 @@
 package run
 
 import (
-	"ai-harness/internal/agents"
-	"ai-harness/internal/core"
 	"encoding/json"
 	"fmt"
 	"math"
 	"regexp"
+	"rkit/internal/agents"
+	"rkit/internal/core"
 	"slices"
 	"strconv"
 	"strings"

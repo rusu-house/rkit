@@ -1,11 +1,11 @@
 package review
 
 import (
-	"ai-harness/internal/args"
-	"ai-harness/internal/core"
 	"errors"
 	"fmt"
 	"regexp"
+	"rkit/internal/args"
+	"rkit/internal/core"
 	"slices"
 	"strings"
 )

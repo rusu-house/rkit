@@ -7,7 +7,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"ai-harness/internal/check"
+	"rkit/internal/check"
 )
 
 func main() {

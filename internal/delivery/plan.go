@@ -15,7 +15,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"ai-harness/internal/core"
+	"rkit/internal/core"
 )
 
 type object = map[string]any
@@ -187,7 +187,7 @@ func (p *plan) retire(root string) {
 		return
 	}
 	parent := filepath.Dir(root)
-	backup := filepath.Join(filepath.Dir(parent), "ai-harness-skill-backups")
+	backup := filepath.Join(filepath.Dir(parent), "rkit-skill-backups")
 	if backup == parent || parent == "/" {
 		p.err = errors.New("Move the backup directory outside the skill search path")
 		return
@@ -239,7 +239,7 @@ func (c change) apply(tag string) error {
 			return err
 		}
 		defer os.RemoveAll(stage)
-		if err := os.WriteFile(filepath.Join(stage, filepath.Base(c.path)), []byte("ai-harness\n"), 0666); err != nil {
+		if err := os.WriteFile(filepath.Join(stage, filepath.Base(c.path)), []byte("rkit\n"), 0666); err != nil {
 			return err
 		}
 		if exists(root) {
@@ -285,7 +285,7 @@ func durable(path string, data []byte, mode fs.FileMode) error {
 	if err := os.MkdirAll(dir, 0777); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+".ai-harness-")
+	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+".rkit-")
 	if err != nil {
 		return err
 	}
@@ -307,7 +307,7 @@ func durable(path string, data []byte, mode fs.FileMode) error {
 
 type marks struct{ begin, end string }
 
-var agentsBlock = marks{"<!-- BEGIN ai-harness -->", "<!-- END ai-harness -->"}
+var agentsBlock = marks{"<!-- BEGIN rkit -->", "<!-- END rkit -->"}
 
 func (m marks) wrap(body string) string {
 	return m.begin + "\n" + strings.TrimRightFunc(body, unicode.IsSpace) + "\n" + m.end + "\n"
@@ -324,6 +324,10 @@ func (p *plan) block(path string, m marks, body string, remove bool) {
 	block := m.wrap(body)
 	if remove {
 		block = ""
+	}
+	// Normalize only the delimiters. Keep personal instructions outside the block.
+	for _, mark := range []string{m.begin, m.end} {
+		text = strings.ReplaceAll(text, strings.Replace(mark, "rkit", "ai-harness", 1), mark)
 	}
 	i, j := strings.Index(text, m.begin), strings.Index(text, m.end)
 	switch {

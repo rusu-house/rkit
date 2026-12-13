@@ -1,14 +1,14 @@
 package provider
 
 import (
-	"ai-harness/internal/adapter"
-	"ai-harness/internal/core"
 	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"rkit/internal/adapter"
+	"rkit/internal/core"
 	"runtime"
 	"strings"
 )
@@ -41,7 +41,7 @@ func (q Question) codex() (string, string, error) {
 	root, _ := core.EncodeJSON(q.Cwd, false)
 	path := strings.TrimSpace(string(root))
 	access := append([]string{"\":minimal\" = \"read\"", path + " = \"read\""}, ToolchainAccess()...)
-	argv = append(argv, "-c", "projects={ "+path+" = { trust_level = \"untrusted\" } }", "-c", "default_permissions=\"harness-advisor\"", "-c", "permissions.harness-advisor.filesystem={ "+strings.Join(access, ", ")+" }", "-c", "permissions.harness-advisor.network.enabled=false", "--skip-git-repo-check", "--json", "-o", reply)
+	argv = append(argv, "-c", "projects={ "+path+" = { trust_level = \"untrusted\" } }", "-c", "default_permissions=\"rkit-advisor\"", "-c", "permissions.rkit-advisor.filesystem={ "+strings.Join(access, ", ")+" }", "-c", "permissions.rkit-advisor.network.enabled=false", "--skip-git-repo-check", "--json", "-o", reply)
 	if q.Model != "" {
 		argv = append(argv, "-m", q.Model)
 	}

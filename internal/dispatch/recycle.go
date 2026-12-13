@@ -1,11 +1,11 @@
 package dispatch
 
 import (
-	"ai-harness/internal/run"
 	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
+	"rkit/internal/run"
 	"slices"
 	"strings"
 	"time"
@@ -24,7 +24,7 @@ func (r request) recycle(s seat, tabs []tab) (string, string) {
 			}
 		}
 	}
-	if len(panes) < count("AI_HARNESS_WORKER_SLOTS", 3, 1) {
+	if len(panes) < count("RKIT_WORKER_SLOTS", 3, 1) {
 		return "", ""
 	}
 	dirs := statusDirs(filepath.Dir(r.dir))
@@ -135,7 +135,7 @@ func (c candidate) reuse(dirs []string, coordinator string, s seat) bool {
 		if id, err := paneTerminal(c.pane); err != nil || id != terminal || bind(c.pane, s.cwd, s.env) != nil {
 			return false
 		}
-		_, _ = herdr("pane", "release-agent", c.pane, "--source", "ai-harness", "--agent", c.name)
+		_, _ = herdr("pane", "release-agent", c.pane, "--source", "rkit", "--agent", c.name)
 		return true
 	}
 	return false

@@ -2,9 +2,6 @@
 package hooks
 
 import (
-	"ai-harness/internal/agents"
-	"ai-harness/internal/config"
-	"ai-harness/internal/core"
 	"bytes"
 	"fmt"
 	"io"
@@ -12,6 +9,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"rkit/internal/agents"
+	"rkit/internal/config"
+	"rkit/internal/core"
 	"slices"
 	"strings"
 )
@@ -100,8 +100,8 @@ func verify(event object) int {
 	}
 	program, advice := "./verify.sh", "Check the shebang and interpreter path."
 	cmd := exec.Command(program)
-	if s := os.Getenv("AI_HARNESS_VERIFY_CMD"); s != "" {
-		program, advice = "sh for AI_HARNESS_VERIFY_CMD", "Check that sh is on PATH."
+	if s := os.Getenv("RKIT_VERIFY_CMD"); s != "" {
+		program, advice = "sh for RKIT_VERIFY_CMD", "Check that sh is on PATH."
 		cmd = exec.Command("sh", "-c", s)
 	} else if info, err := os.Stat(program); err != nil || !info.Mode().IsRegular() || info.Mode()&0111 == 0 {
 		return 0
@@ -142,7 +142,7 @@ func explain(event object) {
 	if mode == "off" || event["tool_name"] != "Bash" {
 		return
 	}
-	if dir, ok := os.LookupEnv("AI_HARNESS_RUN_DIR"); ok {
+	if dir, ok := os.LookupEnv("RKIT_RUN_DIR"); ok {
 		if status, err := core.Object(filepath.Join(dir, "status.json")); err == nil {
 			assignment := str(obj(status["worker"])["assignment_id"])
 			session := str(event["session_id"])

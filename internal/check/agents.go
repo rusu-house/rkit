@@ -1,8 +1,8 @@
 package check
 
 import (
-	"ai-harness/internal/adapter"
 	"regexp"
+	"rkit/internal/adapter"
 	"strings"
 )
 

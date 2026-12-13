@@ -1,11 +1,11 @@
 package review
 
 import (
-	"ai-harness/internal/args"
-	"ai-harness/internal/core"
-	"ai-harness/internal/run"
 	"errors"
 	"path/filepath"
+	"rkit/internal/args"
+	"rkit/internal/core"
+	"rkit/internal/run"
 	"strings"
 	"unicode/utf8"
 )

@@ -12,7 +12,7 @@ func TestReviewTeam(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("AI_HARNESS_ROOT", root)
+	t.Setenv("RKIT_ROOT", root)
 	const both = "codex claude"
 	for _, tc := range []struct {
 		name, policy, reviewers string
@@ -47,7 +47,7 @@ func TestReviewTeam(t *testing.T) {
 			if err := os.WriteFile(file, []byte("{"+policy+`"workers":{"reviewers":`+reviewers+"}}"), 0600); err != nil {
 				t.Fatal(err)
 			}
-			t.Setenv("AI_HARNESS_CONFIG", file)
+			t.Setenv("RKIT_CONFIG", file)
 			team, err := ReviewTeam(tc.selector, tc.routine)
 			var got []string
 			for _, seat := range team {

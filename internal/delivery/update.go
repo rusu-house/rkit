@@ -13,9 +13,9 @@ import (
 	"strconv"
 	"strings"
 
-	assets "ai-harness"
-	"ai-harness/internal/adapter"
-	"ai-harness/internal/core"
+	assets "rkit"
+	"rkit/internal/adapter"
+	"rkit/internal/core"
 )
 
 func execute(cmd *exec.Cmd, message string) error {
@@ -95,7 +95,7 @@ func installRelease(repository, tag, agent string, profile object) error {
 		return errors.New("Downloaded binary version does not match the release tag")
 	}
 	install := exec.Command(binary, "install", "--agent", agent)
-	install.Env = withoutEnv("AI_HARNESS_ROOT", "AI_HARNESS_CONFIG")
+	install.Env = withoutEnv("RKIT_ROOT", "RKIT_CONFIG")
 	if path, ok := profile["config"].(string); ok {
 		install.Args = append(install.Args, "--config", path)
 	}
@@ -117,14 +117,14 @@ func update(args []string) error {
 		fmt.Println("Managed by Homebrew. Run brew upgrade rkit, then rkit setup to refresh integrations.")
 		return nil
 	}
-	repo, defined := os.LookupEnv("AI_HARNESS_RELEASE_REPO")
+	repo, defined := os.LookupEnv("RKIT_RELEASE_REPO")
 	if assets.ReleaseRepo != "" {
 		repo = assets.ReleaseRepo
 	} else if !defined {
-		return errors.New("No release source. Install a release or set AI_HARNESS_RELEASE_REPO to owner/repo.")
+		return errors.New("No release source. Install a release or set RKIT_RELEASE_REPO to owner/repo.")
 	}
 	if !validRepo.MatchString(repo) {
-		return errors.New("Set AI_HARNESS_RELEASE_REPO to owner/repo")
+		return errors.New("Set RKIT_RELEASE_REPO to owner/repo")
 	}
 	repository := "github.com/" + repo
 	home, share, err := homeAndShare()

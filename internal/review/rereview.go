@@ -1,13 +1,13 @@
 package review
 
 import (
-	"ai-harness/internal/args"
-	"ai-harness/internal/core"
-	"ai-harness/internal/dispatch"
-	"ai-harness/internal/run"
 	"errors"
 	"fmt"
 	"path/filepath"
+	"rkit/internal/args"
+	"rkit/internal/core"
+	"rkit/internal/dispatch"
+	"rkit/internal/run"
 	"slices"
 	"strconv"
 	"strings"

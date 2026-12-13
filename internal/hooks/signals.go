@@ -1,8 +1,6 @@
 package hooks
 
 import (
-	"ai-harness/internal/adapter"
-	"ai-harness/internal/core"
 	"bufio"
 	"errors"
 	"fmt"
@@ -10,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"rkit/internal/adapter"
+	"rkit/internal/core"
 	"slices"
 	"sort"
 	"strconv"
@@ -221,7 +221,7 @@ func nudge() error {
 		}
 		return d
 	}
-	days := integer("AI_HARNESS_RETRO_WINDOW_DAYS", 14)
+	days := integer("RKIT_RETRO_WINDOW_DAYS", 14)
 	project := adapter.ProjectDir()
 	if project == "" {
 		project, err = os.Getwd()
@@ -272,7 +272,7 @@ func nudge() error {
 		}
 	}
 	var messages []string
-	if total >= integer("AI_HARNESS_RETRO_SIGNAL_MIN", 3) {
+	if total >= integer("RKIT_RETRO_SIGNAL_MIN", 3) {
 		action := fmt.Sprintf("この%sに該当する記録はありません。ほかのリポジトリの記録は、それぞれのリポジトリで /retro を実行して確認できます。", scope)
 		if here > 0 {
 			action = fmt.Sprintf("この%sでの記録は %d 件です。作業の区切りで /retro を実行し、学習台帳に残す内容を選べます。ほかのリポジトリの記録はそれぞれのリポジトリで確認してください。", scope, here)
@@ -289,7 +289,7 @@ func nudge() error {
 			unaddressed++
 		}
 	}
-	if unaddressed >= integer("AI_HARNESS_IMPROVE_LEDGER_MIN", 5) {
+	if unaddressed >= integer("RKIT_IMPROVE_LEDGER_MIN", 5) {
 		messages = append(messages, fmt.Sprintf("学習台帳に未対応の記録が %d 件あります。/skill-edit propose でスキルの改善案を確認できます。", unaddressed))
 	}
 	if len(messages) > 0 {

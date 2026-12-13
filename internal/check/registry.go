@@ -28,7 +28,7 @@ func (r *runner) steps(span string) []step {
 		return func() (outcome, error) { return r.program(args...) }
 	}
 	return []step{
-		code("shellcheck", "lint", "Shell scripts", program("shellcheck", "harness", "install.sh", "uninstall.sh", "scripts/release-check.sh", "scripts/native-smoke.sh", "scripts/parity.sh")),
+		code("shellcheck", "lint", "Shell scripts", program("shellcheck", "rkit.sh", "install.sh", "uninstall.sh", "scripts/release-check.sh", "scripts/native-smoke.sh", "scripts/parity.sh")),
 		code("json", "lint", "JSON configuration syntax", r.json),
 		code("workflows", "lint", "Workflow script syntax", r.workflows),
 		code("fmt", "lint", "Go formatting", r.format),
@@ -68,7 +68,7 @@ func (s step) command(span string) string {
 	case "catalog":
 		return cmd + " --check"
 	case "internal-refs":
-		return "AI_HARNESS_SCAN_RANGE=" + quote(span) + " " + cmd
+		return "RKIT_SCAN_RANGE=" + quote(span) + " " + cmd
 	case "gitleaks":
 		return "gitleaks git --redact " + quote("--log-opts=-m "+span) + " ."
 	}
@@ -126,7 +126,7 @@ func (r *runner) execute(args []string) (outcome, error) {
 	}
 	switch args[0] {
 	case "internal-refs":
-		return r.internalRefs(os.Getenv("AI_HARNESS_SCAN_RANGE"))
+		return r.internalRefs(os.Getenv("RKIT_SCAN_RANGE"))
 	case "gitleaks":
 		if err := validRange(span); err != nil {
 			return fail, err

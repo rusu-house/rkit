@@ -1,15 +1,15 @@
 package hooks
 
 import (
-	assets "ai-harness"
-	"ai-harness/internal/agents"
-	"ai-harness/internal/core"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	assets "rkit"
+	"rkit/internal/agents"
+	"rkit/internal/core"
 	"slices"
 	"strconv"
 	"strings"
@@ -131,9 +131,9 @@ func recordProbe(dir, eventName, exe string, event object) (string, error) {
 	if eventName == "PreToolUse" || eventName == "PostToolUse" {
 		cmd := str(obj(event["tool_input"])["command"])
 		words, ok := agents.Words(cmd)
-		if event["tool_name"] != "Bash" || strings.ContainsAny(cmd, "\n\r`$;&|<>()") || !ok || !slices.Equal(words, []string{"printf", "AI_HARNESS_PROBE"}) {
+		if event["tool_name"] != "Bash" || strings.ContainsAny(cmd, "\n\r`$;&|<>()") || !ok || !slices.Equal(words, []string{"printf", "RKIT_PROBE"}) {
 			if eventName == "PreToolUse" {
-				return "Readiness probe only allows printf AI_HARNESS_PROBE", nil
+				return "Readiness probe only allows printf RKIT_PROBE", nil
 			}
 			return "", nil
 		}

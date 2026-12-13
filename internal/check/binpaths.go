@@ -7,17 +7,17 @@ import (
 	"regexp"
 	"strings"
 
-	"ai-harness/internal/core"
+	"rkit/internal/core"
 )
 
 type spelling struct{ path, text string }
 
 func binSpellings() []spelling {
 	path := core.InstalledBin("")
-	shell := "${AI_HARNESS_BIN:-" + core.InstalledBin("$HOME") + "}"
+	shell := "${RKIT_BIN:-" + core.InstalledBin("$HOME") + "}"
 	return []spelling{
 		{"internal/core/paths.go", fmt.Sprintf("filepath.Join(home, %q)", path)},
-		{"harness", shell}, {"scripts/native-smoke.sh", shellBin()},
+		{"rkit.sh", shell}, {"scripts/native-smoke.sh", shellBin()},
 	}
 }
 

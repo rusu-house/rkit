@@ -2,10 +2,6 @@
 package advisor
 
 import (
-	"ai-harness/internal/agents"
-	"ai-harness/internal/args"
-	"ai-harness/internal/core"
-	"ai-harness/internal/provider"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -13,6 +9,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"rkit/internal/agents"
+	"rkit/internal/args"
+	"rkit/internal/core"
+	"rkit/internal/provider"
 	"strconv"
 	"strings"
 	"time"
@@ -68,13 +68,13 @@ func Relays(event object, role string) bool { _, ok := relayArgs(event, role); r
 func Run(name string, argv []string) int {
 	relay := name == "advisor-hook"
 	cwd, _ := os.Getwd()
-	session := os.Getenv("AI_HARNESS_CALLER_SESSION")
+	session := os.Getenv("RKIT_CALLER_SESSION")
 	if relay {
 		data, _ := io.ReadAll(os.Stdin)
 		raw, _ := core.DecodeJSON(data)
 		event, _ := raw.(object)
 		var ok bool
-		argv, ok = relayArgs(event, os.Getenv("AI_HARNESS_ROLE"))
+		argv, ok = relayArgs(event, os.Getenv("RKIT_ROLE"))
 		if !ok {
 			return 0
 		}
@@ -110,7 +110,7 @@ func Run(name string, argv []string) int {
 }
 
 func scopeDir(session string) (string, bool) {
-	if dir, ok := os.LookupEnv("AI_HARNESS_RUN_DIR"); ok {
+	if dir, ok := os.LookupEnv("RKIT_RUN_DIR"); ok {
 		if s, e := os.Stat(filepath.Join(dir, "status.json")); e == nil && s.Mode().IsRegular() {
 			return filepath.Join(dir, "advisor"), true
 		}
@@ -159,7 +159,7 @@ func question(a args.Args, cwd string, relay bool) (string, error) {
 	return text, nil
 }
 func ask(argv []string, cwd, session string, relay bool) (string, error) {
-	if _, ok := os.LookupEnv("AI_HARNESS_ADVISOR"); ok {
+	if _, ok := os.LookupEnv("RKIT_ADVISOR"); ok {
 		return "", errors.New("Advisors cannot consult other advisors")
 	}
 	topic, _ := Advisor.Child("ask")
@@ -204,7 +204,7 @@ func ask(argv []string, cwd, session string, relay bool) (string, error) {
 	if e = lock.Chmod(0600); e != nil {
 		return "", e
 	}
-	limit := number("AI_HARNESS_ADVISOR_MAX_ASKS", 10)
+	limit := number("RKIT_ADVISOR_MAX_ASKS", 10)
 	var total uint64
 	if limited {
 		entries, _ := os.ReadDir(scope)
@@ -221,13 +221,13 @@ func ask(argv []string, cwd, session string, relay bool) (string, error) {
 	if e != nil {
 		return "", e
 	}
-	prompt, e := os.ReadFile(filepath.Join(os.Getenv("AI_HARNESS_ROOT"), "shared/agents/advisor-prompt.txt"))
+	prompt, e := os.ReadFile(filepath.Join(os.Getenv("RKIT_ROOT"), "shared/agents/advisor-prompt.txt"))
 	if e != nil {
 		return "", e
 	}
-	req := provider.Question{Kind: str(t["kind"]), Model: str(t["model"]), Effort: str(t["effort"]), Session: str(t["session"]), Dir: dir, Cwd: str(t["cwd"]), Prompt: strings.TrimSpace(string(prompt)), Message: text, Timeout: time.Duration(number("AI_HARNESS_ADVISOR_TIMEOUT", 540)) * time.Second}
+	req := provider.Question{Kind: str(t["kind"]), Model: str(t["model"]), Effort: str(t["effort"]), Session: str(t["session"]), Dir: dir, Cwd: str(t["cwd"]), Prompt: strings.TrimSpace(string(prompt)), Message: text, Timeout: time.Duration(number("RKIT_ADVISOR_TIMEOUT", 540)) * time.Second}
 	if req.Session == "" {
-		role, ok := os.LookupEnv("AI_HARNESS_ROLE")
+		role, ok := os.LookupEnv("RKIT_ROLE")
 		if !ok {
 			role = "top-level session"
 		}

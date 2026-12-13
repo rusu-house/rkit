@@ -1,13 +1,13 @@
 package pr
 
 import (
-	"ai-harness/internal/adapter"
 	"os"
 	"path/filepath"
 	"regexp"
+	"rkit/internal/adapter"
 	"strings"
 
-	"ai-harness/internal/run"
+	"rkit/internal/run"
 )
 
 type project struct {

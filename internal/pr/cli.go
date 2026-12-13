@@ -2,11 +2,11 @@
 package pr
 
 import (
-	"ai-harness/internal/args"
-	"ai-harness/internal/core"
 	"errors"
 	"fmt"
 	"os"
+	"rkit/internal/args"
+	"rkit/internal/core"
 	"slices"
 )
 

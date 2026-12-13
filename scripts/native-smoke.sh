@@ -5,7 +5,7 @@ work=$(cd "$2" && pwd -P)
 version=$3
 export HOME="$work/home"
 mkdir -p "$HOME" "$work/bin"
-unset HERDR_ENV HERDR_PANE_ID HERDR_SOCKET_PATH CODEX_HOME CLAUDE_HOME CLAUDE_CONFIG_DIR XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME AI_HARNESS_CONFIG AI_HARNESS_ROOT AI_HARNESS_STATE_DIR AI_HARNESS_SKILLS_DIR
+unset HERDR_ENV HERDR_PANE_ID HERDR_SOCKET_PATH CODEX_HOME CLAUDE_HOME CLAUDE_CONFIG_DIR XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME RKIT_CONFIG RKIT_ROOT RKIT_STATE_DIR RKIT_SKILLS_DIR
 # No package managers or real agent accounts in the test environment.
 printf '%s\n' '#!/bin/sh' 'echo "fake agent $*"' > "$work/bin/claude"
 chmod +x "$work/bin/claude"

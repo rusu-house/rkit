@@ -37,6 +37,7 @@ jobs:
         run: |
           python3 -B -m unittest discover -s evals/model-impact
           python3 -B -m unittest discover -s evals/decisions
+          python3 -B -m unittest discover -s scripts
 
       - name: make check-code
         run: make check-code
@@ -72,4 +73,4 @@ jobs:
           fi
           printf '%s\n' "$INTERNAL_PATTERNS" > "$RUNNER_TEMP/internal-patterns.txt"
           unset INTERNAL_PATTERNS
-          AI_HARNESS_INTERNAL_PATTERNS="$RUNNER_TEMP/internal-patterns.txt" make check-boundary
+          RKIT_INTERNAL_PATTERNS="$RUNNER_TEMP/internal-patterns.txt" make check-boundary

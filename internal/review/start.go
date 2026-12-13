@@ -1,11 +1,6 @@
 package review
 
 import (
-	"ai-harness/internal/args"
-	"ai-harness/internal/config"
-	"ai-harness/internal/core"
-	"ai-harness/internal/origin"
-	"ai-harness/internal/run"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +8,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"rkit/internal/args"
+	"rkit/internal/config"
+	"rkit/internal/core"
+	"rkit/internal/origin"
+	"rkit/internal/run"
 	"slices"
 	"strings"
 	"time"

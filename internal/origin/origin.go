@@ -3,7 +3,6 @@
 package origin
 
 import (
-	"ai-harness/internal/core"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -13,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"rkit/internal/core"
 	"strconv"
 	"strings"
 	"syscall"
@@ -26,7 +26,7 @@ func str(v any) string      { s, _ := v.(string); return s }
 func CallerSession() string { return core.CallerSession() }
 
 func IsCoordinator() bool {
-	for _, key := range []string{"AI_HARNESS_ROLE", "AI_HARNESS_RUN_DIR", "AI_HARNESS_ADVISOR"} {
+	for _, key := range []string{"RKIT_ROLE", "RKIT_RUN_DIR", "RKIT_ADVISOR"} {
 		if _, set := os.LookupEnv(key); set {
 			return false
 		}
@@ -357,7 +357,7 @@ func SessionOrigin() (object, error) {
 		return nil, nil
 	}
 	id, err := RegisteredOrigin(session)
-	if errors.Is(err, errTerminalGone) && os.Getenv("AI_HARNESS_LAZY_TERMINAL") == "1" && IsCoordinator() {
+	if errors.Is(err, errTerminalGone) && os.Getenv("RKIT_LAZY_TERMINAL") == "1" && IsCoordinator() {
 		// Native resume inside an existing launcher has no new launch record.
 		// Bind verifies process ancestry and checks the old terminal again under lock.
 		return Bind(session)
@@ -367,8 +367,8 @@ func SessionOrigin() (object, error) {
 	}
 	if id != nil {
 		var launch any
-		raw, present := os.LookupEnv("AI_HARNESS_LAUNCH_TERMINAL")
-		if os.Getenv("AI_HARNESS_LAZY_TERMINAL") == "1" {
+		raw, present := os.LookupEnv("RKIT_LAUNCH_TERMINAL")
+		if os.Getenv("RKIT_LAZY_TERMINAL") == "1" {
 			launch, err = LaunchTerminal()
 			present = true
 		} else if present {

@@ -1,6 +1,6 @@
 package review
 
-import "ai-harness/internal/args"
+import "rkit/internal/args"
 
 var ReviewCLI = args.Topic{Name: "review", Summary: "Assess changes and manage code reviews",
 	Notes:   "Run start on a feature branch. Use its review directory for findings, dispose and rereview.",

@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
-	"ai-harness/internal/core"
-	"ai-harness/internal/review"
+	"rkit/internal/core"
+	"rkit/internal/review"
 )
 
 const landUsage = "Usage: rkit land <worktree> [--dry-run]"
@@ -85,14 +85,17 @@ func preflight(path string, dry bool) (landing, error) {
 	if l.ledger == "" {
 		return l, errors.New("Cannot identify the origin repository")
 	}
-	command, _ := gitText(cwd, "config", "--get", "ai-harness.landCheck")
+	command, _ := gitText(cwd, "config", "--get", "rkit.landCheck")
+	if command == "" {
+		command, _ = gitText(cwd, "config", "--get", "ai-harness.landCheck")
+	}
 	l.command = fallback(command, "make check")
 	l.common, err = landGit(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	return l, err
 }
 
 func (l landing) run() error {
-	lock, err := core.Lock(filepath.Join(l.common, "ai-harness-land.lock"), true)
+	lock, err := core.Lock(filepath.Join(l.common, "rkit-land.lock"), true)
 	if err != nil {
 		return err
 	}

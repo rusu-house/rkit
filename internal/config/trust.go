@@ -1,17 +1,17 @@
 package config
 
 import (
-	"ai-harness/internal/core"
 	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
+	"rkit/internal/core"
 	"slices"
 	"strings"
 	"unicode/utf8"
 )
 
-const Marker = "ai-harness-managed"
+const Marker = "rkit-managed"
 
 func snake(event string) string {
 	var b strings.Builder

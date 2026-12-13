@@ -12,7 +12,7 @@ import (
 	"regexp"
 	"strings"
 
-	"ai-harness/internal/core"
+	"rkit/internal/core"
 )
 
 type runner struct {

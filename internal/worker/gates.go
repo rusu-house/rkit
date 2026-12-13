@@ -2,12 +2,12 @@
 package worker
 
 import (
-	"ai-harness/internal/core"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"rkit/internal/core"
 	"slices"
 	"strings"
 )
@@ -80,8 +80,8 @@ func admits(tool string, server object, servers []string) bool {
 		servers = servers[1:]
 	}
 	name := str(server["name"])
-	if name == "ai-harness" {
-		return own && server["source"] == "dynamic" && (tool == "mcp__ai-harness__gh_read" || tool == "mcp__ai-harness__container_run")
+	if name == "rkit" {
+		return own && server["source"] == "dynamic" && (tool == "mcp__rkit__gh_read" || tool == "mcp__rkit__container_run")
 	}
 	if name == "" || !slices.Contains(servers, "*") && !slices.Contains(servers, name) {
 		return false

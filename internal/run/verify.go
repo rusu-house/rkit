@@ -1,13 +1,13 @@
 package run
 
 import (
-	"ai-harness/internal/agents"
-	"ai-harness/internal/core"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"rkit/internal/agents"
+	"rkit/internal/core"
 	"slices"
 	"strings"
 	"time"
@@ -122,7 +122,7 @@ func checkReport(r, s obj, snapshot string) ([]obj, []string) {
 }
 
 func requireChecks(r, s obj) error {
-	if os.Getenv("AI_HARNESS_RUN_DIR") != "" {
+	if os.Getenv("RKIT_RUN_DIR") != "" {
 		return errors.New("Only the coordinator can accept checks")
 	}
 	snapshot, err := checkSnapshot(r)
@@ -202,7 +202,7 @@ func verify(dir string, argv []string) (int, error) {
 		}
 		return 0, nil
 	}
-	if os.Getenv("AI_HARNESS_RUN_DIR") != "" {
+	if os.Getenv("RKIT_RUN_DIR") != "" {
 		return 1, errors.New("Ask the coordinator to verify this work")
 	}
 	for _, raw := range array(r["checks"]) {

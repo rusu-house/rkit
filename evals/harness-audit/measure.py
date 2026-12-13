@@ -20,7 +20,7 @@ def install(binary, agent, mode, targets=()):
                 args += ["--target", path]
         else:
             guide = home / f".{agent}" / "AGENTS.md"
-            skills = home / (".agents/skills" if agent == "codex" else ".local/share/ai-harness/shared/skills")
+            skills = home / (".agents/skills" if agent == "codex" else ".local/share/rkit/shared/skills")
         subprocess.run(args, cwd=home, env={"HOME": str(home), "PATH": "/usr/bin:/bin"},
                        stdout=subprocess.DEVNULL, check=True)
         text = guide.read_text().replace(str(home), "<HOME>")

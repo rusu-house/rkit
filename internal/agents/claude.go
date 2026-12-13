@@ -1,14 +1,14 @@
 package agents
 
 import (
-	"ai-harness/internal/adapter"
-	"ai-harness/internal/core"
-	"ai-harness/internal/worker"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"rkit/internal/adapter"
+	"rkit/internal/core"
+	"rkit/internal/worker"
 	"strings"
 )
 
@@ -54,10 +54,10 @@ func (l launch) claude(assignment string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		servers["ai-harness-inbox"] = object{"command": exe, "args": []string{"claude-channel", dir, assignment}}
+		servers["rkit-inbox"] = object{"command": exe, "args": []string{"claude-channel", dir, assignment}}
 	}
 	if server != nil {
-		servers["ai-harness"] = server
+		servers["rkit"] = server
 	}
 	if len(servers) > 0 {
 		data, err := core.EncodeJSON(object{"mcpServers": servers}, false)
@@ -67,7 +67,7 @@ func (l launch) claude(assignment string) ([]string, error) {
 		args = append(args, "--mcp-config", strings.TrimSpace(string(data)))
 	}
 	if channel {
-		args = append(args, "--dangerously-load-development-channels", "server:ai-harness-inbox")
+		args = append(args, "--dangerously-load-development-channels", "server:rkit-inbox")
 	}
 	args = roleFlags(args, l.role, "agent", "model", "effort")
 	if l.copy {
@@ -140,7 +140,7 @@ func (l launch) declared(name, target string) (string, error) {
 	}
 	path := core.ExpandHome(name)
 	if !filepath.IsAbs(path) {
-		path = filepath.Join(os.Getenv("AI_HARNESS_ROOT"), "claude/agents", path)
+		path = filepath.Join(os.Getenv("RKIT_ROOT"), "claude/agents", path)
 	}
 	if l.role["role"] != "ci-manager" || name != "ci-manager-settings.json" {
 		return path, nil

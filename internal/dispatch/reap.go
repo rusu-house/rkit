@@ -1,13 +1,13 @@
 package dispatch
 
 import (
-	"ai-harness/internal/config"
-	"ai-harness/internal/core"
-	"ai-harness/internal/run"
 	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"rkit/internal/config"
+	"rkit/internal/core"
+	"rkit/internal/run"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -125,7 +125,7 @@ func reap(apply bool) (object, error) {
 		panes[str(p["pane_id"])] = p
 	}
 	registry, _ := core.Object(filepath.Join(assetRoot(), config.Registry))
-	idle := minutes("AI_HARNESS_WORKER_IDLE_MINUTES", 30, 7*24*60)
+	idle := minutes("RKIT_WORKER_IDLE_MINUTES", 30, 7*24*60)
 	now := time.Now()
 	path := watchPath("reaper-seen", "json")
 	seen, _ := core.Object(path)

@@ -1,11 +1,11 @@
 package dispatch
 
 import (
-	"ai-harness/internal/config"
-	"ai-harness/internal/core"
 	"fmt"
 	"os"
 	"path/filepath"
+	"rkit/internal/config"
+	"rkit/internal/core"
 	"strings"
 )
 

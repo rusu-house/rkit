@@ -5,7 +5,7 @@ ref=9cdfd4e393eb92064728df67304b33b055ad6410
 # Byte-for-byte fixtures describe the Go migration, including the old CLI name.
 migration_ref=5ff387f3b42a5c9c74d90f7e90d736bd063c1a8c
 root=$(pwd -P)
-work=$(mktemp -d "${TMPDIR:-/tmp}/ai-harness-parity.XXXXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/rkit-parity.XXXXXXXX")
 work=$(cd "$work" && pwd -P)
 reference="$work/reference"
 migration="$work/migration"
@@ -44,11 +44,11 @@ if [[ -z "${FILTER:-}" ]]; then
     AI_HARNESS_REFERENCE="$CARGO_TARGET_DIR/debug/ai-harness" \
     AI_HARNESS_PARITY_BIN="$work/go/ai-harness" go test -C "$migration" -count=1 ./...
   # Exercise today's CLI against real legacy data and binaries as well.
-  go build -tags harness_test -o "$work/go/rkit" ./cmd/rkit
-  AI_HARNESS_PARITY_BIN="$work/go/rkit" go test -count=1 ./...
+  go build -tags rkit_test -o "$work/go/rkit" ./cmd/rkit
+  RKIT_PARITY_BIN="$work/go/rkit" go test -count=1 ./...
   # Only the persisted formats are shared. The CLI name and help have changed.
-  AI_HARNESS_REFERENCE="$CARGO_TARGET_DIR/debug/ai-harness" \
-    AI_HARNESS_PARITY_BIN="$work/go/rkit" go test -count=1 ./internal/delivery ./internal/run ./internal/review
+  RKIT_REFERENCE="$CARGO_TARGET_DIR/debug/ai-harness" \
+    RKIT_PARITY_BIN="$work/go/rkit" go test -count=1 ./internal/delivery ./internal/run ./internal/review
   if [[ "$(go env GOOS)" = linux ]]; then
     go build -C "$migration" -tags harness_test,test_macos_policy -o "$work/mac-policy/ai-harness" ./cmd/ai-harness
     (cd "$reference" && AI_HARNESS_PARITY_BIN="$work/mac-policy/ai-harness" \

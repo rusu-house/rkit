@@ -40,7 +40,7 @@ func TestWatchTimeoutThenCIFailure(t *testing.T) {
 		}
 	}
 	dir := filepath.Join(root, "runs", "ledger", "ci")
-	env := []string{"PATH=" + bin, "HOME=" + root, "AI_HARNESS_ROOT=" + root, "AI_HARNESS_STATE_DIR=" + root, "AI_HARNESS_RECEIPT_SECONDS=0", "AI_HARNESS_WORKER_REAP=off", "BIND=yes", "ACTIVITY=working"}
+	env := []string{"PATH=" + bin, "HOME=" + root, "RKIT_ROOT=" + root, "RKIT_STATE_DIR=" + root, "RKIT_RECEIPT_SECONDS=0", "RKIT_WORKER_REAP=off", "BIND=yes", "ACTIVITY=working"}
 	invoke := func(want int, input object, args ...string) string {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -71,7 +71,7 @@ func TestWatchTimeoutThenCIFailure(t *testing.T) {
 		t.Fatalf("unbound: %v %v", s, err)
 	}
 	w := obj(s["worker"])
-	env = append(env, "AI_HARNESS_RUN_DIR="+dir, "AI_HARNESS_ROLE=ci-manager", "HERDR_PANE_ID=p", "AI_HARNESS_WORKER_ID="+str(w["name"]), "AI_HARNESS_ASSIGNMENT_ID="+str(w["assignment_id"]))
+	env = append(env, "RKIT_RUN_DIR="+dir, "RKIT_ROLE=ci-manager", "HERDR_PANE_ID=p", "RKIT_WORKER_ID="+str(w["name"]), "RKIT_ASSIGNMENT_ID="+str(w["assignment_id"]))
 	watch := []string{"pr-watch", "watch", url, "--timeout", "1", "--interval", "10"}
 	for _, tc := range []struct {
 		check        string

@@ -12,9 +12,9 @@ import (
 	"syscall"
 	"time"
 
-	"ai-harness/internal/args"
-	"ai-harness/internal/core"
-	"ai-harness/internal/run"
+	"rkit/internal/args"
+	"rkit/internal/core"
+	"rkit/internal/run"
 )
 
 func spawn(argv ...string) error {

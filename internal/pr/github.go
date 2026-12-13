@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"ai-harness/internal/core"
+	"rkit/internal/core"
 )
 
 var pullURL = regexp.MustCompile("^https://github\\.com/([^\\s/]+)/([^\\s/]+)/pull/([0-9]+)/?$")

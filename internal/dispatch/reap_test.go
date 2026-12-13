@@ -12,12 +12,12 @@ func TestReapBounds(t *testing.T) {
 	}{
 		{" 7 ", 7, 7}, {"-1", 60, 0}, {"0", 1, 0}, {"invalid", 60, 30}, {"100000", 3600, 10080},
 	} {
-		t.Setenv("AI_HARNESS_REAPER_INTERVAL", tt.value)
-		t.Setenv("AI_HARNESS_WORKER_IDLE_MINUTES", tt.value)
+		t.Setenv("RKIT_REAPER_INTERVAL", tt.value)
+		t.Setenv("RKIT_WORKER_IDLE_MINUTES", tt.value)
 		if got := reapInterval(); got != time.Duration(tt.seconds)*time.Second {
 			t.Errorf("%q interval = %v", tt.value, got)
 		}
-		if got := minutes("AI_HARNESS_WORKER_IDLE_MINUTES", 30, 7*24*60); got != tt.idle {
+		if got := minutes("RKIT_WORKER_IDLE_MINUTES", 30, 7*24*60); got != tt.idle {
 			t.Errorf("%q idle = %d", tt.value, got)
 		}
 	}

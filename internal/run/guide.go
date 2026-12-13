@@ -1,11 +1,11 @@
 package run
 
 import (
-	"ai-harness/internal/core"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"rkit/internal/core"
 	"slices"
 	"strings"
 	"time"
@@ -41,7 +41,7 @@ func guide(args []string) int {
 		fmt.Println(guideUsage)
 		return 0
 	}
-	dir := os.Getenv("AI_HARNESS_RUN_DIR")
+	dir := os.Getenv("RKIT_RUN_DIR")
 	if len(args) == 1 && !strings.HasPrefix(args[0], "-") {
 		dir = args[0]
 	} else if len(args) > 0 || dir == "" {
@@ -55,7 +55,7 @@ func guide(args []string) int {
 	}
 	role := str(object(s["worker"])["role"])
 	if role == "" {
-		role = env("AI_HARNESS_ROLE", "worker")
+		role = env("RKIT_ROLE", "worker")
 	}
 	fmt.Println(renderGuide(dir, role))
 	return 0
@@ -106,7 +106,7 @@ func scopeLines(scope obj) []string {
 			open = append(open, "the read tools of these MCP servers: "+strings.Join(servers, ", "))
 		}
 		if repo := str(read["github"]); repo != "" {
-			open = append(open, "pull requests, issues and CI runs of "+repo+" through the ai-harness gh_read tool")
+			open = append(open, "pull requests, issues and CI runs of "+repo+" through the rkit gh_read tool")
 		}
 		lines = append(lines, "  open for reading: "+strings.Join(open, "; ")+". Use them to check facts, such as what was actually agreed. Tools that send or change something are refused.")
 	}
@@ -114,7 +114,7 @@ func scopeLines(scope obj) []string {
 		lines = append(lines, "  open for commands: "+strings.Join(hosts, ", ")+". What your package managers fetch from there goes into caches of your own.")
 	}
 	if scope["containers"] == true {
-		lines = append(lines, "  containers: the ai-harness container_run tool runs a command on an archive you pack, in a container with no network. Tests that open local ports pass there.")
+		lines = append(lines, "  containers: the rkit container_run tool runs a command on an archive you pack, in a container with no network. Tests that open local ports pass there.")
 	}
 	return append(lines, "  Inside these limits nothing is forbidden by name: run tests, linters, scripts and in-process subagents. Do not start other Herdr workers.")
 }

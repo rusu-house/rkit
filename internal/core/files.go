@@ -2,7 +2,6 @@
 package core
 
 import (
-	"ai-harness/internal/adapter"
 	"bytes"
 	"crypto/rand"
 	"encoding/hex"
@@ -12,6 +11,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"rkit/internal/adapter"
 	"strings"
 	"syscall"
 	"time"
@@ -199,18 +199,18 @@ func ExpandHome(path string) string {
 }
 
 func StateRoot() string {
-	if root := os.Getenv("AI_HARNESS_STATE_DIR"); root != "" {
+	if root := os.Getenv("RKIT_STATE_DIR"); root != "" {
 		return ExpandHome(root)
 	}
 	root := ExpandHome(os.Getenv("XDG_STATE_HOME"))
 	if !filepath.IsAbs(root) {
 		root = "~/.local/state"
 	}
-	return filepath.Join(ExpandHome(root), "ai-harness")
+	return filepath.Join(ExpandHome(root), "rkit")
 }
 
 func CallerSession() string {
-	for _, key := range append([]string{"AI_HARNESS_CALLER_SESSION"}, adapter.SessionKeys()...) {
+	for _, key := range append([]string{"RKIT_CALLER_SESSION"}, adapter.SessionKeys()...) {
 		if s := os.Getenv(key); s != "" {
 			return s
 		}
