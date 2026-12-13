@@ -1,1 +1,1 @@
-{"mode":"observe","checks":["make check"],"inputs":["Makefile"]}
+{"mode":"enforce","checks":["make check"],"inputs":["Makefile"]}

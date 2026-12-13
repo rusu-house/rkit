@@ -10,10 +10,18 @@ import (
 	"slices"
 )
 
-var PR = args.Topic{Name: "pr", Summary: "Watch pull requests and read review threads",
+var PR = args.Topic{Name: "pr", Summary: "Verify, publish and monitor pull requests",
 	Notes:   "Requires an authenticated GitHub CLI (gh). Use the full pull request URL.",
 	Example: `rkit pr threads "$url" --unreplied`,
 	Children: []args.Topic{
+		{Name: "ship", Summary: "Run checks and independent review, optionally open or merge a PR",
+			Values: "--check --context --title --body-file --timeout", Switches: "--publish --merge --allow-no-ci",
+			Notes: `Run at the root of a trusted, clean feature branch based on origin/main.
+Runs make check by default. Repeat --check to specify trusted commands, including all required checks.
+Starts configured reviewers (may incur charges). Rerun to resume after a failure.
+--publish pushes the reviewed commit and opens or reuses a PR. --merge also waits for CI
+(default timeout 600 seconds) and merges that commit. --allow-no-ci explicitly permits no CI checks.`,
+			Example: "rkit pr ship --publish --merge"},
 		{Name: "watch", Summary: "Wait for checks and review activity", Pos: "URL",
 			Values:  "--run-dir --timeout --interval --stable-polls --stable-seconds --no-checks-after --review-grace --max-errors",
 			Notes:   "Use the full GitHub PR URL and sign in with gh. --timeout must be positive.\n--interval sets the time between checks. --stable-polls and --stable-seconds\ncontrol how long results must stay unchanged. --run-dir saves watcher state.",
@@ -90,6 +98,12 @@ func watchCLI(argv []string, internal bool) (int, error) {
 	}
 	if err != nil {
 		return 2, err
+	}
+	if argv[0] == "ship" {
+		if internal {
+			return 2, errors.New(usage)
+		}
+		return 0, ship(opts)
 	}
 	if len(opts.Pos) != 1 {
 		return 2, errors.New("Expected one positional argument")

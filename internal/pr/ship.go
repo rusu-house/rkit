@@ -1,0 +1,275 @@
+package pr
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"rkit/internal/args"
+	"rkit/internal/core"
+	"rkit/internal/review"
+	"rkit/internal/run"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type shipment struct {
+	landing
+	repo, base, verification, approval string
+	human                              bool
+}
+
+func ship(a args.Args) error {
+	if len(a.Pos) > 0 || a.Has("--merge") && !a.Has("--publish") || !a.Has("--merge") && (a.Has("--allow-no-ci") || a.Has("--timeout")) || !a.Has("--publish") && (a.Has("--title") || a.Has("--body-file")) {
+		return errors.New("Use pr ship [--publish [--merge [--allow-no-ci]]]. See --help")
+	}
+	if os.Getenv("RKIT_ROLE") != "" || os.Getenv("RKIT_RUN_DIR") != "" {
+		return errors.New("Only the coordinator can ship")
+	}
+	timeout, err := strconv.Atoi(a.Default("--timeout", "600"))
+	if err != nil || timeout < 1 || timeout > 86400 {
+		return errors.New("Use --timeout 1..86400 seconds")
+	}
+	l, err := preflight(".", false)
+	if err != nil {
+		return err
+	}
+	if run.Resolve(".") != l.cwd {
+		return errors.New("Run pr ship at the repository root")
+	}
+	lock, err := core.Lock(filepath.Join(l.common, "rkit-ship.lock"), false)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	s := shipment{landing: l, repo: review.Repository(l.cwd, "origin", l.branch)}
+	if err = s.origin(); err != nil {
+		return err
+	}
+	if a.Has("--publish") {
+		if _, err = gitText(l.cwd, "fetch", "--no-tags", "origin", "refs/heads/main:refs/remotes/origin/main"); err != nil {
+			return err
+		}
+	}
+	s.base, err = gitText(l.cwd, "rev-parse", "--verify", "refs/remotes/origin/main")
+	if err != nil || s.base == s.head || git(l.cwd, "merge-base", s.base, s.head) != s.base {
+		return errors.New("Update the feature branch with origin/main first")
+	}
+	if ref := git(l.cwd, "symbolic-ref", "-q", "refs/remotes/origin/HEAD"); ref != "" && ref != "refs/remotes/origin/main" {
+		return errors.New("pr ship requires main as the default branch")
+	}
+	risk, err := review.Assess(l.cwd, s.base, s.head)
+	if err != nil {
+		return err
+	}
+	s.human = risk["required"] == true && risk["enforced"] == true
+	s.verification, err = run.VerifyDelivery(s.head, a.Values["--check"])
+	if err != nil {
+		return err
+	}
+	if err = s.current(); err != nil {
+		return err
+	}
+	s.approval, err = review.Delivery(l.cwd, l.branch, s.base, s.head, s.repo, a.Get("--context"))
+	if err != nil {
+		return err
+	}
+	if err = s.current(); err != nil {
+		return err
+	}
+	if !a.Has("--publish") {
+		emit(object{"head": s.head, "review": s.approval, "verification": s.verification, "human_review": risk, "published": false}, true)
+		return nil
+	}
+	p, err := s.publish(a)
+	if err != nil {
+		return err
+	}
+	fmt.Println(p.url)
+	if !a.Has("--merge") {
+		return nil
+	}
+	return s.merge(p, time.Now().Add(time.Duration(timeout)*time.Second), a.Has("--allow-no-ci"))
+}
+
+func (s shipment) origin() error {
+	for _, mode := range [][]string{{"--all"}, {"--push", "--all"}} {
+		url, err := gitText(s.cwd, append([]string{"remote", "get-url"}, append(mode, "origin")...)...)
+		m := githubRemote.FindStringSubmatch(url)
+		if err != nil || m == nil || strings.ContainsAny(url, "\r\n") || !strings.EqualFold(m[1]+"/"+m[2], s.repo) {
+			return errors.New("Use one matching GitHub origin for fetch and push")
+		}
+	}
+	return nil
+}
+
+func (s shipment) current() error {
+	now, err := preflight(s.cwd, false)
+	if err != nil {
+		return err
+	}
+	if now.head != s.head || now.branch != s.branch || git(s.cwd, "rev-parse", "refs/remotes/origin/main") != s.base {
+		return errors.New("Branch or base changed. Rerun pr ship")
+	}
+	if err = s.origin(); err != nil {
+		return err
+	}
+	if err = run.CheckDelivery(s.verification); err != nil {
+		return err
+	}
+	if s.approval != "" {
+		return review.CheckDelivery(s.approval, s.cwd, s.branch, s.base, s.head, s.repo)
+	}
+	return nil
+}
+
+func shipGH(args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "gh", args...)
+	cmd.Env = append(os.Environ(), "GH_PROMPT_DISABLED=1")
+	out, err := cmd.Output()
+	if err != nil {
+		if e, ok := err.(*exec.ExitError); ok {
+			return "", fmt.Errorf("gh pr %s: %s", args[1], core.Sanitize(string(e.Stderr), 400))
+		}
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+func (s shipment) publish(a args.Args) (pull, error) {
+	title := a.Default("--title", git(s.cwd, "log", "-1", "--format=%s", s.head))
+	body := "Local checks and independent review passed for " + s.head + "."
+	if a.Has("--body-file") {
+		data, err := os.ReadFile(a.Get("--body-file"))
+		if err != nil {
+			return pull{}, err
+		}
+		body = string(data)
+	}
+	if strings.TrimSpace(title) == "" || strings.TrimSpace(body) == "" {
+		return pull{}, errors.New("Missing PR title or body")
+	}
+	raw, err := shipGH("pr", "list", "--repo", s.repo, "--head", s.branch, "--state", "open", "--json", "url,isCrossRepository,baseRefName,headRefName")
+	if err != nil {
+		return pull{}, err
+	}
+	var rows []object
+	if json.Unmarshal([]byte(raw), &rows) != nil || rows == nil || len(rows) > 1 {
+		return pull{}, errors.New("Cannot identify a unique PR")
+	}
+	var url string
+	if len(rows) == 1 {
+		row := rows[0]
+		if row["isCrossRepository"] != false || row["headRefName"] != s.branch || row["baseRefName"] != "main" {
+			return pull{}, errors.New("Existing PR does not match this branch and base")
+		}
+		url = str(row["url"])
+	}
+	if err = s.current(); err != nil {
+		return pull{}, err
+	}
+	if _, err = gitText(s.cwd, "push", "origin", s.head+":refs/heads/"+s.branch); err != nil {
+		return pull{}, err
+	}
+	if len(rows) == 0 {
+		url, err = shipGH("pr", "create", "--repo", s.repo, "--base", "main", "--head", s.branch, "--title", title, "--body", body)
+		if err != nil {
+			return pull{}, err
+		}
+	}
+	p, err := parseURL(url)
+	if err != nil || !strings.EqualFold(p.owner+"/"+p.repo, s.repo) {
+		return pull{}, errors.New("Unexpected PR URL")
+	}
+	return p, nil
+}
+
+func (s shipment) ready(pr object, checks []object, allowEmpty bool) (bool, error) {
+	if pr["state"] != "OPEN" || pr["head"] != s.head || pr["base"] != s.base || pr["head_name"] != s.branch || pr["base_name"] != "main" || pr["draft"] != false {
+		return false, errors.New("PR is a draft, closed, or no longer matches the reviewed branch and base")
+	}
+	if pr["mergeable"] == "CONFLICTING" || pr["review_decision"] == "CHANGES_REQUESTED" {
+		return false, errors.New("Resolve conflicts or requested changes before retrying")
+	}
+	threads, ok := pr["threads"].([]object)
+	if !ok {
+		return false, errors.New("Missing review threads")
+	}
+	for _, t := range threads {
+		if t["is_resolved"] != true {
+			return false, errors.New("Resolve outstanding PR threads before retrying")
+		}
+	}
+	if s.human && pr["review_decision"] != "APPROVED" {
+		return false, errors.New("Project policy requires human approval")
+	}
+	if len(checks) == 0 && !allowEmpty {
+		return false, nil
+	}
+	pending := false
+	for _, c := range checks {
+		switch c["bucket"] {
+		case "pass":
+		case "pending":
+			pending = true
+		default:
+			return false, fmt.Errorf("Check %s did not pass: %v", c["name"], c["state"])
+		}
+	}
+	return !pending && pr["can_probe"] == true, nil
+}
+
+func (s shipment) merge(p pull, until time.Time, allowEmpty bool) error {
+	consecutive, failures := 0, 0
+	for time.Now().Before(until) {
+		pr, err := p.reviews()
+		var checks []object
+		if err == nil {
+			checks, err = p.checks(s.head)
+		}
+		if err != nil {
+			consecutive = 0
+			failures++
+			if failures >= 3 {
+				return err
+			}
+			fmt.Fprintln(os.Stderr, "Retrying GitHub status read:", err)
+		} else {
+			failures = 0
+			ready, err := s.ready(pr, checks, allowEmpty)
+			if err != nil {
+				return err
+			}
+			if ready {
+				consecutive++
+			} else {
+				consecutive = 0
+			}
+			if consecutive >= 2 && time.Now().Before(until) {
+				if err = s.current(); err != nil {
+					return err
+				}
+				if _, err = shipGH("pr", "merge", p.number, "--repo", s.repo, "--merge", "--match-head-commit", s.head); err != nil {
+					return err
+				}
+				final, err := p.reviews()
+				if err != nil {
+					return err
+				}
+				if final["state"] != "MERGED" || final["head"] != s.head || final["base_name"] != "main" {
+					return errors.New("Merge not confirmed. Inspect " + p.url)
+				}
+				fmt.Println("Merged", s.head)
+				return nil
+			}
+		}
+		time.Sleep(min(10*time.Second, time.Until(until)))
+	}
+	return fmt.Errorf("Timed out waiting for checks and approvals on %s. Rerun pr ship to resume", p.url)
+}

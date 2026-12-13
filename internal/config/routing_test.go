@@ -48,6 +48,12 @@ func TestReviewTeam(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Setenv("RKIT_CONFIG", file)
+			if tc.name == "routine" || tc.name == "protected-or-unknown" || tc.name == "default" {
+				auto, err := DefaultReviewTeam(tc.routine)
+				if err != nil || len(auto) != len(strings.Fields(tc.want)) {
+					t.Fatalf("automatic team %v: %v", auto, err)
+				}
+			}
 			team, err := ReviewTeam(tc.selector, tc.routine)
 			var got []string
 			for _, seat := range team {

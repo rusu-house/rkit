@@ -44,7 +44,18 @@ func runReviewers(entries []object) error {
 			defer wg.Done()
 			defer func() { <-slots }()
 			dir := str(entry["run_dir"])
-			if err := load(dir).collectNative(ctx, str(entry["report_header"])); err != nil {
+			collect := func() error { return load(dir).collectNative(ctx, str(entry["report_header"])) }
+			err := collect()
+			if err == agents.ErrTemporary {
+				entry["retried"] = true
+				select {
+				case <-ctx.Done():
+					err = ctx.Err()
+				case <-time.After(time.Second):
+					err = collect()
+				}
+			}
+			if err != nil {
 				entry["error"] = core.Sanitize(err.Error(), 500)
 			} else {
 				entry["report"] = filepath.Join(dir, "report.md")

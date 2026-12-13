@@ -110,6 +110,7 @@ func (p pull) reviews() (object, error) {
 	decision, hasDecision := pr["reviewDecision"]
 	canProbe := pr["isCrossRepository"] == false && pr["mergeable"] == "MERGEABLE" && pr["mergeStateStatus"] == "CLEAN" && reviews != nil && number(requests, -1) == 0 && hasDecision && (decision == nil || decision == "APPROVED")
 	return object{
+		"head_name": pr["headRefName"], "base_name": pr["baseRefName"], "draft": pr["isDraft"],
 		"viewer": viewer, "state": pr["state"], "head": pr["headRefOid"], "mergeable": pr["mergeable"],
 		"author": at(pr, "author", "login"), "reviews": reviews, "threads": threads, "base": pr["baseRefOid"],
 		"merge_state": pr["mergeStateStatus"], "review_decision": decision, "review_requests": requests, "can_probe": canProbe,

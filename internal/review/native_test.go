@@ -27,6 +27,10 @@ test -n "$patch"
 head=$(GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git rev-parse HEAD)
 case "$0" in
  */claude)
+   if test -f "$HOME/transient" && ! test -f "$HOME/retried"; then
+     echo retry > "$HOME/retried"
+     exit 75
+   fi
    echo run >> "$HOME/claude-count"
    printf '{"type":"result","subtype":"success","is_error":false,"result":"%s\\n判定: 合格 — 対象 %s"}\n' "$header" "$head" ;;
  */codex)
@@ -61,11 +65,13 @@ func TestNativeReview(t *testing.T) {
 	s.git(t, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 	s.git(t, "switch", "-qc", "feature")
 	s.commit(t, "change")
+	s.gate(t, 1, "start", "--herdr", "--external")
+	s.gate(t, 1, "start", "--herdr", "--native")
 	s.gate(t, 1, "start", "--native", "--external")
 	s.gate(t, 1, "start", "--native", "--coordinator-pane", "p")
 	fail := filepath.Join(s.root, "fail")
 	write(t, fail, "wrong header")
-	out, _ := s.invoke(t, 1, "", nil, "rkit", "review", "start", "--native", "--full")
+	out, _ := s.invoke(t, 1, "", nil, "rkit", "review", "start", "--full")
 	started := obj(decode(t, out))
 	parent := str(started["review_run"])
 	pending := func() []any { return array(obj(decode(t, s.gate(t, 0, "pending", parent)))["reviewers"]) }
@@ -112,5 +118,58 @@ func TestNativeReview(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(s.root, "calls")); !os.IsNotExist(err) {
 		t.Fatal("used Herdr")
+	}
+}
+
+func TestShipLocal(t *testing.T) {
+	s := newSandbox(t)
+	if err := os.WriteFile(filepath.Join(s.bin, "claude"), []byte(fakeReviewCLI), 0700); err != nil {
+		t.Fatal(err)
+	}
+	s.git(t, "init", "-q", "--template=", "-b", "main")
+	write(t, filepath.Join(s.repo, ".rkit/verification.json"), `{"mode":"enforce","checks":["git diff --check"]}`)
+	s.git(t, "add", ".rkit/verification.json")
+	base := s.commit(t, "base")
+	s.git(t, "remote", "add", "origin", "https://github.com/example/project.git")
+	s.git(t, "update-ref", "refs/remotes/origin/main", base)
+	s.git(t, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+	s.git(t, "switch", "-qc", "feature")
+	head := s.commit(t, "change")
+	ship := func(code int, flags ...string) string {
+		out, stderr := s.invoke(t, code, "", nil, append([]string{"rkit", "pr", "ship"}, flags...)...)
+		return out + stderr
+	}
+	if out := ship(1, "--check", "git status"); !strings.Contains(out, "required command") {
+		t.Fatal(out)
+	}
+	ship(1, "--merge")
+	ship(1, "--check", "git diff --check", "--check", "git not-a-command")
+	if _, e := os.Stat(filepath.Join(s.root, "claude-count")); !os.IsNotExist(e) {
+		t.Fatal("review before checks")
+	}
+	write(t, filepath.Join(s.root, "transient"), "once")
+	for i := 0; i < 2; i++ {
+		out := ship(0, "--check", "git diff --check")
+		if i == 0 && !strings.Contains(out, `"retried": true`) {
+			t.Fatal(out)
+		}
+		if !strings.Contains(out, head) || !strings.Contains(out, `"published": false`) {
+			t.Fatal(out)
+		}
+	}
+	b, e := os.ReadFile(filepath.Join(s.root, "claude-count"))
+	if e != nil || string(b) != "run\n" {
+		t.Fatal("did not reuse review", string(b), e)
+	}
+	if _, err := os.Stat(filepath.Join(s.root, "calls")); !os.IsNotExist(err) {
+		t.Fatal("used Herdr")
+	}
+}
+
+func TestSmallDiff(t *testing.T) {
+	for input, want := range map[string]bool{"": false, "1\t199\tx\x00": true, "200\t1\tx\x00": false, "-\t-\tx\x00": false, strings.Repeat("1\t1\tx\x00", 9): false} {
+		if smallDiff([]byte(input)) != want {
+			t.Errorf("stats %q", input)
+		}
 	}
 }

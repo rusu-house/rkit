@@ -8,17 +8,18 @@ var ReviewCLI = args.Topic{Name: "review", Summary: "Assess changes and manage c
 	Children: []args.Topic{
 		{Name: "start", Summary: "Request review of committed changes",
 			Values:   "--cwd --base --context --coordinator-pane --focus --reviewer --over-limit",
-			Switches: "--full --playbook --native --external",
-			Notes: `Use --native to run the configured CLIs in independent copies without Herdr.
+			Switches: "--full --playbook --herdr --native --external",
+			Notes: `By default start runs the configured CLIs in independent copies (may incur charges).
+--native is an alias for this default. Use --herdr for panes or --external for manual review.
 Wait up to 15 minutes per CLI. Accepted reports complete only the child sessions.
 Inspect findings and finish the parent yourself. Rereview uses the same mode.
-Use review retry PARENT for unanswered native requests. Omit both flags for Herdr.
+Use review retry PARENT for unanswered native requests. With one-or-all, small routine changes use one reviewer.
 With --external, give each reviewer its checkout and brief. Keep the report_header as the first line of its report.
 Recover outstanding requests with review pending PARENT.
 Import each report with review finish CHILD --file FILE --summary TEXT. Finish the parent after resolving findings. Use --full for all reviewers or --reviewer AGENT|auto.
 With --focus supply one value per reviewer, comma-separated: read or run.
 Use --over-limit only with the user's approval to continue.`,
-			Example: "rkit review start --native --base origin/main --full",
+			Example: "rkit review start --base origin/main",
 		},
 		{Name: "retry", Summary: "Run only unanswered native review requests", Pos: "DIR", Example: `rkit review retry "$parent"`},
 		{Name: "pending", Summary: "Show outstanding review requests without resending them", Pos: "DIR", Example: `rkit review pending "$parent"`},

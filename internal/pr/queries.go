@@ -6,6 +6,7 @@ query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       state
+      headRefName baseRefName isDraft
       headRefOid
       baseRefOid
       isCrossRepository

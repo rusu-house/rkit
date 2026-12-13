@@ -180,6 +180,20 @@ func ResolveWith(reg, cfg object, path, role, profile, kind, model, effort strin
 	return out, nil
 }
 
+// DefaultReviewTeam only scales down if the user opted into one-or-all.
+func DefaultReviewTeam(smallRoutine bool) ([]object, error) {
+	if smallRoutine {
+		cfg, err := Load()
+		if err != nil {
+			return nil, err
+		}
+		if cfg["review_selection"] == "one-or-all" {
+			return ReviewTeam([]string{"auto"}, true)
+		}
+	}
+	return ReviewTeam(nil, false)
+}
+
 // ReviewTeam distinguishes an omitted selector from an explicit empty name.
 func ReviewTeam(selectors []string, routine bool) ([]object, error) {
 	team, err := Resolve("reviewer", "", "", "", "", true)
