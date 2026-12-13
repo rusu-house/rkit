@@ -8,7 +8,7 @@ Rusu Kit（`rkit`）は、Codex と Claude Code で使える開発ハーネス�
 - **検証** — 必須のテストに合格するまで、作業を完了させない
 - **引き継ぎ** — 会話をまたいで、作業内容と確認結果を共有する
 
-## Quick Start
+## インストール
 
 macOS と Linux に対応しています。Git と、ログイン済みの Codex または Claude Code が必要です。
 
