@@ -65,12 +65,12 @@ cp -n examples/codex.json rkit.local.json
 
 作業するリポジトリで `rkit` を実行すると、設定したエージェントが起動します。
 
-```sh
-rkit session       # 未完了の作業を確認
-rkit review start  # コミットした変更の独立レビューを依頼
-rkit pr ship       # 検査と独立レビューを実行（PR は作成しない）
-rkit --help        # コマンド一覧
-```
+| コマンド | できること |
+| --- | --- |
+| `rkit session` | 未完了の作業を確認する |
+| `rkit review start` | コミットした変更の独立レビューを依頼する（文書だけの変更は自己確認になる場合があります） |
+| `rkit pr ship` | 検査と独立レビューを実行する。PR は作成しません |
+| `rkit --help` | コマンド一覧を見る |
 
 レビューにはモデルの利用料がかかる場合があります。`rkit pr ship` は `origin/main` を取り込んだ作業ブランチで使います。実行条件や公開方法は `rkit pr ship --help` で確認できます。
 
