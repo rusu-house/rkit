@@ -18,6 +18,8 @@ macOS と Linux の arm64、x86_64 に対応しています。Git と、Claude C
 
 別のエージェントに作業を任せるには [Herdr](https://herdr.dev/tui/docs/install/) が必要です。Herdr を使わない場合は、メインのエージェントがそのまま作業を進めます。
 
+Codex の通常起動時は、フックの登録内容と承認状態をローカルで確認します。実際にフックが呼ばれるか調べるには `rkit doctor` を実行してください。診断ではモデルを呼び出すため、トークンを消費します。
+
 ### ソースからインストールする場合
 
 Go 1.22 以上が必要です。以下は Codex だけを使う例です。すでにクローンしている場合は、リポジトリのルートで `cp -n` から始めてください。
@@ -151,7 +153,7 @@ make check
 RANGE=HEAD go run ./cmd/check check --verbose  # 詳細と前回の所要時間
 ```
 
-検査には Python 3、Node.js、ShellCheck、gitleaks も必要です。公開版の既定ブランチは `preview` です。`make check` は現在のブランチの履歴全体を検査します。変更分だけを調べるには `RANGE=origin/preview..HEAD make check` を使います。公開してはいけない組織名やプロジェクト名の検出パターンは [設定例](examples/internal-patterns.txt) を参考にリポジトリ外に置き、`AI_HARNESS_INTERNAL_PATTERNS` で指定します。`not-run` は未検査です。
+検査には Python 3、Node.js、ShellCheck、gitleaks も必要です。公開版の既定ブランチは `main` です。`make check` は現在のブランチの履歴全体を検査します。変更分だけを調べるには `RANGE=origin/main..HEAD make check` を使います。公開してはいけない組織名やプロジェクト名の検出パターンは [設定例](examples/internal-patterns.txt) を参考にリポジトリ外に置き、`AI_HARNESS_INTERNAL_PATTERNS` で指定します。`not-run` は未検査です。
 
 配布前のオフライン試験は `make release-check` で実行できます。`make parity` は Rust から Go への移行時に使った比較テストです。公開版には比較対象の旧コミットが含まれないため、公開版だけでは実行できません。
 

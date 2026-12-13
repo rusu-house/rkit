@@ -1,6 +1,7 @@
 package main
 
 import (
+	"ai-harness/internal/config"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -53,13 +54,16 @@ case "$1 $2" in
 *) exit 1 ;;
 esac`,
 		"codex": `
-if [ "$1" = --version ]; then echo fixture; exit; fi
+if [ "$1" = --version ]; then echo version >> "$CODEX_HOME/calls"; echo fixture; exit; fi
 if [ -n "${AI_HARNESS_PROBE_DIR:-}" ]; then
+    echo probe >> "$CODEX_HOME/calls"
+    [ -z "${FAIL_PROBE:-}" ] || exit 1
     for e in SessionStart UserPromptSubmit PreToolUse PostToolUse Stop; do
         printf '{"session_id":"probe","executable":"%s"}' "$CLI" > "$AI_HARNESS_PROBE_DIR/$e.json"
     done
     exit
 fi
+if [ -n "${LAUNCH_ONLY:-}" ]; then echo launch >> "$CODEX_HOME/calls"; exit 0; fi
 case " $* " in *" --no-daemon "*) ;; *) exit 51 ;; esac
 export OWNER=detached CODEX_THREAD_ID=chat
 echo '{"hook_event_name":"SessionStart","source":"resume","session_id":"chat"}' | "$CLI" codex-hook
@@ -72,13 +76,20 @@ exec "$CLI" inbox "$CODEX_HOME/job" list`,
 	}
 	groups := map[string]any{}
 	for _, event := range []string{"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"} {
-		groups[event] = []any{map[string]any{"hooks": []any{map[string]string{"statusMessage": "ai-harness-managed", "command": candidate + " codex-hook"}}}}
+		groups[event] = []any{map[string]any{"hooks": []any{map[string]any{"type": "command", "statusMessage": "ai-harness-managed", "command": candidate + " codex-hook"}}}}
 	}
 	data, err := json.Marshal(map[string]any{"hooks": groups})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "hooks.json"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	trust, ok := config.UpdateTrust("", filepath.Join(dir, "hooks.json"), groups, nil, func(map[string]any) bool { return true }, func(string) bool { return false })
+	if !ok {
+		t.Fatal("fixture trust")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(trust), 0600); err != nil {
 		t.Fatal(err)
 	}
 	return dir
@@ -175,4 +186,49 @@ func TestLaunchTerminalScope(t *testing.T) {
 	if got.code != 0 || got.stdout != "1 none" {
 		t.Fatal(got)
 	}
+}
+
+func TestLaunchChecksLocalHooksOnly(t *testing.T) {
+	dir := terminalFixture(t)
+	t.Setenv("LAUNCH_ONLY", "1")
+	t.Setenv("FAIL_PROBE", "1")
+	check := func(code int, calls string, args ...string) {
+		t.Helper()
+		got := invoke(t, dir, candidate, "", args...)
+		b, err := os.ReadFile(filepath.Join(dir, "calls"))
+		if got.code != code || err != nil || string(b) != calls {
+			t.Fatalf("%v: %+v, calls=%q err=%v", args, got, b, err)
+		}
+	}
+	launch := []string{"launch", "--agent", "codex"}
+	check(0, "launch\n", launch...)
+	check(2, "launch\nprobe\n", "doctor")
+	check(0, "launch\nprobe\nlaunch\n", launch...)
+	t.Setenv("FAIL_PROBE", "")
+	const calls = "launch\nprobe\nlaunch\nprobe\n"
+	check(0, calls, "doctor", "--model", "test")
+	if _, err := os.Stat(filepath.Join(dir, "ai-harness/hooks-verified.json")); !os.IsNotExist(err) {
+		t.Fatal("unexpected verification cache")
+	}
+	path := filepath.Join(dir, "config.toml")
+	original, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []string{"", string(original) + "enabled = false\n", strings.Replace(string(original), "sha256:", "invalid:", 1)} {
+		if err := os.WriteFile(path, []byte(invalid), 0600); err != nil {
+			t.Fatal(err)
+		}
+		check(2, calls, launch...)
+		if after, err := os.ReadFile(path); err != nil || string(after) != invalid {
+			t.Fatal("launch changed hook approval")
+		}
+	}
+	if err := os.WriteFile(path, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "hooks.json"), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check(2, calls, launch...)
 }

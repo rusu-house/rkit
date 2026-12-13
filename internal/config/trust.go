@@ -237,27 +237,47 @@ moveLoop:
 	return text, len(rejected) == 0
 }
 
-func RefreshTrust(home string, hooks object, ours func(object) bool) (bool, error) {
+// CheckHookTrust only reads existing approvals. Only setup may issue new ones.
+func CheckHookTrust(home string, hooks object, required []string, ours func(object) bool) error {
 	path := filepath.Join(home, "config.toml")
-	for _, p := range []string{home, path} {
-		if info, err := os.Lstat(p); err == nil && info.Mode()&os.ModeSymlink != 0 {
-			return false, fmt.Errorf("Refusing to overwrite symlink %s", path)
-		}
-	}
 	b, err := os.ReadFile(path)
-	if err != nil && !os.IsNotExist(err) {
-		return false, err
+	if err != nil {
+		return err
 	}
 	if !utf8.Valid(b) {
-		return false, fmt.Errorf("%s: invalid UTF-8", path)
+		return fmt.Errorf("%s: invalid UTF-8", path)
 	}
-	h, err := filepath.Abs(filepath.Join(home, "hooks.json"))
+	text := string(b)
+	definitions, err := filepath.Abs(filepath.Join(home, "hooks.json"))
 	if err != nil {
-		return false, err
+		return err
 	}
-	text, ok := UpdateTrust(string(b), h, obj(hooks["hooks"]), nil, ours, func(string) bool { return false })
-	if text != string(b) {
-		return ok, core.AtomicText(path, []byte(text))
+	for _, event := range required {
+		count := 0
+		for gi, group := range array(obj(hooks["hooks"])[event]) {
+			g := obj(group)
+			for hi, entry := range array(g["hooks"]) {
+				h := obj(entry)
+				if h["statusMessage"] != Marker {
+					continue
+				}
+				count++
+				if !ours(h) || h["type"] != "command" || g["matcher"] != nil || (h["async"] != nil && h["async"] != false) {
+					return fmt.Errorf("unexpected managed hook for %s", event)
+				}
+				key := HookKey(definitions, event, gi, hi)
+				var hash, enabled fieldInfo
+				if hash.locate(text, key, "trusted_hash") != 0 || hash.value == nil || *hash.value != hookHash(event, g, h) {
+					return fmt.Errorf("missing or outdated hook approval for %s", event)
+				}
+				if enabled.locate(text, key, "enabled") != 0 || enabled.value != nil && *enabled.value != "true" {
+					return fmt.Errorf("hook disabled or invalid for %s", event)
+				}
+			}
+		}
+		if count != 1 {
+			return fmt.Errorf("%s: expected one managed hook for %s", definitions, event)
+		}
 	}
-	return ok, nil
+	return nil
 }
