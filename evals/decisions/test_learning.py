@@ -161,3 +161,12 @@ class LearningTest(unittest.TestCase):
                     dict(AFTER, assessed=0), dict(AFTER, ts="2026-01-01"), dict(AFTER, task_id="")):
             with self.assertRaises(ValueError):
                 learning.compare([], [BEFORE, row], ISSUE, WINDOW, 1)
+
+
+class MinuteWindows(unittest.TestCase):
+    def test_minute_precision(self):
+        expected = learning.instant("2026-01-01T00:00:00Z")
+        for ts in ("2026-01-01T00:00Z", "2026-01-01T09:00+09:00"):
+            self.assertEqual(learning.instant(ts), expected)
+        with self.assertRaises(ValueError):
+            learning.instant("2026-01-01T00:60Z")

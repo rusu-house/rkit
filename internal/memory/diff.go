@@ -1,6 +1,8 @@
 package memory
 
 import (
+	"bufio"
+	"bytes"
 	"crypto/sha1"
 	"crypto/sha256"
 	"fmt"
@@ -15,7 +17,7 @@ type gitEntry struct{ mode, oid string }
 
 // Compare raw bytes only for approved paths. Git diff, even with no external
 // diff driver, may pass working files through a configured clean filter.
-func (p project) changed(want map[string]bool) (map[string]bool, error) {
+func (p project) changed(want map[string][]string) (map[string]bool, error) {
 	changed := map[string]bool{}
 	if len(want) == 0 {
 		return changed, nil
@@ -31,7 +33,7 @@ func (p project) changed(want map[string]bool) (map[string]bool, error) {
 		}
 		head = ""
 	}
-	index, err := localGit(p.root, "ls-files", "--stage", "-z")
+	index, err := localGit(p.root, "ls-files", "--stage", "-t", "-z")
 	if err != nil {
 		return nil, err
 	}
@@ -43,7 +45,7 @@ func (p project) changed(want map[string]bool) (map[string]bool, error) {
 	base := map[string]gitEntry{}
 	for _, row := range strings.Split(head, "\x00") {
 		meta, path, ok := strings.Cut(row, "\t")
-		if !ok || !want[digest(path)] {
+		if !ok || want[digest(path)] == nil {
 			continue
 		}
 		fields := strings.Fields(meta)
@@ -58,15 +60,16 @@ func (p project) changed(want map[string]bool) (map[string]bool, error) {
 			continue
 		}
 		key := digest(path)
-		if !want[key] {
+		if want[key] == nil {
 			continue
 		}
 		fields := strings.Fields(meta)
-		if len(fields) != 3 {
+		if len(fields) != 4 {
 			return nil, invalid
 		}
-		entry := gitEntry{fields[0], fields[1]}
-		if fields[2] != "0" || base[path] != entry || !entry.matches(p.root, path) {
+		// Sparse entries need not exist on disk. Always compare the index.
+		entry := gitEntry{fields[1], fields[2]}
+		if fields[3] != "0" || base[path] != entry || (fields[0] != "S" && !entry.matches(p.root, path)) {
 			changed[key] = true
 		}
 		delete(base, path)
@@ -75,7 +78,7 @@ func (p project) changed(want map[string]bool) (map[string]bool, error) {
 		changed[digest(path)] = true
 	}
 	for _, path := range strings.Split(others, "\x00") {
-		if key := digest(path); path != "" && want[key] {
+		if key := digest(path); path != "" && want[key] != nil {
 			changed[key] = true
 		}
 	}
@@ -86,6 +89,7 @@ func (entry gitEntry) matches(root, path string) bool {
 	if !filepath.IsLocal(path) || filepath.Clean(path) != path {
 		return false
 	}
+	repo := root
 	parts := strings.Split(path, "/")
 	for _, part := range parts[:len(parts)-1] {
 		root = filepath.Join(root, part)
@@ -111,8 +115,13 @@ func (entry gitEntry) matches(root, path string) bool {
 		}
 		fmt.Fprintf(h, "blob %d%c%s", len(link), 0, link)
 	case "100644", "100755":
-		if !st.Mode().IsRegular() || (st.Mode()&0100 != 0) != (entry.mode == "100755") {
+		if !st.Mode().IsRegular() {
 			return false
+		}
+		if (st.Mode()&0100 != 0) != (entry.mode == "100755") {
+			if mode, _ := localGit(repo, "config", "--bool", "core.filemode"); mode != "false" {
+				return false
+			}
 		}
 		f := sourceFile(file)
 		if f == nil {
@@ -123,9 +132,74 @@ func (entry gitEntry) matches(root, path string) bool {
 		if n, err := io.Copy(h, f); err != nil || n != st.Size() {
 			return false
 		}
+		if fmt.Sprintf("%x", h.Sum(nil)) != entry.oid {
+			return entry.matchesText(repo, path, f, h, st.Size())
+		}
 	default:
 		// Submodule contents are outside the scope of this repository.
 		return true
 	}
 	return fmt.Sprintf("%x", h.Sum(nil)) == entry.oid
+}
+
+// Reproduce Git's built-in CRLF conversion without invoking repository filters.
+// The normalized length must precede the contents in the Git blob hash.
+func (entry gitEntry) matchesText(repo, path string, f *os.File, h hash.Hash, size int64) bool {
+	attrs, err := localGit(repo, "check-attr", "-z", "text", "eol", "--", path)
+	parts := strings.Split(attrs, "\x00")
+	if err != nil || len(parts) != 7 || parts[2] == "unset" {
+		return false
+	}
+	if parts[2] == "unspecified" && parts[5] != "crlf" && parts[5] != "lf" {
+		setting, _ := localGit(repo, "config", "core.autocrlf")
+		if setting != "true" && setting != "input" {
+			return false
+		}
+	}
+	auto := parts[2] == "auto" || parts[2] == "unspecified" && parts[5] == "unspecified"
+	n, err := normalizedLength(f, io.Discard, auto)
+	if err != nil || n >= size {
+		return false
+	}
+	h.Reset()
+	fmt.Fprintf(h, "blob %d%c", n, 0)
+	written, err := normalizedLength(f, h, auto)
+	return err == nil && written == n && fmt.Sprintf("%x", h.Sum(nil)) == entry.oid
+}
+
+func normalizedLength(f *os.File, out io.Writer, auto bool) (int64, error) {
+	if _, err := f.Seek(0, 0); err != nil {
+		return 0, err
+	}
+	r := bufio.NewReader(f)
+	var total int64
+	for {
+		line, err := r.ReadSlice('\n')
+		if bytes.HasSuffix(line, []byte("\r\n")) {
+			line = line[:len(line)-1]
+			line[len(line)-1] = '\n'
+		} else if err == bufio.ErrBufferFull && line[len(line)-1] == '\r' {
+			// Keep a possible CRLF pair together across the buffer boundary.
+			if e := r.UnreadByte(); e != nil {
+				return 0, e
+			}
+			line = line[:len(line)-1]
+		}
+		if auto && bytes.IndexAny(line, "\r\x00") >= 0 {
+			return 0, invalid
+		}
+		n, e := out.Write(line)
+		if e != nil {
+			return 0, e
+		}
+		total += int64(n)
+		switch err {
+		case nil, bufio.ErrBufferFull:
+			continue
+		case io.EOF:
+			return total, nil
+		default:
+			return 0, err
+		}
+	}
 }

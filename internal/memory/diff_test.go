@@ -28,17 +28,44 @@ func TestAdviceDiff(t *testing.T) {
 	check := func(path string, changed bool) {
 		t.Helper()
 		key := digest(path)
-		got, err := p.changed(map[string]bool{key: true})
+		got, err := p.changed(map[string][]string{key: {"hint"}})
 		if err != nil || got[key] != changed || len(got) > 1 {
 			t.Fatal(path, got, err)
 		}
 	}
 	write("source", "one")
 	write("unrelated", "one")
+	write("windows", "original\n")
+	write("automatic", "original\n")
+	write("sparse", "not present")
+	write(".gitattributes", "windows text eol=crlf\n")
 	check("source", true)
 	git("add", ".")
 	git("-c", "user.name=Test", "-c", "user.email=t@example.org", "commit", "-qm", "base")
 	check("source", false)
+	write("windows", "original\r\n")
+	check("windows", false)
+	write("windows", "changed\r\n")
+	check("windows", true)
+	git("config", "core.autocrlf", "true")
+	write("automatic", "original\r\n")
+	check("automatic", false)
+	git("config", "core.autocrlf", "false")
+	check("automatic", true)
+	git("update-index", "--skip-worktree", "sparse")
+	if err := os.Remove(filepath.Join(root, "sparse")); err != nil {
+		t.Fatal(err)
+	}
+	check("sparse", false)
+	git("update-index", "--no-skip-worktree", "sparse")
+	check("sparse", true)
+	write("sparse", "staged")
+	git("add", "sparse")
+	git("update-index", "--skip-worktree", "sparse")
+	if err := os.Remove(filepath.Join(root, "sparse")); err != nil {
+		t.Fatal(err)
+	}
+	check("sparse", true)
 	write("source", "two")
 	check("source", true)
 	git("add", "source")
@@ -50,6 +77,11 @@ func TestAdviceDiff(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("source", true)
+	git("config", "core.filemode", "false")
+	check("source", false)
+	write("source", "content change")
+	check("source", true)
+	write("source", "one")
 	if err := os.Chmod(filepath.Join(root, "source"), 0600); err != nil {
 		t.Fatal(err)
 	}

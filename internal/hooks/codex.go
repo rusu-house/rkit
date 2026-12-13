@@ -118,7 +118,7 @@ func (s step) invoke(exe, cwd string, args []string, event object) (int, string,
 		cmd.Args = append(cmd.Args, "--allow-delete")
 	}
 	if s.file != "" {
-		event = object{"tool_input": object{"file_path": s.file}}
+		event = object{"cwd": cwd, "tool_input": object{"file_path": s.file}}
 	}
 	data, err := core.EncodeJSON(event, false)
 	if err != nil {

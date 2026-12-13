@@ -262,7 +262,6 @@ func (s *state) observe(a args.Args) error {
 
 func (p project) match(failure, file string) ([]string, error) {
 	hints := []string{}
-	paths := map[string]bool{}
 	byPath := map[string][]string{}
 	for _, personal := range []bool{false, true} {
 		err := p.store(personal, false, func(s *state) error {
@@ -275,7 +274,6 @@ func (p project) match(failure, file string) ([]string, error) {
 						hints = append(hints, advice[id])
 					}
 				} else if r.Path != "" && (file == "" || digest(file) == r.Path) {
-					paths[r.Path] = true
 					byPath[r.Path] = append(byPath[r.Path], advice[id])
 				}
 			}
@@ -285,8 +283,8 @@ func (p project) match(failure, file string) ([]string, error) {
 			return nil, err
 		}
 	}
-	if len(paths) > 0 {
-		changed, err := p.changed(paths)
+	if len(byPath) > 0 {
+		changed, err := p.changed(byPath)
 		if err != nil {
 			return nil, err
 		}

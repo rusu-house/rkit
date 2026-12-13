@@ -27,9 +27,6 @@ func Notify(cwd, path, failure string) {
 }
 
 func notify(out io.Writer, cwd, path, failure string) {
-	if cwd == "" && filepath.IsAbs(path) {
-		cwd = filepath.Dir(path)
-	}
 	if !filepath.IsAbs(cwd) {
 		return
 	}

@@ -136,3 +136,18 @@ func TestWorkerCommandNames(t *testing.T) {
 		}
 	}
 }
+
+func TestEditKeepsEventRepository(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(t.TempDir(), "other.txt")
+	exe := filepath.Join(root, "echo-event")
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\n/bin/cat\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	s := step{handler: "post-edit-format", file: path}
+	code, out, _, err := s.invoke(exe, root, nil, object{"cwd": root})
+	v, e := core.DecodeJSON([]byte(out))
+	if code != 0 || err != nil || e != nil || obj(v)["cwd"] != root || obj(obj(v)["tool_input"])["file_path"] != path {
+		t.Fatal(code, out, err, e)
+	}
+}

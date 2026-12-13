@@ -43,6 +43,9 @@ def histogram(records, allowed):
 def instant(value):
     # Python 3.9 only accepts three or six fractional digits. Truncate
     # nanoseconds rather than rounding a task into the next time window.
+    # Preserve minute-precision ISO 8601 windows accepted by earlier versions.
+    value = re.sub(r"^([0-9]{4}-[0-9]{2}-[0-9]{2}[Tt ][0-9]{2}:[0-9]{2})(?=[Zz+-])",
+                   r"\1:00", value)
     parts = re.fullmatch(r"([0-9]{4}-[0-9]{2}-[0-9]{2}[Tt ][0-9]{2}:[0-9]{2}:[0-9]{2})"
                          r"(?:\.([0-9]{1,9}))?([Zz]|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])", value)
     if not parts:
