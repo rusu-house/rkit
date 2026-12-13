@@ -12,6 +12,7 @@ import (
 	"rkit/internal/delivery"
 	"rkit/internal/dispatch"
 	"rkit/internal/hooks"
+	"rkit/internal/memory"
 	"rkit/internal/pr"
 	"rkit/internal/review"
 	"rkit/internal/run"
@@ -102,6 +103,7 @@ var commands = slices.Concat([]command{
 	public(workGroup, delivery.Resume, delivery.Run),
 	public(workGroup, delivery.Config, delivery.Run),
 	public(workGroup, run.Session, run.Run),
+	public(workGroup, memory.Topic, memory.Run),
 	public(coordinationGroup, run.Inbox, run.Run),
 	public(coordinationGroup, dispatch.Worker, dispatch.Run),
 	public(reviewGroup, review.ReviewCLI, review.Run),

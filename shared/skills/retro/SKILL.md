@@ -6,6 +6,15 @@ disable-model-invocation: true
 
 # retro（振り返りと記録）
 
+## リポジトリで再発した問題（Memory）
+
+1. `rkit memory candidates` の signals とレビュー指摘は未確認。原文、コマンド、秘密を転記したり外部へ送ったりしない。手元の再現テストや履歴と照合できない場合は見送る。再現できる失敗には回帰テストを優先する。
+2. 候補の時刻・種類・位置（index は行または指摘の通し番号）と根拠を手元で照合し、`rkit memory catalog` に該当する対策があれば `rkit memory retro --candidate HASH --issue compatibility --task-id TASK --evidence test` で確認済みにする。根拠は test、history、reproduction から選ぶ。同じ依頼の再試行や別の出所にも同じ匿名の TASK を使う。下の個人台帳に重ねて記録しない。
+3. 該当するすべての依頼を、成功も含め `rkit memory observe --issue compatibility --task-id TASK --outcome pass --seconds 45` で記録する。失敗は確認後に incident、未確認は pending。所要時間が不明なら省略する。
+4. 適用は利用者が端末で承認した場合だけ。エージェントは承認を代行しない。`rkit memory approve --issue compatibility --failure legacy` か、条件を `--path FILE` に置き換えて登録する。`rkit memory recall` は差分に一致する対策を返す。失敗時は一致する場合だけ `--failure legacy` を指定。無効化は disable、削除は delete。リポジトリの経験を個人設定に移さない。
+
+## 個人の振り返り
+
 ほかの作業にも共通する手順上のミスだけを扱う。たとえば「使用前に型定義を確認する」は記録し、個々の API の仕様は記録しない。秘密情報や個人情報は含めない。
 
 `/retro <内容>` は指定された一件だけを扱う。同じ依頼内の重複を除き、下記の書式で `trigger` を `self-noticed` として追記し、作業に戻る。シグナルは移動しない。

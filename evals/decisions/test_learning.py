@@ -71,6 +71,60 @@ class LearningTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             learning.compare([], rows + [late], ISSUE, WINDOW, 1)
 
+    def test_export_isolated_and_successes_included(self):
+        records = dict(
+            exposures=[dict(BEFORE, elapsed_seconds=24),
+                       dict(BEFORE, task_id="before-ok", elapsed_seconds=6),
+                       dict(BEFORE, task_id="before-ok-2", elapsed_seconds=0),
+                       dict(AFTER, elapsed_seconds=3),
+                       dict(AFTER, issue="other", elapsed_seconds=90)],
+            ledger=[BEFORE, BEFORE, dict(AFTER, issue="other")],
+            signals=[dict(AFTER, excerpt="SECRET")],
+        )
+        args = [sys.executable, "-B", learning.__file__, "-", "--issue", ISSUE,
+                "--window", *WINDOW, "--minimum", "1"]
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "ledger.jsonl").write_text(json.dumps(AFTER))
+            proc = subprocess.run(args, input=json.dumps(records), text=True,
+                                  capture_output=True, cwd=d, check=True)
+        for marker in ("private", "SECRET", "before-task", "after-task"):
+            self.assertNotIn(marker, proc.stdout + proc.stderr)
+        data = json.loads(proc.stdout)["comparison"]
+        self.assertEqual(data["before"]["timed"], 3)
+        self.assertEqual(data["before"]["mean_elapsed_seconds"], 10)
+        self.assertEqual(data["before"]["median_elapsed_seconds"], 6)
+        self.assertEqual(data["before"]["rate"], 1/3)
+        self.assertEqual(data["after"]["rate"], 0)
+        self.assertEqual(data["mean_elapsed_seconds_delta"], -7)
+        self.assertEqual(data["median_elapsed_seconds_delta"], -3)
+        self.assertEqual(data["rate_delta"], -1/3)
+
+    def test_elapsed_incomplete(self):
+        for omitted in (BEFORE, dict(BEFORE, elapsed_seconds=None)):
+            tasks = [omitted, dict(BEFORE, task_id="ok", elapsed_seconds=0),
+                     dict(AFTER, elapsed_seconds=2.5)]
+            data = learning.compare([], tasks, ISSUE, WINDOW, 1)
+            self.assertEqual(data["before"]["timed"], 1)
+            self.assertEqual(data["after"]["mean_elapsed_seconds"], 2.5)
+            self.assertEqual(data["rate_delta"], 0)
+            for field in ("mean_elapsed_seconds", "median_elapsed_seconds"):
+                self.assertIsNone(data["before"][field])
+                self.assertIsNone(data[field + "_delta"])
+        for duration in (True, -1, "1", float("nan"), float("inf")):
+            with self.assertRaises(ValueError):
+                learning.compare([], [dict(BEFORE, elapsed_seconds=duration)], ISSUE, WINDOW, 1)
+
+    def test_export_invalid(self):
+        args = [sys.executable, "-B", learning.__file__, "-", "--issue", ISSUE,
+                "--window", *WINDOW]
+        for payload, extra in [('{"SECRET":', []), ('{"exposures":[]}', []),
+                               ('{"exposures":[],"ledger":[{}]}', []),
+                               ('{"exposures":[],"ledger":[]}', ["--exposures", "SECRET"])]:
+            proc = subprocess.run(args + extra, input=payload, text=True, capture_output=True)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertNotIn("SECRET", proc.stderr)
+            self.assertEqual(proc.stdout, "")
+
     def test_incomplete_samples(self):
         self.assertEqual(learning.compare([], [], ISSUE, WINDOW, 1)["result"], "no_exposure")
         for failures, tasks, minimum in [

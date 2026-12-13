@@ -26,8 +26,9 @@ var dependencies = map[string]string{
 	"internal/review":   ". agents args config core dispatch origin run worker",
 	"internal/pr":       "adapter agents args core dispatch origin review run worker",
 	"internal/delivery": "adapter . args config core origin",
-	"internal/hooks":    "adapter . advisor agents config core origin",
-	"cmd/rkit":          ". advisor args delivery dispatch hooks pr review run worker",
+	"internal/memory":   "adapter args core",
+	"internal/hooks":    "adapter . advisor agents config core memory origin",
+	"cmd/rkit":          ". advisor args delivery dispatch hooks memory pr review run worker",
 	"cmd/check":         "check",
 	"internal/check":    "adapter config core",
 }
