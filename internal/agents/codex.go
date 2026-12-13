@@ -4,12 +4,14 @@ import (
 	"ai-harness/internal/adapter"
 	"ai-harness/internal/core"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -218,6 +220,10 @@ func (l launch) codexReview(args []string) ([]string, error) {
 
 func init() {
 	workers.Register(adapter.Codex, workerAdapter{
+		batch: func(a []string) []string {
+			a = slices.DeleteFunc(a, func(s string) bool { return s == "--no-alt-screen" })
+			return append(a, "exec", "--ephemeral", "--json", "-")
+		}, report: codexReport,
 		permissions: func(l launch, _ string) ([]string, error) { return l.codex() },
 		environment: func(_ bool) (map[string]string, error) {
 			env := map[string]string{}
@@ -233,4 +239,32 @@ func init() {
 			return env, nil
 		},
 	})
+}
+
+func codexReport(data []byte) string {
+	var message string
+	complete := false
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		var e struct {
+			Type string
+			Item struct{ Type, Text string }
+		}
+		if json.Unmarshal([]byte(line), &e) != nil || complete {
+			return ""
+		}
+		switch e.Type {
+		case "error", "turn.failed":
+			return ""
+		case "item.completed":
+			if e.Item.Type == "agent_message" {
+				message = e.Item.Text
+			}
+		case "turn.completed":
+			complete = true
+		}
+	}
+	if !complete {
+		return ""
+	}
+	return message
 }

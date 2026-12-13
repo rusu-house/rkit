@@ -30,11 +30,23 @@ func registryChoices() string {
 
 var choices = registryChoices()
 
-var Worker = args.Topic{Name: "worker", Summary: "Start and manage agents in Herdr",
-	Notes:   "Use the directory printed by rkit session new as DIR. Run start from a Herdr pane.",
+var Worker = args.Topic{Name: "worker", Summary: "Run agents directly or in Herdr",
+	Notes:   "Use the directory printed by rkit session new as DIR. Use exec without Herdr, or start from a Herdr pane.",
 	Example: `rkit worker resolve --role investigator`,
 	Children: []args.Topic{
-		{Name: "start", Summary: "Start an agent for an existing session", Pos: "DIR",
+		{Name: "exec", Summary: "Run agents without Herdr and wait for reports", Pos: "DIR [DIR ...]",
+			Values: "--role --kind --task-class --timeout --parallel --from", Required: "--role",
+			Notes: `Use investigator or implementer from the Git root where you created the sessions.
+Each agent gets a separate copy of committed HEAD. Local edits are excluded.
+--parallel limits concurrent agents (default 1, max 8). --timeout is per CLI in seconds (default 900, max 7200).
+--from DIR passes a successful report from the same repository and HEAD as context.
+Use --kind to select an agent or --task-class for measured routing.
+Monitor with worker wait DIR. Inspect report.md and the returned checkout, apply
+wanted edits and run session verify in the original repository. A report never
+completes a session. Retry a blocked task with the same role in a fresh copy.`,
+			Example: `dir=$(rkit session new "Trace a login failure")
+rkit worker exec "$dir" --role investigator`},
+		{Name: "start", Summary: "Start an agent in Herdr for an existing session", Pos: "DIR",
 			Values:   dispatchOptions,
 			Switches: channelFlag + " --run-coordinator",
 			Required: "--role",
