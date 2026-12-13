@@ -148,6 +148,10 @@ func Terminal(state any) bool {
 }
 
 func Init(dir string, o options) (bool, error) {
+	return initRecord(dir, o, nil)
+}
+
+func initRecord(dir string, o options, policy obj) (bool, error) {
 	trigger, err := core.DecodeJSON([]byte(o.get("--trigger-json", "{}")))
 	if err != nil {
 		return false, err
@@ -240,6 +244,9 @@ func Init(dir string, o options) (bool, error) {
 		"retry_policy": obj{"max_attempts": o.number("--max-attempts", 3)}, "trigger": trigger, "created_at": at}
 	if o.has("--check") {
 		r["checks"] = o.all("--check")
+		if policy != nil {
+			r["policy"] = policy
+		}
 	}
 	s = obj{"schema_version": 2, "run_id": id, "state": "queued", "actor": "hook", "attempt": 0, "summary": summary, "next_action": action, "updated_at": at, "heartbeat_at": at, "lease_expires_at": nil, "lease_owner": nil, "lease_generation": 0, "revision": 0, "worker": nil, "attempts": []any{}}
 	if m == "coordination" {

@@ -77,6 +77,7 @@ func (e elapsed) report(kind string) obj {
 }
 
 type tally struct {
+	checks                                                            map[string]int64
 	since                                                             time.Time
 	questions, reports                                                elapsed
 	execution, coordination, unintegrated, silent, stuck, withOptions int
@@ -126,6 +127,16 @@ func (t *tally) count(r, s obj, log []obj, now time.Time) {
 		}
 		if !t.inside(entry["at"]) {
 			continue
+		}
+		if entry["type"] == "session.check" {
+			result := object(entry["result"])
+			if state := str(result["state"]); state == "passed" || state == "failed" {
+				if t.checks == nil {
+					t.checks = map[string]int64{}
+				}
+				t.checks[state]++
+				t.checks["duration_ms"] += number(result["duration_ms"], 0)
+			}
 		}
 		later := log[i+1:]
 		if entry["type"] == "run.transition" && entry["state"] == "blocked" && strings.HasPrefix(str(entry["actor"]), "worker:") {
@@ -285,5 +296,9 @@ func stats(o options) (obj, error) {
 		durations[k[0]][k[1]] = e.report("duration")
 	}
 	t.outcomes["stuck"], t.outcomes["stuck_with_options_unprompted"] = t.stuck, t.withOptions
-	return obj{"window_days": days, "runs": obj{"execution": t.execution, "coordination": t.coordination}, "reports": t.reports.report("handoff"), "questions": t.questions.report("handoff"), "outcomes": t.outcomes, "stalls": stalls, "gaps": mergeGaps(gaps), "coordinator_stops": obj{"held": held, "left": left}, "components": components, "durations": durations, "now": obj{"parents_unintegrated_over_7_days": t.unintegrated, "running_silent_over_60_minutes": t.silent}}, nil
+	result := obj{"window_days": days, "runs": obj{"execution": t.execution, "coordination": t.coordination}, "reports": t.reports.report("handoff"), "questions": t.questions.report("handoff"), "outcomes": t.outcomes, "stalls": stalls, "gaps": mergeGaps(gaps), "coordinator_stops": obj{"held": held, "left": left}, "components": components, "durations": durations, "now": obj{"parents_unintegrated_over_7_days": t.unintegrated, "running_silent_over_60_minutes": t.silent}}
+	if t.checks != nil {
+		result["verification"] = t.checks
+	}
+	return result, nil
 }
