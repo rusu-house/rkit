@@ -28,8 +28,6 @@
       "Bash(git clean *)",
       "Bash(git reset --hard)",
       "Bash(git reset --hard *)",
-      "Bash(git checkout -- *)",
-      "Bash(git restore *)",
       "Bash(git branch -D *)",
       "Bash(git worktree remove --force *)",
       "Bash(git worktree remove -f *)",

@@ -128,7 +128,8 @@
         "hooks": [
           {
             "command": "\"$HOME/.local/bin/rkit\" stop-run-guard",
-            "type": "command"
+            "type": "command",
+            "timeout": 1800
           },
           {
             "async": true,
