@@ -35,7 +35,8 @@ var Worker = args.Topic{Name: "worker", Summary: "Run agents directly or in Herd
 	Example: `rkit worker resolve --role investigator`,
 	Children: []args.Topic{
 		{Name: "plan", Summary: "Estimate whether splitting independent work saves time (no execution)", Pos: "FILE",
-			Notes: `Use - for stdin. JSON fields: startup_seconds and merge_seconds (measured overhead per extra worker), limit (1..8, default 3), tasks (id, seconds, after, resources).
+			Notes: `Use - for stdin. JSON fields: startup_seconds (wait before an extra worker starts, while you keep working), merge_seconds (your own time per extra worker: briefing it and taking in its result), limit (1..8, default 3), tasks (id, seconds, after, resources).
+Leave out startup_seconds or merge_seconds to use the median of your implementer, investigator, planner, integrator and migrator runs from the last 30 days: startup runs from the first dispatch until the worker has its assignment; merge is the time from creating the run to that dispatch plus the time from the worker's last finished report until the run is completed. Runs dated in the future and times that run backwards are left out. overhead_source says which values were given, measured or unknown. With fewer than 5 runs a value stays unknown, which keeps every task local.
 List dependencies in after and exclusive resources such as write paths, servers or test pools in resources. An explicit [] means independent. Missing resources or work estimate keeps that task local.
 Estimates assume one coordinator can work alongside extra agents. Never grants permission, replaces review or starts a worker.`,
 			Example: `echo '{"startup_seconds":12,"merge_seconds":8,"tasks":[{"id":"api","seconds":90,"resources":["api"]},{"id":"ui","seconds":65,"resources":["ui"]}]}' | rkit worker plan -`},
@@ -44,6 +45,8 @@ Estimates assume one coordinator can work alongside extra agents. Never grants p
 			Switches: "--retry",
 			Notes: `Use investigator or implementer from the Git root where you created the sessions.
 Each agent gets a separate copy of committed HEAD. Local edits are excluded.
+Agents get their role brief and the task, not the worker guide Herdr workers
+read (report format, PARTIAL handback), so state the report you need in the objective.
 --parallel limits concurrent agents (default 1, max 8). --timeout is per CLI in seconds (default 900, max 7200).
 --from DIR passes a successful report from the same repository and HEAD as context.
 Use --kind to select an agent or --task-class for measured routing.

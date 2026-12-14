@@ -9,7 +9,7 @@
 | [model-impact/](model-impact/README.md) | モデル更新時の指示の効果と責務の整理 | Claude Code・Codex の指示なし・対話・無人の比較、ファイル検査、質問候補・回答量・使用量 |
 | [write-doc/](write-doc/) | docs スキルを使って作成した文書の品質 | 依頼 22 ケースと、生成・レビューの実行スクリプト |
 | [decisions/](decisions/README.md) | 承認や独立レビューが必要な場面の判断と、レビューエージェントを増やす効果 | 次の行動の選択、既知の不具合と正常例の判定 |
-| [orchestration/](orchestration/README.md) | 作業を委譲する基準と 2 つ目のレビューエージェントの役割 | 依頼 4 ケース、作業開始時の計画を比べるスクリプト、観測の記録 |
+| [orchestration/](orchestration/README.md) | 作業を委譲する基準と 2 つ目のレビューエージェントの役割 | 依頼 4 ケース、作業開始時の計画を比べるスクリプト、観測の記録、委譲スキルの前後比較 |
 | [review-playbook/](review-playbook/README.md) | 初回レビューの文面の違い | 条件と結果だけ。題材と実行スクリプトは元のリポジトリの履歴に依存するので置いていない |
 
 モデルを使うテストは実行のたびに費用がかかるため、CI の対象から外し、手動で実行する。

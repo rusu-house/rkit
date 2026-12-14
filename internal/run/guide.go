@@ -165,9 +165,11 @@ func renderGuide(dir, role string) string {
 	lines = append(lines, report)
 	switch role {
 	case "implementer", "migrator":
-		lines = append(lines, "Report body: one line per acceptance criterion in run.json, giving the command, what you expected, what happened, the exit code and the commit it ran on. For a criterion you could not run, write `not run` and why. The coordinator hands this to the reviewers.")
+		lines = append(lines, "Report body: one line per acceptance criterion in run.json, giving the command, what you expected, what happened, the exit code and the commit it ran on. For a criterion you could not run, write `not run` and why. The coordinator hands this to the reviewers.",
+			"If part of the work needs writes outside your write scope, finish and check the rest, report PARTIAL, and under Options list each remaining part with the paths it touches and the check that shows it is done, so the coordinator can assign it.")
 	case "investigator":
-		lines = append(lines, "Report body: answer each question in the objective with evidence (file:line, or the command and its output). For anything you could not establish, say why and how it changes the conclusion.")
+		lines = append(lines, "Report body: answer each question in the objective with evidence (file:line, or the command and its output). For anything you could not establish, say why and how it changes the conclusion.",
+			"If a question needs sources you cannot read from here, answer the rest, report PARTIAL, and under Options list each open question with where to look, so the coordinator can assign it.")
 	case "planner":
 		lines = append(lines, "Report body: for each acceptance criterion, how it will be verified and who does it. Then the assumptions the plan rests on and every decision a human has to make.")
 	}

@@ -8,8 +8,11 @@ import (
 	"io"
 	"os"
 	"path"
+	"rkit/internal/core"
+	"rkit/internal/run"
 	"slices"
 	"strings"
+	"time"
 )
 
 type workload struct {
@@ -42,7 +45,7 @@ func workerPlan(args []string) int {
 	if e != nil || len(data) > 65536 {
 		return fail(2, "Expected at most 64 KiB")
 	}
-	out, e := estimatePlan(data)
+	out, e := estimatePlan(data, run.MeasureOverhead(core.StateRoot(), time.Now().Add(-run.OverheadWindow)))
 	if e != nil {
 		return fail(2, e)
 	}
@@ -63,7 +66,7 @@ func exclusive(a, b workload) bool {
 	return false
 }
 
-func estimatePlan(data []byte) (object, error) {
+func estimatePlan(data []byte, measured run.Overhead) (object, error) {
 	var p batchEstimate
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
@@ -79,6 +82,22 @@ func estimatePlan(data []byte) (object, error) {
 	for _, cost := range []*int{p.Startup, p.Merge} {
 		if cost != nil && (*cost < 0 || *cost > 86400) {
 			return nil, errors.New("Overhead must be between 0 and 86400 seconds")
+		}
+	}
+	source := object{}
+	for _, cost := range []struct {
+		key      string
+		given    **int
+		measured *int
+	}{{"startup_seconds", &p.Startup, measured.Startup}, {"merge_seconds", &p.Merge, measured.Merge}} {
+		switch {
+		case *cost.given != nil:
+			source[cost.key] = "given"
+		case cost.measured != nil:
+			*cost.given = cost.measured
+			source[cost.key] = "measured"
+		default:
+			source[cost.key] = "unknown"
 		}
 	}
 	ids := map[string]bool{}
@@ -106,7 +125,7 @@ func estimatePlan(data []byte) (object, error) {
 		}
 	}
 	// Longest ready task stays local. Every extra seat must pay for itself
-	// including startup and the coordinator's serial integration time.
+	// including startup and the coordinator's serial briefing and integration time.
 	slices.SortStableFunc(p.Tasks, func(a, b workload) int { return b.Seconds - a.Seconds })
 	done := map[string]bool{}
 	waves := []object{}
@@ -148,7 +167,17 @@ func estimatePlan(data []byte) (object, error) {
 		waves = append(waves, object{"local": group[0].ID, "parallel": delegated})
 		elapsed += wall
 	}
-	out := object{"waves": waves, "extra_agents": extra, "direct_seconds": nil, "estimated_seconds": nil, "saved_seconds": nil, "overhead_known": p.Startup != nil && p.Merge != nil}
+	out := object{"waves": waves, "extra_agents": extra, "direct_seconds": nil, "estimated_seconds": nil, "saved_seconds": nil, "overhead_known": p.Startup != nil && p.Merge != nil,
+		"startup_seconds": nil, "merge_seconds": nil, "overhead_source": source}
+	if p.Startup != nil {
+		out["startup_seconds"] = *p.Startup
+	}
+	if p.Merge != nil {
+		out["merge_seconds"] = *p.Merge
+	}
+	if source["startup_seconds"] != "given" || source["merge_seconds"] != "given" {
+		out["measured_runs"] = object{"days": int(run.OverheadWindow / (24 * time.Hour)), "startup": measured.StartupSamples, "merge": measured.MergeSamples}
+	}
 	if known {
 		out["direct_seconds"] = sequential
 		out["estimated_seconds"] = elapsed
