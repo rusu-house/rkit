@@ -64,10 +64,10 @@ func TestAdapterProfiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("RKIT_ROOT", root)
-	for _, tc := range []struct{ name, install, lead, implement, review string }{
-		{"codex", "codex", "codex", "codex", "codex"},
-		{"claude", "claude", "claude", "claude", "claude"},
-		{"mixed", "claude codex", "claude", "codex", "codex claude"},
+	for _, tc := range []struct{ name, install, lead, implement, review, advise string }{
+		{"codex", "codex", "codex", "codex", "codex", "codex"},
+		{"claude", "claude", "claude", "claude", "claude", "claude"},
+		{"mixed", "claude codex", "claude", "codex", "codex claude", "codex"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("RKIT_CONFIG", filepath.Join(root, "examples", tc.name+".json"))
@@ -94,6 +94,8 @@ func TestAdapterProfiles(t *testing.T) {
 					want = tc.implement
 				case "review":
 					want = tc.review
+				case "advise":
+					want = tc.advise
 				}
 				var got []string
 				for _, seat := range seats {

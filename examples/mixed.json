@@ -12,6 +12,6 @@
       {"agent": "claude", "model": "claude-opus-5-5", "effort": "high"}
     ],
     "ci-manager": "claude",
-    "advisor": {"agent": "claude", "model": "fable", "effort": "high"}
+    "advisor": {"agent": "codex", "model": "gpt-6.3-astra", "effort": "high"}
   }
 }

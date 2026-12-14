@@ -2,7 +2,7 @@
   "_comment": "rkit worker が読む、ワーカーの割り振りのレジストリ。profiles はレーンの性格をモデルに対応させる。roles は仕事を、プロファイルと、その権限の範囲、依頼文、ライフサイクル（timed: 待機の時間が過ぎたらペインを閉じる。pr: PR が終わったら閉じる）に結びつける。models は、--kind で種類を切り替えたときに使う、種類ごとのモデルを指定する。",
   "models": {
     "claude": "opus",
-    "codex": "gpt-6.2-sol"
+    "codex": "gpt-6.3-astra"
   },
   "profiles": {
     "plan": [
@@ -27,7 +27,7 @@
       {
         "kind": "claude",
         "model": "opus",
-        "effort": "xhigh",
+        "effort": "medium",
         "write": false,
         "why": "範囲を限った読み取り専用の調査。既定は Claude で、GPT は利用者が求めたときだけ使う"
       }
@@ -36,7 +36,7 @@
       {
         "kind": "claude",
         "model": "opus",
-        "effort": "high",
+        "effort": "medium",
         "write": true,
         "why": "仕様が決まっている。Claude Code の OS レベルのサンドボックスの中で、ワーカーの作業ツリーに限って変更を作る"
       }
@@ -45,7 +45,7 @@
       {
         "kind": "claude",
         "model": "opus",
-        "effort": "high",
+        "effort": "medium",
         "write": true,
         "why": "出力を次の入力に渡す、端末操作の多い一連のツールの実行"
       }
@@ -60,7 +60,7 @@
       },
       {
         "kind": "codex",
-        "model": "gpt-6.2-sol",
+        "model": "gpt-6.3-astra",
         "effort": "xhigh",
         "write": false,
         "why": "2 人一組のもう片方。同じモデルをもう 1 つ置いても、同じ見落としを繰り返す"
@@ -68,11 +68,11 @@
     ],
     "advise": [
       {
-        "kind": "claude",
-        "model": "fable",
+        "kind": "codex",
+        "model": "gpt-6.3-astra",
         "effort": "high",
         "write": false,
-        "why": "判断に迷うときの別の意見。この枠には相談してくるエージェントより上位のモデルを置き、読み取りだけを行う"
+        "why": "判断に迷うときの別の意見。相談してくるエージェントとは別の系統のモデルを置き、読み取りだけを行う"
       }
     ],
     "monitor": [
@@ -115,7 +115,7 @@
       "profile": "migrate",
       "agent": null,
       "cwd": "repo",
-      "brief": "移行の割り当て {assignment_id}。ほかの Herdr のワーカーは起動しない。目的と担当のパスは {run_json} を読む。作業はそのパスの中だけで行う。push、マージ、デプロイはしない。受け入れの検査を実行し、実際の結果を報告する。",
+      "brief": "移行の割り当て {assignment_id}。ほかの Herdr のワーカーは起動しない。目的と担当のパスは {run_json} を読む。作業はそのパスの中だけで行う。push、マージ、デプロイはしない。受け入れの検査を実行し、実際の結果を報告する。受け入れ基準と違う結果で置き換えるときは、先に進行役に聞く。",
       "lifecycle": "pr"
     },
     "investigator": {
@@ -129,7 +129,7 @@
       "profile": "implement",
       "agent": null,
       "cwd": "repo",
-      "brief": "実装の割り当て {assignment_id}。ほかの Herdr のワーカーは起動しない。目的、受け入れ基準、担当のパスは {run_json} を読む。担当のパスだけを変更する。マージ、push、デプロイはしない。受け入れのコマンドを自分で実行し、失敗も含めて実際の出力を報告する。",
+      "brief": "実装の割り当て {assignment_id}。ほかの Herdr のワーカーは起動しない。目的、受け入れ基準、担当のパスは {run_json} を読む。担当のパスだけを変更する。マージ、push、デプロイはしない。受け入れのコマンドを自分で実行し、失敗も含めて実際の出力を報告する。テストだけに合わせた値の埋め込みや、その場しのぎの回避策は書かない。テストや受け入れ基準が誤っていると考えたら、回避せずに理由を報告する。受け入れ基準と違う結果で置き換えるときは、先に進行役に聞く。",
       "lifecycle": "pr"
     },
     "reviewer": {
