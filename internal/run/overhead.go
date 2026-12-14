@@ -15,7 +15,6 @@ type Overhead struct {
 const (
 	OverheadWindow     = 30 * 24 * time.Hour
 	overheadMinSamples = 5
-	overheadMaxSeconds = 86400
 )
 
 var plannedRoles = map[string]bool{"implementer": true, "migrator": true, "investigator": true, "planner": true, "integrator": true}
@@ -32,33 +31,43 @@ func MeasureOverhead(root string, since time.Time) Overhead {
 		if err != nil || !plannedRoles[str(object(s["worker"])["role"])] {
 			continue
 		}
-		var reported time.Time
-		assigned := false
-		for _, e := range events(dir) {
-			at := ParseTime(e["at"])
-			if at.IsZero() {
-				continue
-			}
-			switch {
-			case e["type"] == "worker.dispatch":
-				if !assigned && object(e["worker"])["dispatch_phase"] == "assigned" {
-					startup = append(startup, max(0, at.Sub(created).Seconds()))
-					assigned = true
-				}
-			case e["type"] == "run.transition" && strings.HasPrefix(str(e["actor"]), "worker:"):
-				reported = time.Time{}
-				if e["state"] == "blocked" && e["outcome"] == "done" {
-					reported = at
-				}
-			case e["type"] == "run.transition" && e["state"] == "completed":
-				if !reported.IsZero() {
-					merge = append(merge, max(0, at.Sub(reported).Seconds()))
-				}
-				reported = time.Time{}
-			}
+		up, in := runOverhead(created, events(dir))
+		if up >= 0 {
+			startup = append(startup, up)
+		}
+		if in >= 0 {
+			merge = append(merge, in)
 		}
 	}
 	return Overhead{Startup: medianSeconds(startup), Merge: medianSeconds(merge), StartupSamples: len(startup), MergeSamples: len(merge)}
+}
+
+func runOverhead(created time.Time, log []obj) (startup, merge float64) {
+	startup, merge = -1, -1
+	var reported time.Time
+	for _, e := range log {
+		at := ParseTime(e["at"])
+		if at.IsZero() {
+			continue
+		}
+		switch {
+		case e["type"] == "worker.dispatch":
+			if startup < 0 && object(e["worker"])["dispatch_phase"] == "assigned" {
+				startup = max(0, at.Sub(created).Seconds())
+			}
+		case e["type"] == "run.transition" && strings.HasPrefix(str(e["actor"]), "worker:"):
+			reported = time.Time{}
+			if e["state"] == "blocked" && e["outcome"] == "done" {
+				reported = at
+			}
+		case e["type"] == "run.transition" && e["state"] == "completed":
+			if !reported.IsZero() {
+				merge = max(0, at.Sub(reported).Seconds())
+			}
+			reported = time.Time{}
+		}
+	}
+	return startup, merge
 }
 
 func medianSeconds(list []float64) *int {
@@ -67,6 +76,6 @@ func medianSeconds(list []float64) *int {
 		return nil
 	}
 	sort.Float64s(list)
-	m := min(overheadMaxSeconds, int(math.Round((list[(n-1)/2]+list[n/2])/2)))
+	m := int(math.Round((list[(n-1)/2] + list[n/2]) / 2))
 	return &m
 }
