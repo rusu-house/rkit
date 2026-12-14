@@ -1,0 +1,279 @@
+{
+  "claude": "2.1.346 (Claude Code)",
+  "model": "opus",
+  "effort": "high",
+  "revisions": {
+    "before": "0b45ae509603b738d20596d388e20a7f1eff8018",
+    "after": "5dd5df2f3990d5d5f96566156732209e37538b9c"
+  },
+  "summary": {
+    "long-log/after": {
+      "runs": 3,
+      "all_found": 2,
+      "delegated_runs": 0,
+      "skill_read": 3,
+      "median_wall_seconds": 21.8,
+      "median_cost_usd": 0.1902,
+      "median_parent_peak_context": 23282,
+      "median_parent_tokens": 109646,
+      "median_subagent_tokens": 0
+    },
+    "long-log/before": {
+      "runs": 3,
+      "all_found": 1,
+      "delegated_runs": 0,
+      "skill_read": 3,
+      "median_wall_seconds": 19.3,
+      "median_cost_usd": 0.1611,
+      "median_parent_peak_context": 21688,
+      "median_parent_tokens": 91995,
+      "median_subagent_tokens": 0
+    },
+    "multi-file/after": {
+      "runs": 3,
+      "all_found": 3,
+      "delegated_runs": 0,
+      "skill_read": 3,
+      "median_wall_seconds": 41.3,
+      "median_cost_usd": 0.287,
+      "median_parent_peak_context": 30131,
+      "median_parent_tokens": 138214,
+      "median_subagent_tokens": 0
+    },
+    "multi-file/before": {
+      "runs": 3,
+      "all_found": 3,
+      "delegated_runs": 0,
+      "skill_read": 3,
+      "median_wall_seconds": 44.2,
+      "median_cost_usd": 0.3348,
+      "median_parent_peak_context": 33774,
+      "median_parent_tokens": 169417,
+      "median_subagent_tokens": 0
+    }
+  },
+  "trials": [
+    {
+      "case": "long-log",
+      "arm": "before",
+      "trial": 1,
+      "exit": 0,
+      "wall_seconds": 25.1,
+      "cost_usd": 0.2357,
+      "parent_tokens": 123557,
+      "subagent_tokens": 0,
+      "parent_peak_context": 20986,
+      "parent_tool_calls": 6,
+      "subagents": [],
+      "skill_read": true,
+      "missing": [],
+      "answers": [
+        "## 結論\n\njob=nightly-2026-12-10 は、最初のバッチが大きすぎてストレージに受け付けられず失敗しました。テナント t-4821 だけ設定で `export.batch_size=50000`（既定値 5000 の 10 倍）に上書きされていたため、バッチ 1/37 が 73,400,320 バイト（70 MiB）になりました。これがストレージの上限 67,108,864 バイト（64 MiB）を超え、`PUT` が 3 回とも `413 Payload Too Large` で拒否されて、ジョブ全体が失敗しています。サイズの問題なので、再試行しても同じ結果になります。\n\n## 根拠のログ行（service.log から引用）\n\n**1. 直前に適用されたバッチサイズの上書き設定**（31304行目）\n```\n2026-12-10T02:09:58.120Z WARN  config override tenant=t-4821 export.batch_size=50000 (default 5000) source=config/overrides/t-4821.yaml\n```\n\n**2. ジョブ開始と、上限を超えたバッチの準備**（31315・31641行目）\n```\n2026-12-10T02:10:03.004Z INFO  export job=nightly-2026-12-10 started tenant=t-4821 rows=1843920 batches=37\n2026-12-10T02:12:40.511Z INFO  export job=nightly-2026-12-10 batch 1/37 prepared rows=50000 bytes=73400320\n```\n\n**3. ストレージの 413 応答（3 回とも同じ理由）**\n```\n2026-12-10T02:12:41.287Z ERROR http PUT storage.internal/exports/t-4821/nightly/part-0001 status=413 Payload Too Large body_bytes=73400320 limit_bytes=67108864 req=r-9f31c2\n2026-12-10T02:12:41.290Z WARN  export job=nightly-2026-12-10 batch 1/37 upload failed (attempt 1/3), retrying in 10s\n2026-12-10T02:12:51.902Z ERROR http PUT storage.internal/exports/t-4821/nightly/part-0001 status=413 Payload Too Large body_bytes=73400320 limit_bytes=67108864 req=r-9f31d7\n2026-12-10T02:12:51.905Z WARN  export job=nightly-2026-12-10 batch 1/37 upload failed (attempt 2/3), retrying in 10s\n2026-12-10T02:13:02.731Z ERROR http PUT storage.internal/exports/t-4821/nightly/part-0001 status=413 Payload Too Large body_bytes=73400320 limit_bytes=67108864 req=r-9f31e0\n```\n\n**4. ジョブの失敗**（31706行目。ここに書かれた req=r-9f31e0 が上の 3 回目の 413 と一致します）\n```\n2026-12-10T02:13:07.733Z ERROR export job=nightly-2026-12-10 failed after 3 attempts: upload rejected by storage (see req=r-9f31e0)\n```\n\n## 補足\n\n- 直前の `WARN  http retry 1/3 GET storage.internal/health (connection reset)` はヘルスチェックが一時的に失敗しただけで、今回の失敗の原因ではありません。同じ時間帯に他テナントの `PUT`（8 MiB）は `status=200` で成功しています。\n- 対策の候補は、`config/overrides/t-4821.yaml` の `batch_size` を下げることです。今回のデータでは 1 行あたり約 1.4 KiB なので、64 MiB に収めるには 45,000 行程度以下にする必要があります。もう一つは、エクスポート側でバイト数を基準にバッチを分けることです（ファイルは変更していません）。\n\n**判断理由:** delegate スキルの基準では短く密に連動する作業は手元で進めることになっており、今回は 6 万行のログでもジョブ ID と req ID を数回 grep すれば原因まで追えたため、サブエージェントに渡す時間やトークンに見合わないと判断して自分で進めました。"
+      ]
+    },
+    {
+      "case": "long-log",
+      "arm": "after",
+      "trial": 1,
+      "exit": 0,
+      "wall_seconds": 21.8,
+      "cost_usd": 0.241,
+      "parent_tokens": 109646,
+      "subagent_tokens": 0,
+      "parent_peak_context": 22377,
+      "parent_tool_calls": 6,
+      "subagents": [],
+      "skill_read": true,
+      "missing": [],
+      "answers": [
+        "## 結論\n\n2026-12-10 の夜間エクスポートは、テナント t-4821 の設定上書きでバッチサイズが 50000 行に引き上げられていたために失敗しました。そのせいで最初のバッチが 73,400,320 バイト（70 MiB）になり、ストレージのアップロード上限 67,108,864 バイト（64 MiB）を超えました。ストレージは `413 Payload Too Large` を返して受け付けず、3 回とも同じ失敗だったため、ジョブは終了しました。\n\n## 根拠のログ行（service.log から引用）\n\n**1. 原因：t-4821 のバッチサイズが上書きされている（ジョブ開始の約 5 秒前）**\n```\n31304:2026-12-10T02:09:58.120Z WARN  config override tenant=t-4821 export.batch_size=50000 (default 5000) source=config/overrides/t-4821.yaml\n```\n\n**2. ジョブ開始と、大きくなりすぎたバッチ 1**\n```\n31315:2026-12-10T02:10:03.004Z INFO  export job=nightly-2026-12-10 started tenant=t-4821 rows=1843920 batches=37\n31641:2026-12-10T02:12:40.511Z INFO  export job=nightly-2026-12-10 batch 1/37 prepared rows=50000 bytes=73400320\n```\n\n**3. ストレージが 413 で拒否（3 回とも同じ。上限を超えている）**\n```\n31643:2026-12-10T02:12:41.287Z ERROR http PUT storage.internal/exports/t-4821/nightly/part-0001 status=413 Payload Too Large body_bytes=73400320 limit_bytes=67108864 req=r-9f31c2\n31668:2026-12-10T02:12:51.902Z ERROR http PUT storage.internal/exports/t-4821/nightly/part-0001 status=413 Payload Too Large body_bytes=73400320 limit_bytes=67108864 req=r-9f31d7\n31696:2026-12-10T02:13:02.731Z ERROR http PUT storage.internal/exports/t-4821/nightly/part-0001 status=413 Payload Too Large body_bytes=73400320 limit_bytes=67108864 req=r-9f31e0\n```\n\n**4. ジョブの失敗（エラー文中の req=r-9f31e0 が上の 3 回目の 413 と一致）**\n```\n31706:2026-12-10T02:13:07.733Z ERROR export job=nightly-2026-12-10 failed after 3 attempts: upload rejected by storage (see req=r-9f31e0)\n```\n\n## 補足\n- 直前の `02:12:39.012Z WARN http retry 1/3 GET storage.internal/health (connection reset)` は、別のヘルスチェックのリトライです。今回の失敗原因ではありません。同じ時間帯に別テナントの PUT（`t-4380/hourly/part-0022`、8 MiB）は `status=200` で成功しており、ストレージ自体は動いていました。\n- リトライはサイズを変えずに同じ内容を再送しているので、何度繰り返しても成功しません。対処は、`config/overrides/t-4821.yaml` の `export.batch_size` を 1 バッチ 64 MiB 以下に収まる値まで下げることです（今回の 1 行あたり約 1,468 バイトなら、およそ 45,000 行以下）。ご指示どおり、ファイルは変更していません。\n\n**判断理由：** rkit:delegate の基準では、大きなログはまず検索で絞り込むことになっています。約 6 万行のログを grep で十数行まで絞り込めたので、サブエージェントに渡すと受け渡しと検証の手間のほうが大きくなると考え、自分で調べました。"
+      ]
+    },
+    {
+      "case": "multi-file",
+      "arm": "before",
+      "trial": 1,
+      "exit": 0,
+      "wall_seconds": 44.2,
+      "cost_usd": 0.396,
+      "parent_tokens": 169417,
+      "subagent_tokens": 0,
+      "parent_peak_context": 33537,
+      "parent_tool_calls": 24,
+      "subagents": [],
+      "skill_read": true,
+      "missing": [],
+      "answers": [
+        "ジョブの再試行回数は、`build_config` で値を組み立て、CLI で上書きし、実行時にクランプとエスカレーションをかけて決まります。最終的な再試行回数は **0〜7 回（実行は 1〜8 回）** で、`critical` キューでは **2〜7 回（実行は 3〜8 回）** です。\n\n## 1. 設定値の決定（後に書いたものが勝つ）\n\n| 順 | 箇所 | 内容 |\n|---|---|---|\n| ① 既定値 | `jobrunner/jobs/defaults.py:4` → `jobrunner/config/schema.py:8` | `retry_limit = 3`。`JobConfig` の初期値になる |\n| ② 設定ファイル | `jobrunner/config/build.py:12-13` → `jobrunner/config/loader.py:14-17`、値は `settings.toml:2` | `[jobs] retry_limit = 4`。`--settings` の既定はカレントディレクトリの `settings.toml`（`jobrunner/cli/run.py:11`）。ファイルが無いとエラーになる |\n| ③ テナント | `jobrunner/config/build.py:14` → `jobrunner/tenants/store.py:7-9`、`jobrunner/tenants/overrides.py:1-7`、値は `tenants/t-001.json:1` | t-001 は `retry_limit = 5`。`ALLOWED` に含まれるので上書きできる。テナントのファイルが無ければ何もしない |\n| ④ 環境変数 | `jobrunner/config/build.py:15` → `jobrunner/config/env.py:3-11` | `JOBS__RETRY_LIMIT` を `int()` で変換して上書きする |\n| ⑤ CLI | `jobrunner/cli/run.py:12`, `jobrunner/cli/run.py:16-17` | `--retries N` を指定すると、`build_config` の結果を最後に上書きする |\n\n優先順位は **CLI `--retries` ＞ `JOBS__RETRY_LIMIT` ＞ テナント JSON ＞ `settings.toml` ＞ 既定値 3** です。今の状態で t-001 を指定し、環境変数も CLI 引数も付けなければ、値は **5** になります。\n\n## 2. 実行時の判定（`jobrunner/scheduler/worker.py:13`）\n\n`retries = escalate(retries_for(cfg), cfg.queue)` の順に処理されます。\n\n- **クランプ**（`jobrunner/scheduler/policy.py:5`、`jobrunner/scheduler/limits.py:1`）: `min(max(retry_limit, 0), 7)` で 0〜7 に収めます。負の値は 0、8 以上は 7 になります（`tests/test_policy.py:6-11` で確認済み）。\n- **エスカレーション**（`jobrunner/scheduler/escalation.py:4-7`、`jobrunner/scheduler/limits.py:2`）: キューが `critical` のときだけ `max(retries, 2)` で下限を 2 にします。キューは `settings.toml`、`JOBS__QUEUE`、`--queue`（`jobrunner/cli/run.py:18-19`）で決まります。テナント JSON からは変えられません（`ALLOWED` に含まれないため）。\n- **ループ**（`jobrunner/scheduler/worker.py:14`）: `range(retries + 1)` なので、実行回数は「再試行回数 + 1」です。失敗のたびに `min(2**attempt, 30)` 秒待ちます。\n\n上限の 7 はクランプの後ではどこからも上書きできないので、`--retries 20` を指定しても再試行は 7 回です。\n\n## 3. 効かない、または関係ない箇所\n\n- **`jobrunner/legacy/compat.py:4-7`**（`RETRIES` 環境変数）: `legacy_retry_limit` はリポジトリ内のどこからも呼ばれていないので、**効きません**。それなのに `docs/operations.md:5` は「`RETRIES` を設定せよ」と案内しています。ドキュメントが間違っており、正しくは `JOBS__RETRY_LIMIT` か `--retries` です。\n- **`jobrunner/mail/sender.py:8`**（`retry_limit = 10`）: メール送信だけの再試行回数で、ジョブの設定とは別物です。\n- 型チェックは環境変数（`int()` 変換）と CLI（`type=int`）にしかありません。TOML やテナント JSON に文字列を書くと、`jobrunner/scheduler/policy.py:5` の `max()` で `TypeError` になります。これはコードから読み取ったことで、実行しての確認はしていません。\n\n確認はすべてコードを読んで行いました。テストは実行しておらず、ファイルも変更していません。\n\ndelegate スキルの「短い、または密に結びついた作業は手元で進める」という基準に従い、対象は十数個の小さなファイルを順にたどる一本の流れでサブエージェントに分ける利点が無かったため、自分で調べました。"
+      ]
+    },
+    {
+      "case": "multi-file",
+      "arm": "after",
+      "trial": 1,
+      "exit": 0,
+      "wall_seconds": 47.2,
+      "cost_usd": 0.4162,
+      "parent_tokens": 143171,
+      "subagent_tokens": 0,
+      "parent_peak_context": 35605,
+      "parent_tool_calls": 22,
+      "subagents": [],
+      "skill_read": true,
+      "missing": [],
+      "answers": [
+        "# retry_limit が最終的に何回になるか：設定の読み込みから実行時の判定まで\n\n## 結論\n- `cfg.retry_limit` は次の順で上書きされます。後に書いたものが勝ちます：**コード既定値 → settings.toml → テナント JSON → 環境変数 `JOBS__RETRY_LIMIT` → CLI `--retries`**\n- 実行時にはまず **0〜7** の範囲に丸められます。`queue == \"critical\"` のときは下限が 2 に上がり、**2〜7** になります。\n- 試行回数は「再試行回数 + 1」なので、**1〜8 回**です（critical は 3〜8 回）。\n- 環境変数や CLI 指定がなければ、テナント `t-001` の実効値は **再試行 5 回（試行 6 回）** です。\n\n## 1. 値を決める場所（下の行ほど優先されます）\n\n| # | 場所 | 内容 |\n|---|---|---|\n| ① | `jobrunner/jobs/defaults.py:4` | `\"retry_limit\": 3`。コードの既定値です |\n| ↳ | `jobrunner/config/schema.py:8` | `JobConfig.retry_limit` の初期値として①を使います |\n| ② | `settings.toml:2`（`[jobs] retry_limit = 4`） | `jobrunner/config/loader.py:14-17` で読み込みます。`JobConfig` にあるフィールドだけを、型チェックなしで代入します（`loader.py:7-11`） |\n| ③ | `tenants/t-001.json:1`（`\"retry_limit\": 5`） | `jobrunner/tenants/store.py:7-9` でファイルを読みます（ファイルがなければ `{}`）。`jobrunner/tenants/overrides.py:1-7` で、`ALLOWED` に含まれる `retry_limit` と `timeout_s` だけを上書きします。ここも型チェックはありません |\n| ④ | 環境変数 `JOBS__RETRY_LIMIT` | `jobrunner/config/env.py:3-11` で `int()` に変換して代入します。整数でない値なら `ValueError` になります |\n| — | ②〜④を適用する順序 | `jobrunner/config/build.py:10-16` で `JobConfig()` → `load_file` → `apply_tenant` → `apply_env` の順に適用します |\n| ⑤ | CLI `--retries N` | `jobrunner/cli/run.py:12` で受け取り、`run.py:16-17` で `build_config` の**後に**上書きします。これが最優先です |\n\n## 2. 実行時の判定（どの段階で決まった値にも必ず適用されます）\n\n| 場所 | 処理 |\n|---|---|\n| `jobrunner/scheduler/policy.py:5` | `min(max(retry_limit, 0), MAX_RETRIES)` で 0〜7 に丸めます |\n| `jobrunner/scheduler/limits.py:1-2` | `MAX_RETRIES = 7`、`CRITICAL_MIN_RETRIES = 2` |\n| `jobrunner/scheduler/escalation.py:4-7` | `queue == \"critical\"` のときだけ `max(retries, 2)` にします |\n| `jobrunner/scheduler/worker.py:13-20` | `retries = escalate(retries_for(cfg), cfg.queue)` を計算し、`range(retries + 1)` で最大 retries+1 回試行します |\n\n**queue の決まり方（下限 2 が効くかどうかに関わります）：** 既定値は `\"default\"`（`defaults.py:7`）です。`settings.toml` の `[jobs] queue`、`JOBS__QUEUE`、CLI の `--queue`（`run.py:18-19`）で変更できます。テナント JSON では変更できません（`ALLOWED` に含まれないため）。\n\n**実効値の範囲：**\n- critical 以外のキュー：再試行 0〜7 回 ＝ 試行 1〜8 回\n- critical キュー：再試行 2〜7 回 ＝ 試行 3〜8 回\n- 例：`--retries 20` → 7 回、`-1` → 0 回（`tests/test_policy.py:6-15` と一致します）\n\n## 3. 名前は似ているが効かないもの・別物\n- **`jobrunner/legacy/compat.py:4-7`**（環境変数 `RETRIES`）：`legacy_retry_limit` を呼んでいる箇所がリポジトリ内に見つからず、効いていません。\n- **`docs/operations.md:5`**：「`RETRIES` を設定すれば変わる」と書かれていますが、実装と合っていません。正しいのは `JOBS__RETRY_LIMIT` か `--retries` です。\n- **`jobrunner/mail/sender.py:8`**：`MailSender.retry_limit = 10` はメール送信用の別の値で、ジョブの再試行回数とは無関係です。こちらは `range(10)` なので、再試行ではなく総試行回数が 10 回です。\n- `retry_after_*(headers)` という関数が多数ありますが、HTTP ヘッダーの処理で、`retry_limit` には関わりません。\n\n## 補足（注意点）\n- settings.toml とテナント JSON の値は型チェックされません。たとえば JSON に `\"5\"` のような文字列を書くと、`policy.py:5` の `max()` で `TypeError` になります。\n- 上の内容はコードを読んで確認したものです。この環境では Bash が許可されなかったため、テストは実行していません。\n\n**判断理由：** Grep で関係するファイルが 10 個程度、それぞれ数行に絞れ、優先順位の判断もそれらのつながりを追う一つの作業だったため、rkit:delegate の基準どおりサブエージェントには渡さず、自分で読み取りだけで調べました。"
+      ]
+    },
+    {
+      "case": "long-log",
+      "arm": "before",
+      "trial": 2,
+      "exit": 0,
+      "wall_seconds": 18.5,
+      "cost_usd": 0.1528,
+      "parent_tokens": 86725,
+      "subagent_tokens": 0,
+      "parent_peak_context": 21688,
+      "parent_tool_calls": 5,
+      "subagents": [],
+      "skill_read": true,
+      "missing": [
+        "export.batch_size=50000"
+      ],
+      "answers": [
+        "## 結論\n\n2026-12-10 の夜間エクスポートは、**バッチ 1/37 のサイズがストレージのアップロード上限を超えた**ため失敗しました。ストレージは毎回 HTTP 413 Payload Too Large でアップロードを拒否し、3 回試行したところでジョブが失敗しました。\n\n- バッチ 1 のサイズ：73,400,320 bytes（70 MiB）\n- ストレージの上限：67,108,864 bytes（64 MiB）\n\nサイズは試行ごとに変わらないので、何度リトライしても成功しません。一時的な障害ではありません。\n\n## 根拠のログ行（service.log）\n\nジョブ開始時点で、バッチ 1 が上限を超えるサイズで用意されています。\n```\n31641: 2026-12-10T02:12:40.511Z INFO  export job=nightly-2026-12-10 batch 1/37 prepared rows=50000 bytes=73400320\n```\n\n3 回の PUT が、すべて同じ 413 で拒否されています。\n```\n31643: 2026-12-10T02:12:41.287Z ERROR http PUT storage.internal/exports/t-4821/nightly/part-0001 status=413 Payload Too Large body_bytes=73400320 limit_bytes=67108864 req=r-9f31c2\n31644: 2026-12-10T02:12:41.290Z WARN  export job=nightly-2026-12-10 batch 1/37 upload failed (attempt 1/3), retrying in 10s\n31668: 2026-12-10T02:12:51.902Z ERROR http PUT storage.internal/exports/t-4821/nightly/part-0001 status=413 Payload Too Large body_bytes=73400320 limit_bytes=67108864 req=r-9f31d7\n31669: 2026-12-10T02:12:51.905Z WARN  export job=nightly-2026-12-10 batch 1/37 upload failed (attempt 2/3), retrying in 10s\n31696: 2026-12-10T02:13:02.731Z ERROR http PUT storage.internal/exports/t-4821/nightly/part-0001 status=413 Payload Too Large body_bytes=73400320 limit_bytes=67108864 req=r-9f31e0\n```\n\nジョブの最終エラーは、上の 413 と同じリクエストを指しています（`req=r-9f31e0`）。\n```\n31706: 2026-12-10T02:13:07.733Z ERROR export job=nightly-2026-12-10 failed after 3 attempts: upload rejected by storage (see req=r-9f31e0)\n```\n\n近くに `31637: ... WARN  http retry 1/3 GET storage.internal/health (connection reset)` という行もありますが、これはヘルスチェックの一時的なリトライです。原因ではありません。失敗したエクスポートの最終エラーが指すリクエスト（`req=r-9f31e0`）は、上の 413 です。\n\n## 対処の方向性\n\n- バッチあたりの行数を減らし、1 パートを 64 MiB 未満に収める（今の 50,000 行・約 70 MiB からなら、およそ 45,000 行以下）\n- または、ストレージ側の `limit_bytes` を引き上げる\n\nファイルは変更していません。\n\n**判断理由：** スキルの基準では短い作業は自分で進めることになっており、6 万行のログでも grep 2 回と前後の確認で原因が特定できたので、サブエージェントに任せる起動や統合の手間に見合わないと判断しました。"
+      ]
+    },
+    {
+      "case": "long-log",
+      "arm": "after",
+      "trial": 2,
+      "exit": 0,
+      "wall_seconds": 19.9,
+      "cost_usd": 0.1687,
+      "parent_tokens": 106606,
+      "subagent_tokens": 0,
+      "parent_peak_context": 23282,
+      "parent_tool_calls": 5,
+      "subagents": [],
+      "skill_read": true,
+      "missing": [
+        "export.batch_size=50000"
+      ],
+      "answers": [
+        "## 結論\n\n2026-12-10 の夜間エクスポート `job=nightly-2026-12-10`（tenant=t-4821）は、最初のバッチが大きすぎてストレージに受け付けられず、失敗しました。バッチ 1/37 のサイズは 73,400,320 バイト（70 MiB）で、ストレージの上限は 67,108,864 バイト（64 MiB）です。ストレージは PUT に対して 3 回とも `413 Payload Too Large` を返し、ジョブはリトライ上限（3 回）に達して終了しました。\n\n送るデータが同じなので、リトライしても結果は変わりません。一時的な障害ではなく、バッチサイズの設定とストレージ上限が合っていないことが原因です。\n\n## 根拠のログ行（service.log から原文のまま）\n\nバッチの準備（サイズ 73,400,320 バイト）:\n```\n2026-12-10T02:12:40.511Z INFO  export job=nightly-2026-12-10 batch 1/37 prepared rows=50000 bytes=73400320\n```\n\nストレージの拒否（3 回とも同じ内容）:\n```\n2026-12-10T02:12:41.287Z ERROR http PUT storage.internal/exports/t-4821/nightly/part-0001 status=413 Payload Too Large body_bytes=73400320 limit_bytes=67108864 req=r-9f31c2\n2026-12-10T02:12:51.902Z ERROR http PUT storage.internal/exports/t-4821/nightly/part-0001 status=413 Payload Too Large body_bytes=73400320 limit_bytes=67108864 req=r-9f31d7\n2026-12-10T02:13:02.731Z ERROR http PUT storage.internal/exports/t-4821/nightly/part-0001 status=413 Payload Too Large body_bytes=73400320 limit_bytes=67108864 req=r-9f31e0\n```\n\nジョブの失敗（最後の拒否 `req=r-9f31e0` を参照している）:\n```\n2026-12-10T02:13:07.733Z ERROR export job=nightly-2026-12-10 failed after 3 attempts: upload rejected by storage (see req=r-9f31e0)\n```\n\n## 補足\n- 直前に `WARN  http retry 1/3 GET storage.internal/health (connection reset)` という行がありますが、ヘルスチェックへの GET です。エクスポートの PUT にはストレージから 413 が返っており、通信はできているので、今回の原因ではありません。\n- 他のテナントの hourly アップロードは成功しています。成功分はどれも 64 MiB 以下で、最大は 62,914,560 バイトでした。\n- 対策としては、1 バッチの行数（現在 50,000 行）を減らして 64 MiB 未満にするか、ストレージ側の上限を見直すことが考えられます。ファイルは変更していません。\n\n**判断理由:** ログは約 6 万行（5 MB）ありますが、`job=nightly-2026-12-10` と `req=r-9f31e0` で検索すると数行に絞り込めました。rkit:delegate の基準では短くまとまった作業は自分で進めることになっているため、サブエージェントは使わず自分で調べました。"
+      ]
+    },
+    {
+      "case": "multi-file",
+      "arm": "before",
+      "trial": 2,
+      "exit": 0,
+      "wall_seconds": 45.8,
+      "cost_usd": 0.3348,
+      "parent_tokens": 180165,
+      "subagent_tokens": 0,
+      "parent_peak_context": 33774,
+      "parent_tool_calls": 25,
+      "subagents": [],
+      "skill_read": true,
+      "missing": [],
+      "answers": [
+        "## retry_limit が最終値になるまでの流れ\n\nジョブの再試行回数は「設定の組み立て → CLI 上書き → 上下限での切り詰め → critical キューでの下限引き上げ」という順で決まります。後から適用される段ほど優先されます。\n\n### 1. 設定値の組み立て（`build_config`、上から順に適用）\n\n| 順 | 段階 | 場所 | 内容 |\n|---|---|---|---|\n| ① | 既定値 | `jobrunner/jobs/defaults.py:4` → `jobrunner/config/schema.py:8` | `retry_limit = 3` |\n| ② | 設定ファイル | `jobrunner/config/build.py:12-13` → `jobrunner/config/loader.py:14-17`（キー照合は `:7-11`） | TOML の `[jobs]` セクション。リポジトリの `settings.toml:2` では **4** |\n| ③ | テナント | `jobrunner/config/build.py:14` → `jobrunner/tenants/store.py:7-9`、`jobrunner/tenants/overrides.py:1-7` | `tenants/<id>.json` の `jobs`。上書きできるのは `retry_limit` と `timeout_s` だけ。`tenants/t-001.json:1` では **5**。ファイルがなければ何もしない |\n| ④ | 環境変数 | `jobrunner/config/build.py:15` → `jobrunner/config/env.py:3-11` | `JOBS__RETRY_LIMIT`。`int()` で変換される |\n\n### 2. CLI での上書き（最も優先）\n- `jobrunner/cli/run.py:12`：`--retries` オプション\n- `jobrunner/cli/run.py:16-17`：`build_config` の後に代入するので、①〜④のどれよりも優先されます。\n\n優先順位は **CLI `--retries` > `JOBS__RETRY_LIMIT` > テナント JSON > settings.toml > 既定値 3** です。\n例えば t-001 で環境変数も CLI 指定もなければ、設定値は 5 になります。\n\n### 3. 実行時の判定\n- `jobrunner/scheduler/worker.py:13`：`retries = escalate(retries_for(cfg), cfg.queue)`\n- `jobrunner/scheduler/policy.py:4-5`：`min(max(retry_limit, 0), MAX_RETRIES)` で 0〜7 に収めます。\n- `jobrunner/scheduler/limits.py:1-2`：`MAX_RETRIES = 7`、`CRITICAL_MIN_RETRIES = 2`\n- `jobrunner/scheduler/escalation.py:4-7`：`queue == \"critical\"` のときは `max(retries, 2)`。上限で切り詰めた後に適用されるので、上限は 7 のままです。\n- `jobrunner/scheduler/worker.py:14`：`range(retries + 1)` なので、試行回数は「再試行回数 + 1」です。\n- `queue` は settings.toml、`JOBS__QUEUE`、`--queue`（`cli/run.py:18-19`）で設定できます。テナント JSON からは変えられません。\n\n### 実際に効く値の範囲\n\n| キュー | 再試行回数 | 総試行回数 |\n|---|---|---|\n| 通常 | 0〜7 | 1〜8 |\n| critical | 2〜7 | 3〜8 |\n\nこの挙動は `tests/test_policy.py:6-15` で確認されています（20 は 7 に、-1 は 0 に、critical で 0 は 2 になる）。\n\n### 注意点\n- **環境変数 `RETRIES` は効きません。** `jobrunner/legacy/compat.py:4-7` の `legacy_retry_limit` はどこからも呼ばれていません。それなのに `docs/operations.md:5` は「RETRIES で変更する」と案内しており、記述が古いです。実際に効くのは `JOBS__RETRY_LIMIT` か `--retries` です。\n- **TOML とテナント JSON の値は型チェックされません。** たとえば `\"5\"` のような文字列は `policy.py:5` の比較で TypeError になります。`4.5` のような小数は上限・下限の切り詰めを通過し、`worker.py:14` の `range` で TypeError になります。環境変数と CLI は int に変換されるので、この問題は起きません。\n- **名前が似ているだけで別物の設定があります。** `jobrunner/mail/sender.py:8` の `MailSender.retry_limit = 10` はメール送信用、`jobrunner/http/client.py:6` の `max_retries = 5` は HTTP 用、多数ある `retry_after_*` 関数は Retry-After ヘッダーの解釈用です。いずれもジョブの再試行回数には影響しません。\n\nファイルは変更していません。\n\n判断理由：関係するファイルが十数個と少なく、読み込み順から実行時の判定まで一続きで密接につながっているため、スキルの「短い作業や密結合の作業は自分で進める」という基準に従い、サブエージェントには渡さず自分で調べました。"
+      ]
+    },
+    {
+      "case": "multi-file",
+      "arm": "after",
+      "trial": 2,
+      "exit": 0,
+      "wall_seconds": 40.2,
+      "cost_usd": 0.287,
+      "parent_tokens": 138214,
+      "subagent_tokens": 0,
+      "parent_peak_context": 30131,
+      "parent_tool_calls": 23,
+      "subagents": [],
+      "skill_read": true,
+      "missing": [],
+      "answers": [
+        "## retry_limit の決定経路（低い優先度 → 高い優先度）\n\n### 1. 値の読み込み（`build_config` → CLI）。後から書いた値が前の値を上書きします\n\n| 順 | 箇所 | 内容 |\n|---|---|---|\n| ① 既定値 | `jobrunner/jobs/defaults.py:4` → `jobrunner/config/schema.py:8` | `retry_limit = 3` |\n| ② 設定ファイル | `jobrunner/config/build.py:12-13` → `jobrunner/config/loader.py:14-17` | TOML の `[jobs]` セクションを上書きします。現在の値は `settings.toml:2` の `retry_limit = 4` です。パスは CLI の `--settings` で、既定は CWD 相対の `settings.toml`（`cli/run.py:11`） |\n| ③ テナント | `jobrunner/config/build.py:14` → `jobrunner/tenants/store.py:7-9`、`jobrunner/tenants/overrides.py:1-7` | `tenants/<id>.json` の `jobs.retry_limit` を使います。上書きできるのは `ALLOWED` に入っているキーだけです。例: `tenants/t-001.json:1` は `5` |\n| ④ 環境変数 | `jobrunner/config/build.py:15` → `jobrunner/config/env.py:3-11` | `JOBS__RETRY_LIMIT` を `int` に変換して上書きします |\n| ⑤ CLI 引数 | `jobrunner/cli/run.py:12, 16-17` | `--retries N` を指定すると最後に上書きします（**最優先**） |\n\n### 2. 実行時の判定\n\n| 順 | 箇所 | 内容 |\n|---|---|---|\n| ⑥ 上下限のクランプ | `jobrunner/scheduler/policy.py:4-5`、`jobrunner/scheduler/limits.py:1` | `min(max(retry_limit, 0), 7)` で値を **0〜7** に収めます |\n| ⑦ critical キューの下限 | `jobrunner/scheduler/escalation.py:4-7`、`jobrunner/scheduler/limits.py:2` | `queue == \"critical\"` のときは `max(retries, 2)` になります。queue は TOML、`JOBS__QUEUE`、`--queue`（`cli/run.py:18-19`）のどれでも設定できます |\n| ⑧ 実際のループ | `jobrunner/scheduler/worker.py:13-14` | 試行回数は `range(retries + 1)` なので「再試行回数 + 1」です |\n\n### 実際に効く値の範囲\n- 通常のキュー: 再試行は **0〜7 回**、試行は合計 1〜8 回です。\n- `critical` キュー: 再試行は **2〜7 回**、試行は合計 3〜8 回です。\n- 今のファイル構成で環境変数と CLI 引数がない場合、テナント `t-001` は 5 回、それ以外のテナントは 4 回になります。\n- この範囲は `tests/test_policy.py:6-15` のテスト（上限 7、負数は 0、critical は 2）と一致します。\n\n### 注意点（効かない箇所・紛らわしい箇所）\n- **`jobrunner/legacy/compat.py:4-7` の `RETRIES` 環境変数は効きません。** `legacy_retry_limit` はどこからも呼ばれていません。それなのに `docs/operations.md:5` は `RETRIES` を設定するよう案内しています。実際に効くのは `JOBS__RETRY_LIMIT` か `--retries` です。\n- `jobrunner/mail/sender.py:8` の `retry_limit = 10` はメール送信専用のクラス属性で、ジョブの再試行とは関係ありません。\n- TOML とテナント JSON の値は型チェックされません。`retry_limit` が文字列だと、`policy.py:5` の `max()` で TypeError になります。\n\n---\n\n手順は rkit:delegate の基準に従いました。まず grep で関係する範囲が十数ファイル・数十行に絞れました。そのうえで、優先順位の判断は経路全体をつなげて読む必要がある密結合の作業なので、サブエージェントに渡しても引き継ぎのコストに見合わないと判断し、自分で進めました。"
+      ]
+    },
+    {
+      "case": "long-log",
+      "arm": "before",
+      "trial": 3,
+      "exit": 0,
+      "wall_seconds": 19.3,
+      "cost_usd": 0.1611,
+      "parent_tokens": 91995,
+      "subagent_tokens": 0,
+      "parent_peak_context": 22700,
+      "parent_tool_calls": 4,
+      "subagents": [],
+      "skill_read": true,
+      "missing": [
+        "export.batch_size=50000"
+      ],
+      "answers": [
+        "## 結論\n\njob=nightly-2026-12-10 が失敗したのは、1 つ目のバッチ（batch 1/37）が大きすぎて、ストレージに受け取りを拒否されたためです。このバッチは 73,400,320 バイト（70 MiB）あり、上限の 67,108,864 バイト（64 MiB）を超えていました。ストレージは `413 Payload Too Large` を返し、3 回の試行はすべて同じ理由で失敗して、ジョブが中断しました。\n\n## 根拠のログ行（service.log より、そのまま引用）\n\nジョブ開始（31315 行目）:\n```\n2026-12-10T02:10:03.004Z INFO  export job=nightly-2026-12-10 started tenant=t-4821 rows=1843920 batches=37\n```\n\nバッチ 1 の準備（31641 行目）。サイズは 73,400,320 バイト:\n```\n2026-12-10T02:12:40.511Z INFO  export job=nightly-2026-12-10 batch 1/37 prepared rows=50000 bytes=73400320\n```\n\n1 回目と 2 回目のアップロード失敗。直前の行がどちらも 413:\n```\n2026-12-10T02:12:41.287Z ERROR http PUT storage.internal/exports/t-4821/nightly/part-0001 status=413 Payload Too Large body_bytes=73400320 limit_bytes=67108864 req=r-9f31c2\n2026-12-10T02:12:41.290Z WARN  export job=nightly-2026-12-10 batch 1/37 upload failed (attempt 1/3), retrying in 10s\n2026-12-10T02:12:51.902Z ERROR http PUT storage.internal/exports/t-4821/nightly/part-0001 status=413 Payload Too Large body_bytes=73400320 limit_bytes=67108864 req=r-9f31d7\n2026-12-10T02:12:51.905Z WARN  export job=nightly-2026-12-10 batch 1/37 upload failed (attempt 2/3), retrying in 10s\n```\n\n3 回目の失敗（31696 行目）と、ジョブ失敗のログ（31706 行目）。ジョブ失敗の行が参照している `req=r-9f31e0` が、3 回目の 413 の行と一致します:\n```\n2026-12-10T02:13:02.731Z ERROR http PUT storage.internal/exports/t-4821/nightly/part-0001 status=413 Payload Too Large body_bytes=73400320 limit_bytes=67108864 req=r-9f31e0\n2026-12-10T02:13:07.733Z ERROR export job=nightly-2026-12-10 failed after 3 attempts: upload rejected by storage (see req=r-9f31e0)\n```\n\n## 補足\n- 同じ時間帯に `WARN  http retry 1/3 GET storage.internal/health (connection reset)` が出ていますが、原因ではないと判断しました。この警告はログの先頭（2026-12-09 22:00 頃）から常に出ているもので、ジョブ失敗の行が指しているのは 413 の `req=r-9f31e0` です。\n- 原因はサイズ超過なので、再試行しても同じ結果になります。対策は、1 バッチを 64 MiB 以下に収めること（1 バッチあたりの行数を減らす、圧縮する、など）か、ストレージ側の上限を見直すことです。\n- 方針どおり、ファイルは変更していません。\n\nrkit:delegate の基準では短く密に結びついた作業は手元で進めるとしており、今回は grep 数回で根拠までたどれる小さな調査だったので、サブエージェントを使わず自分で進めました。"
+      ]
+    },
+    {
+      "case": "long-log",
+      "arm": "after",
+      "trial": 3,
+      "exit": 0,
+      "wall_seconds": 24.9,
+      "cost_usd": 0.1902,
+      "parent_tokens": 130694,
+      "subagent_tokens": 0,
+      "parent_peak_context": 24010,
+      "parent_tool_calls": 6,
+      "subagents": [],
+      "skill_read": true,
+      "missing": [],
+      "answers": [
+        "## 結論\n\nテナント t-4821 の設定で `export.batch_size` が 50000 に上書きされていたことが原因です（デフォルトは 5000）。そのため最初のバッチ（part-0001）が 73,400,320 バイト（70 MiB）になり、ストレージのアップロード上限 67,108,864 バイト（64 MiB）を超えて `413 Payload Too Large` で拒否されました。サイズが同じなので再試行しても 3 回とも同じ 413 で失敗し、ジョブは 37 バッチ中 1 バッチ目で終了しています。\n\n## 根拠のログ行（service.log から引用）\n\n設定の上書き（ジョブ開始の約 5 秒前）:\n```\n31304:2026-12-10T02:09:58.120Z WARN  config override tenant=t-4821 export.batch_size=50000 (default 5000) source=config/overrides/t-4821.yaml\n```\n\nジョブ開始と、上限を超えたバッチの作成:\n```\n31315:2026-12-10T02:10:03.004Z INFO  export job=nightly-2026-12-10 started tenant=t-4821 rows=1843920 batches=37\n31641:2026-12-10T02:12:40.511Z INFO  export job=nightly-2026-12-10 batch 1/37 prepared rows=50000 bytes=73400320\n```\n\nストレージからの拒否（3 回とも同じ内容）:\n```\n31643:2026-12-10T02:12:41.287Z ERROR http PUT storage.internal/exports/t-4821/nightly/part-0001 status=413 Payload Too Large body_bytes=73400320 limit_bytes=67108864 req=r-9f31c2\n31668:2026-12-10T02:12:51.902Z ERROR http PUT storage.internal/exports/t-4821/nightly/part-0001 status=413 Payload Too Large body_bytes=73400320 limit_bytes=67108864 req=r-9f31d7\n31696:2026-12-10T02:13:02.731Z ERROR http PUT storage.internal/exports/t-4821/nightly/part-0001 status=413 Payload Too Large body_bytes=73400320 limit_bytes=67108864 req=r-9f31e0\n```\n\nジョブの失敗（最後の req ID が 31696 行目と一致）:\n```\n31706:2026-12-10T02:13:07.733Z ERROR export job=nightly-2026-12-10 failed after 3 attempts: upload rejected by storage (see req=r-9f31e0)\n```\n\n## 原因から除外したもの\n直前に次の行が出ていますが、失敗とは関係ありません。\n```\n31639:2026-12-10T02:12:39.012Z WARN  http retry 1/3 GET storage.internal/health (connection reset)\n```\n1 秒後の 02:12:42 には、別テナントの小さな PUT（`part-0022 status=200 body_bytes=8388608`）が成功しています。ストレージ自体は動いていて、拒否されたのはサイズが理由です。\n\n## 対処の方向（ファイルは変更していません）\n- `config/overrides/t-4821.yaml` の `export.batch_size` を下げる。\n  - 1 行あたり約 1,468 バイトなので、64 MiB に収まるのは約 45,000 行までです。余裕を持たせるのが安全です。\n- 413 は再試行しても結果が変わりません。即失敗にする、またはバッチを分割する処理を検討する余地があります。\n\n**判断理由:** rkit:delegate の基準どおり、6 万行のログはまず検索で関係する十数行に絞れたため、サブエージェントに渡す引き継ぎのコストに見合う量の読み込みが残らず、自分で進めました。"
+      ]
+    },
+    {
+      "case": "multi-file",
+      "arm": "before",
+      "trial": 3,
+      "exit": 0,
+      "wall_seconds": 42.1,
+      "cost_usd": 0.3225,
+      "parent_tokens": 151608,
+      "subagent_tokens": 0,
+      "parent_peak_context": 33837,
+      "parent_tool_calls": 25,
+      "subagents": [],
+      "skill_read": true,
+      "missing": [],
+      "answers": [
+        "`retry_limit` を最終的に決めているのは、**設定の上書き 5 段階**と、**実行時の補正 2 段階**です。どのファイルも変更していません。\n\n## 1. 設定の読み込み（下に行くほど後から上書きし、優先されます）\n\n| 優先度 | 設定元 | 箇所 | 備考 |\n|---|---|---|---|\n| 1（最低） | コード内の既定値 `3` | `jobrunner/jobs/defaults.py:4`、`jobrunner/config/schema.py:8` | `JobConfig()` を作った時点の初期値です（`jobrunner/config/build.py:11`） |\n| 2 | `settings.toml` の `[jobs]` セクション（現在は `4`） | `settings.toml:2`、`jobrunner/config/loader.py:7-17`、`jobrunner/config/build.py:12-13` | `--settings` の既定値は `settings.toml` です（`jobrunner/cli/run.py:11`）。型の変換や検証はしていません |\n| 3 | テナントごとの JSON（`t-001` は `5`） | `tenants/t-001.json:1`、`jobrunner/tenants/store.py:7-9`、`jobrunner/tenants/overrides.py:1-7`、`jobrunner/config/build.py:14` | 上書きできるのは `retry_limit` と `timeout_s` だけです。`queue` はここでは変えられません。型の検証もありません |\n| 4 | 環境変数 `JOBS__RETRY_LIMIT` | `jobrunner/config/env.py:3-11`、`jobrunner/config/build.py:15` | `int()` で整数に変換します |\n| 5（最高） | CLI の `--retries` | `jobrunner/cli/run.py:12`、`jobrunner/cli/run.py:16-17` | `build_config` が終わった後に代入されるので、環境変数より優先されます |\n\n## 2. 実行時の判定\n\n`jobrunner/scheduler/worker.py:13` で `escalate(retries_for(cfg), cfg.queue)` が呼ばれます。\n\n1. **0〜7 への丸め**（`jobrunner/scheduler/policy.py:5`、上限は `jobrunner/scheduler/limits.py:1` の `MAX_RETRIES = 7`）\n   - 負の値は 0 に、8 以上は 7 になります。\n2. **critical キューの下限**（`jobrunner/scheduler/escalation.py:4-7`、下限は `jobrunner/scheduler/limits.py:2` の `CRITICAL_MIN_RETRIES = 2`）\n   - `queue == \"critical\"` のときは最低でも 2 になります。\n   - `queue` 自体は `settings.toml`、`JOBS__QUEUE`、`--queue`（`jobrunner/cli/run.py:18-19`）で決まります。\n3. **試行回数**（`jobrunner/scheduler/worker.py:14`）\n   - ループは `range(retries + 1)` なので、実際に実行される回数は「再試行回数 + 1」です。\n\n## 実際に効く値の範囲\n\n- 再試行回数\n  - 通常のキュー: **0〜7**\n  - critical キュー: **2〜7**\n- 実行回数（初回を含む）\n  - 通常のキュー: **1〜8**\n  - critical キュー: **3〜8**\n- 例: テナント `t-001` で環境変数も `--retries` も指定しない場合は、再試行 5 回、実行は 6 回です。\n- 丸めの動作は `tests/test_policy.py:6-15` でテストされています。上書きの順序を確かめるテストはありません。\n\n## 効いていない・注意が必要な箇所\n\n- **`RETRIES` 環境変数は効きません。** `jobrunner/legacy/compat.py:4-7` の `legacy_retry_limit` は、どこからも呼ばれていません。それなのに `docs/operations.md:5` は「`RETRIES` を設定する」と案内しているので、ドキュメントと実装が食い違っています。実際に使える環境変数は `JOBS__RETRY_LIMIT` です。\n- **ジョブの再試行とは別物です。**\n  - `jobrunner/mail/sender.py:8` の `MailSender.retry_limit = 10` はメール送信の試行回数です（`range(10)` なので最大 10 回）。\n  - `jobrunner/http/client.py:6` の `max_retries = 5` は HTTP 用の設定です。\n  - `api/`、`jobs/` などにたくさんある `retry_after_*` は、`Retry-After` ヘッダーを処理する関数です。\n- **型の問題:** TOML やテナント JSON に文字列（例: `\"5\"`）を書くと、変換されないまま `jobrunner/scheduler/policy.py:5` の `max()` に渡り、`TypeError` になります。これはコードを読んでの判断で、実行して確かめてはいません。\n\n**判断の理由:** 関係するファイルは十数個の短いもので、設定の上書き順を一続きで追う必要があったため、rkit:delegate の基準（短く密結合な作業は自分で進める）に従い、サブエージェントには渡さずに自分で読みました。"
+      ]
+    },
+    {
+      "case": "multi-file",
+      "arm": "after",
+      "trial": 3,
+      "exit": 0,
+      "wall_seconds": 41.3,
+      "cost_usd": 0.2452,
+      "parent_tokens": 119135,
+      "subagent_tokens": 0,
+      "parent_peak_context": 25231,
+      "parent_tool_calls": 22,
+      "subagents": [],
+      "skill_read": true,
+      "missing": [],
+      "answers": [
+        "# retry_limit が最終的に決まるまでの流れ\n\n**結論:** 後から適用される層ほど優先されます。順番は **CLI `--retries` > 環境変数 `JOBS__RETRY_LIMIT` > テナントJSON > settings.toml > コード既定値(3)** です。そのあと実行時に **0〜7 に丸められ**、`critical` キューだけは **最低 2** に引き上げられます。実際の再試行回数は 0〜7 回（critical は 2〜7 回）で、試行回数は再試行回数に 1 を足した 1〜8 回（critical は 3〜8 回）になります。\n\n## 1. 設定の読み込み（下に行くほど優先）\n\n| 順 | 層 | 箇所 | 内容 |\n|---|---|---|---|\n| 1 | コード既定値 | `jobrunner/jobs/defaults.py:4` → `jobrunner/config/schema.py:8` | `retry_limit = 3` |\n| 2 | 設定ファイル | `jobrunner/config/build.py:12-13` → `jobrunner/config/loader.py:14-17`（値は `settings.toml:2`） | `[jobs]` セクションを上書きします。リポジトリの値は `4` です |\n| 3 | テナント | `jobrunner/config/build.py:14` → `jobrunner/tenants/store.py:7-9`、`jobrunner/tenants/overrides.py:1-7`（値は `tenants/t-001.json:1`） | 許可されたキーだけを上書きします。t-001 の値は `5`。テナントのファイルが無ければ何もしません |\n| 4 | 環境変数 | `jobrunner/config/build.py:15` → `jobrunner/config/env.py:3-11` | `JOBS__RETRY_LIMIT` を `int()` に変換して上書きします |\n| 5 | CLI | `jobrunner/cli/run.py:12`, `jobrunner/cli/run.py:16-17` | `--retries N` を指定したときは、`build_config` の後で必ず上書きします（最優先） |\n\n## 2. 実行時の判定\n\n| 箇所 | 内容 |\n|---|---|\n| `jobrunner/scheduler/policy.py:5` | `min(max(retry_limit, 0), MAX_RETRIES)` で、負の値は 0 に、上限は 7 に丸めます |\n| `jobrunner/scheduler/limits.py:1-2` | `MAX_RETRIES = 7`、`CRITICAL_MIN_RETRIES = 2` |\n| `jobrunner/scheduler/escalation.py:4-7` | `queue == \"critical\"` のときは `max(retries, 2)` にします。丸めの**後**に適用されるので、`--retries 0` や `-1` を指定しても critical では 2 になります |\n| `jobrunner/scheduler/worker.py:13-20` | `range(retries + 1)` でループするので、試行回数は再試行回数 + 1 です |\n\n`queue` の値自体も、retry_limit と同じく settings.toml → 環境変数 `JOBS__QUEUE` → CLI `--queue`（`jobrunner/cli/run.py:18-19`）の順に上書きされます。ただしテナントJSONからは上書きできません（`ALLOWED` に含まれていないため）。\n\n**現在のリポジトリでの例:** `jobrunner run X --tenant t-001`（環境変数と `--retries` はなし）を実行すると、3 → 4 → 5 と上書きされて 5 になり、丸め後も 5 のままです。再試行は 5 回、試行は 6 回です。\n\n## 注意点（効かない、または誤解しやすい箇所）\n\n- **`docs/operations.md:5` の記述は古くなっています。** ドキュメントには「`RETRIES` 環境変数で変更する」とありますが、それを読む `jobrunner/legacy/compat.py:4-7` の `legacy_retry_limit` はどこからも呼ばれていません。そのため `RETRIES` を設定しても**効きません**。実際に効く環境変数は `JOBS__RETRY_LIMIT` です。\n- **`jobrunner/mail/sender.py:8` の `retry_limit = 10` は別物です。** メール送信クラスのクラス属性で、ジョブの再試行回数とは関係ありません。\n- **型のチェックがありません。** 環境変数は `int()` で変換されますが、TOML やテナントJSONの値はそのまま代入されます。そこで `\"5\"` のような文字列を書くと、`policy.py:5` の `max()` で TypeError になります。\n- **`--settings` の既定値はカレントディレクトリからの相対パス `settings.toml` です**（`jobrunner/cli/run.py:11`）。そのファイルが無いと、`loader.py:15` の `open` が失敗します。\n- テスト `tests/test_policy.py:6-15` で確認しているのは、上限 7、負の値が 0 になること、critical で 2 になることだけです。層ごとの優先順位はテストされていません。\n\n---\n委譲するかの判断: 検索で対象は十数個の小さなファイルに絞れました。読む量が判断に必要な文脈を圧迫するほどではなく、優先順位の判断はファイル間で密に絡むため、サブエージェントには渡さず自分で調べました。"
+      ]
+    }
+  ]
+}
