@@ -13,6 +13,7 @@ const (
 	PRExplain       Component = "pr-explain-nudge"
 	CoordinatorStop Component = "coordinator-stop"
 	WorkerReap      Component = "worker-reap"
+	BashGuard       Component = "bash-guard"
 )
 
 // Hooks only consult the components section. A malformed switch must not
@@ -44,6 +45,10 @@ func (c Component) Mode() string {
 		off = os.Getenv("RKIT_COORDINATOR_STOP") == "off"
 	case WorkerReap:
 		off = os.Getenv("RKIT_WORKER_REAP") == "off"
+	case BashGuard:
+		if mode := os.Getenv("RKIT_BASH_GUARD"); mode == "off" || mode == "shadow" {
+			return mode
+		}
 	}
 	if off {
 		return "off"
@@ -58,9 +63,9 @@ func validateComponents(v any) error {
 	}
 	for _, id := range keys(m) {
 		switch Component(id) {
-		case ReviewGate, PRExplain, CoordinatorStop, WorkerReap:
+		case ReviewGate, PRExplain, CoordinatorStop, WorkerReap, BashGuard:
 		default:
-			return fmt.Errorf("components.%s cannot be configured. Choose review-gate, pr-explain-nudge, coordinator-stop, or worker-reap.", id)
+			return fmt.Errorf("components.%s cannot be configured. Choose review-gate, pr-explain-nudge, coordinator-stop, worker-reap, or bash-guard.", id)
 		}
 		switch m[id] {
 		case "on", "off":

@@ -1,15 +1,20 @@
 package hooks
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"rkit/internal/agents"
+	"rkit/internal/config"
 	"rkit/internal/core"
 	"slices"
+	"strconv"
 	"strings"
 )
+
+const releaseAfter = 2
 
 type object = map[string]any
 
@@ -50,18 +55,37 @@ func guard(event object, args []string) int {
 		fmt.Fprintln(os.Stderr, "Blocked: command too long to inspect. Pass long text via --body-file or -F.")
 		return 2
 	}
-	if discards(commands) {
-		return stop("discard", "discard", "Command would discard worktree or branch changes")
-	}
-	if !slices.Contains(args, "--allow-delete") && deletes.MatchString(commands) && !sandboxed(event) {
-		return stop("delete", "delete", "File deletion is disabled here. Tell the user what needs removal and why.")
-	}
-	if push == nil {
-		return 0
-	}
 	cwd, ok := event["cwd"].(string)
 	if !ok {
 		cwd, _ = os.Getwd()
+	}
+	soft := func(rule, reason string) int {
+		switch config.BashGuard.Mode() {
+		case "off":
+			return 0
+		case "shadow":
+			fired("pre-bash-guard", rule, rule, "shadow")
+			return 0
+		}
+		if blocks(str(event["session_id"]), rule, false) >= releaseAfter {
+			fired("pre-bash-guard", rule, rule, "released")
+			return 0
+		}
+		blocks(str(event["session_id"]), rule, true)
+		return stop(rule, rule, fmt.Sprintf("%s If the user asked for exactly this, say why and run it again; after %d blocks in this session the guard lets it through.", reason, releaseAfter))
+	}
+	if discards(commands, cwd) {
+		if code := soft("discard", "Command would discard worktree or branch changes."); code != 0 {
+			return code
+		}
+	}
+	if !slices.Contains(args, "--allow-delete") && deletes.MatchString(commands) && !sandboxed(event) {
+		if code := soft("delete", "File deletion cannot be undone."); code != 0 {
+			return code
+		}
+	}
+	if push == nil {
+		return 0
 	}
 	dir := push.Tree(cwd)
 	route := func(rule, reason string) int {
@@ -119,9 +143,65 @@ func sandboxed(event object) bool {
 	sandbox := obj(settings["sandbox"])
 	return err == nil && sandbox["enabled"] == true && sandbox["failIfUnavailable"] == true && sandbox["allowUnsandboxedCommands"] == false
 }
-func discards(commands string) bool {
+
+func blocks(session, rule string, add bool) int {
+	if session == "" {
+		return 0
+	}
+	path := filepath.Join(core.StateRoot(), "guard-blocks", fmt.Sprintf("%x", sha256.Sum256([]byte(session)))[:16]+".json")
+	data, _ := core.Object(path)
+	n, _ := strconv.Atoi(fmt.Sprint(data[rule]))
+	if add {
+		if data == nil {
+			data = object{}
+		}
+		data[rule] = n + 1
+		if os.MkdirAll(filepath.Dir(path), 0700) == nil {
+			_ = core.AtomicJSON(path, data)
+		}
+	}
+	return int(n)
+}
+
+func namedFiles(paths []string, cwd string) bool {
+	if len(paths) == 0 || cwd == "" {
+		return false
+	}
+	for _, p := range paths {
+		p = strings.Trim(p, `'"`)
+		if p == "" || p == "." || strings.ContainsAny(p, "*?[:\\$`~") || strings.HasPrefix(p, "-") {
+			return false
+		}
+		info, err := os.Lstat(filepath.Join(cwd, p))
+		if err != nil || !info.Mode().IsRegular() {
+			return false
+		}
+	}
+	return true
+}
+
+func restorePaths(args string) []string {
+	var paths []string
+	fields := strings.Fields(args)
+	for i := 0; i < len(fields); i++ {
+		f := fields[i]
+		switch {
+		case f == "-s" || f == "--source":
+			i++
+		case f == "--":
+			return append(paths, fields[i+1:]...)
+		case strings.HasPrefix(f, "-"):
+		default:
+			paths = append(paths, f)
+		}
+	}
+	return paths
+}
+
+func discards(commands, cwd string) bool {
 	for _, m := range gitOperation.FindAllStringSubmatch(commands, -1) {
 		args := m[2]
+		relocated := relocate.MatchString(m[0])
 		switch strings.ToLower(m[1]) {
 		case "clean":
 			if !dryClean.MatchString(args) {
@@ -132,11 +212,11 @@ func discards(commands string) bool {
 				return true
 			}
 		case "checkout":
-			if checkout.MatchString(args) {
+			if _, paths, ok := strings.Cut(args, " -- "); ok && (relocated || !namedFiles(strings.Fields(paths), cwd)) {
 				return true
 			}
 		case "restore":
-			if !staged.MatchString(args) || worktree.MatchString(args) {
+			if (!staged.MatchString(args) || worktree.MatchString(args)) && (relocated || !namedFiles(restorePaths(args), cwd)) {
 				return true
 			}
 		case "branch":
