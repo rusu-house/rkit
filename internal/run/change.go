@@ -254,6 +254,8 @@ func transitionEvent(dir string, s obj, blocker string) error {
 		fields["outcome"] = outcome["value"]
 		fields["outcome_complete"] = outcome["complete"]
 		fields["outcome_prompted"] = reflect.DeepEqual(s["outcome_prompted"], outcome["key"])
+		fields["outcome_verified"] = outcome["verified"]
+		fields["outcome_unverified"] = outcome["unverified"]
 	}
 	if blocker != "" {
 		fields["blocker"] = core.Sanitize(blocker, 1500)

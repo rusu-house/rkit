@@ -12,8 +12,9 @@ import (
 )
 
 type result struct {
-	value, headline string
-	missing         []string
+	value, headline, unverified string
+	verified                    bool
+	missing                     []string
 }
 
 func readResult(report string) result {
@@ -24,7 +25,17 @@ func readResult(report string) result {
 			lines = append(lines, label)
 		}
 	}
-	out := result{value: "unstated"}
+	out := result{value: "unstated", verified: strings.Contains(report, "確かめたこと")}
+	for i, line := range lines {
+		if !strings.Contains(line, "未検証") {
+			continue
+		}
+		if strings.Trim(line, "未検証:：*_` ") == "" && i+1 < len(lines) {
+			line = lines[i+1]
+		}
+		out.unverified = core.Sanitize(line, 160)
+		break
+	}
 	if len(lines) == 0 {
 		return out
 	}

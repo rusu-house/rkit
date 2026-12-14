@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -458,4 +459,69 @@ func TestProjectVerification(t *testing.T) {
 	write(file, enforce)
 	dir = call(0, "new", "no project checks")
 	call(0, "done", dir, "ok")
+}
+
+func TestReportFields(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("RKIT_STATE_DIR", state)
+	t.Setenv("HERDR_ENV", "0")
+	call := func(stdin string, args ...string) string {
+		t.Helper()
+		got := invoke(t, state, candidate, stdin, args...)
+		if got.code != 0 {
+			t.Fatal(args, got)
+		}
+		return got.stdout
+	}
+	stop := func(name, report string) string {
+		t.Helper()
+		dir := filepath.Join(state, "runs", "repo", name)
+		call("", "run-state", "init", dir, "--run-id", name, "--kind", "implement", "--objective", "change", "--cwd", state)
+		call("", "run-state", "update", dir, "--state", "running", "--actor", "hook", "--summary", "started", "--expected-revision", "0", "--increment-attempt", "--worker-json", `{"name":"implementer","role":"implementer"}`)
+		event, err := json.Marshal(map[string]string{"session_id": "s", "last_assistant_message": report})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("RKIT_RUN_DIR", dir)
+		t.Setenv("RKIT_ROLE", "implementer")
+		call(string(event), "stop-run-guard")
+		t.Setenv("RKIT_RUN_DIR", "")
+		t.Setenv("RKIT_ROLE", "")
+		return dir
+	}
+	dir := stop("bare", "DONE\nThe change is in place.")
+	data, err := os.ReadFile(filepath.Join(dir, "events.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var records []map[string]any
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		var e map[string]any
+		if json.Unmarshal([]byte(line), &e) == nil && e["outcome_verified"] != nil {
+			records = append(records, e)
+		}
+	}
+	if len(records) != 1 || records[0]["outcome_verified"] != false || records[0]["outcome_unverified"] != "" {
+		t.Fatal(string(data))
+	}
+	stop("checked", "DONE\n確かめたこと: make check")
+	stop("noted", "DONE\n未検証: Windows での動作")
+	stop("stated", "DONE\n## 確かめたこと\n- make check\n## 未検証\n- Linux での動作")
+	var stats struct {
+		Fields map[string]struct {
+			Reports    int
+			Verified   int      `json:"missing_verified"`
+			Unverified int      `json:"missing_unverified"`
+			Ratio      float64  `json:"missing_ratio"`
+			Notes      []string `json:"unverified"`
+		} `json:"report_fields"`
+	}
+	if err := json.Unmarshal([]byte(call("", "session", "stats", "--days", "1")), &stats); err != nil {
+		t.Fatal(err)
+	}
+	got := stats.Fields["implementer"]
+	slices.Sort(got.Notes)
+	if got.Reports != 4 || got.Verified != 2 || got.Unverified != 2 || got.Ratio != 0.75 || !slices.Equal(got.Notes, []string{"Linux での動作", "未検証: Windows での動作"}) {
+		t.Fatalf("%+v", stats)
+	}
 }
