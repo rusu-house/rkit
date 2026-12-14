@@ -148,8 +148,9 @@ func (c recheck) ask(cwd, branch, path, note string, record func(string) error) 
 		return nil, errors.New("Report arrived during preparation. Retry rereview.")
 	}
 	w := obj(status["worker"])
+	trigger := obj(read(c.dir, "run.json")["trigger"])
 	files := ""
-	if w["private_review_copy"] == true {
+	if w["private_review_copy"] == true && trigger["native"] != true {
 		short := clip(c.head, 12)
 		moved, err := dispatch.Advance(cwd, str(w["cwd"]), c.head)
 		if err != nil {
@@ -177,7 +178,7 @@ func (c recheck) ask(cwd, branch, path, note string, record func(string) error) 
 	if err != nil {
 		return nil, callerError(err)
 	}
-	if obj(read(dir, "run.json")["trigger"])["external"] == true {
+	if trigger["external"] == true {
 		if w["external"] != true || w["private_review_copy"] != true {
 			return nil, errors.New("Restore the external review checkout before retrying")
 		}

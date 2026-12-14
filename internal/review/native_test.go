@@ -83,19 +83,44 @@ func TestNativeReview(t *testing.T) {
 	if err := os.Remove(fail); err != nil {
 		t.Fatal(err)
 	}
-	extra := filepath.Join(str(obj(left[0])["checkout"]), "extra.go")
-	write(t, extra, "package extra")
-	s.gate(t, 1, "retry", parent)
-	if err := os.Remove(extra); err != nil {
-		t.Fatal(err)
+	readOnly := func(dir string) {
+		write(t, filepath.Join(dir, "target/mod/go.mod"), "module cached\n")
+		for _, path := range []string{filepath.Join(dir, "target/mod"), dir} {
+			if err := os.Chmod(path, 0555); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Cleanup(func() {
+			kept, _ := filepath.Glob(filepath.Join(filepath.Dir(dir), "replaced-*"))
+			for _, path := range kept {
+				_ = os.Chmod(path, 0700)
+				_ = os.Chmod(filepath.Join(path, "target/mod"), 0700)
+			}
+		})
 	}
+	checkout := str(obj(left[0])["checkout"])
+	write(t, filepath.Join(checkout, "extra.go"), "package extra")
+	write(t, filepath.Join(checkout, "sample.txt"), "edited by the reviewer\n")
+	readOnly(checkout)
 	s.gate(t, 0, "retry", parent)
+	if _, err := os.Stat(filepath.Join(checkout, "extra.go")); !os.IsNotExist(err) {
+		t.Fatal("reused the review checkout:", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(checkout, "sample.txt")); err != nil || string(data) != "change\n" {
+		t.Fatalf("reused the review checkout: %q, %v", data, err)
+	}
 	if len(pending()) != 0 {
 		t.Fatal("still pending")
 	}
 	if data, err := os.ReadFile(filepath.Join(s.root, "claude-count")); err != nil || string(data) != "run\n" {
 		t.Fatal("replayed successful slot", string(data), err)
 	}
+	for _, r := range array(started["reviewers"]) {
+		write(t, filepath.Join(str(obj(r)["checkout"]), "generated.txt"), "left by the reviewer")
+		readOnly(str(obj(r)["checkout"]))
+	}
+	write(t, filepath.Join(s.repo, "generated.txt"), "generated\n")
+	s.git(t, "add", "generated.txt")
 	head := s.commit(t, "changed again")
 	s.gate(t, 1, "finish", parent, "--summary", "old head")
 	out = s.gate(t, 0, "rereview", parent)

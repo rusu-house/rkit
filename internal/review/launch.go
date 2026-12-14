@@ -152,23 +152,10 @@ func (q request) launchChild(parent, id string, i int, scope string) (object, er
 			return nil, err
 		}
 		defer lock.Close()
-		// Never replace a live assignment or a received report. A failed initial
-		// checkout has no worker ID; retain the partial copy for inspection.
+		// Never replace a live assignment or a received report.
 		status := read(dir, "status.json")
 		if status != nil && (status["state"] != "queued" || status["worker"] != nil) || regular(filepath.Join(dir, "report.md")) {
 			return nil, errors.New("Review slot is already assigned")
-		}
-		tree := filepath.Join(dir, "checkout")
-		if _, err = os.Lstat(tree); err == nil {
-			tmp, err := os.MkdirTemp(dir, "interrupted-")
-			if err != nil {
-				return nil, err
-			}
-			if err = os.Rename(tree, filepath.Join(tmp, "checkout")); err != nil {
-				return nil, err
-			}
-		} else if !os.IsNotExist(err) {
-			return nil, err
 		}
 	}
 	guide := filepath.Join(dir, "artifacts/playbook.md")
@@ -200,8 +187,10 @@ func (q request) launchChild(parent, id string, i int, scope string) (object, er
 	}
 	if q.external {
 		target := filepath.Join(dir, "checkout")
-		if err := dispatch.ReviewCheckout(q.cwd, target, trigger); err != nil {
-			return nil, err
+		if !q.native {
+			if err := dispatch.ReviewCheckout(q.cwd, target, trigger); err != nil {
+				return nil, err
+			}
 		}
 		return externalAssignment(dir, target, q.head, filepath.Join(dir, "run.json"), q.team[i])
 	}

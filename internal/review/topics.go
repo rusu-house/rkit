@@ -11,7 +11,7 @@ var ReviewCLI = args.Topic{Name: "review", Summary: "Assess changes and manage c
 			Switches: "--full --playbook --herdr --native --external",
 			Notes: `By default start runs the configured CLIs in independent copies (may incur charges).
 --native is an alias for this default. Use --herdr for panes or --external for manual review.
-Wait up to 15 minutes per CLI. Accepted reports complete only the child sessions.
+Wait up to 30 minutes per CLI. Accepted reports complete only the child sessions.
 Inspect findings and finish the parent yourself. Rereview uses the same mode.
 Use review retry PARENT for unanswered native requests. With one-or-all, small routine changes use one reviewer.
 With --external, give each reviewer its checkout and brief. Keep the report_header as the first line of its report.
