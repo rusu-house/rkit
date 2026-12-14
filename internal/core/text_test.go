@@ -31,7 +31,7 @@ func TestRedactUnicodeWhitespace(t *testing.T) {
 func TestSanitizeSummary(t *testing.T) {
 	input := "password　= DEMO_A Bearer\u00a0DEMO_B Authorization　: Basic DEMO_C"
 	want := "password　= [REDACTED] Bearer\u00a0[REDACTED] Authorization　: Basic [REDACTED]"
-	if got := Sanitize(input, 512); got != want {
+	if got := Sanitize(input, -1); got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }

@@ -112,5 +112,5 @@ func RunMetered(ctx context.Context, route object, dir, repo string, w object, p
 	if result == "" || len(result) > 128<<10 {
 		return "", errors.New("Missing, failed or oversized final message")
 	}
-	return core.Sanitize(result, len(result)), nil
+	return core.Sanitize(result, -1), nil
 }

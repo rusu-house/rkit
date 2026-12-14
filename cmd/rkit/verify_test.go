@@ -506,7 +506,10 @@ func TestReportFields(t *testing.T) {
 		return string(data)
 	}
 	var records []map[string]any
-	log := stop("bare", "DONE\nThe change is in place.")
+	log := stop("bare", "PARTIAL\nTried: --password ab --api-key\nOptions: x")
+	if !strings.Contains(log, "Tried: --password [REDACTED] --api-key") {
+		t.Fatal(log)
+	}
 	for _, line := range strings.Split(strings.TrimSpace(log), "\n") {
 		var e map[string]any
 		if json.Unmarshal([]byte(line), &e) == nil && e["outcome_fields"] != nil {

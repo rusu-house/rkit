@@ -19,8 +19,8 @@ type result struct {
 
 func readResult(report string) result {
 	var lines []string
-	for _, line := range strings.Split(core.Sanitize(report, len(report)), "\n") {
-		label := strings.TrimLeftFunc(line, func(c rune) bool { return unicode.IsSpace(c) || strings.ContainsRune("#*_>`-", c) })
+	for _, line := range strings.Split(report, "\n") {
+		label := strings.TrimLeftFunc(core.Sanitize(line, -1), func(c rune) bool { return unicode.IsSpace(c) || strings.ContainsRune("#*_>`-", c) })
 		if label != "" {
 			lines = append(lines, label)
 		}
@@ -109,7 +109,7 @@ func evidencePath(dir string, s obj, report string) string {
 	token := str(request["token"])
 	if request["delivery"] == "inbox" && request["outcome"] == "received" && requestToken.MatchString(token) {
 		brief := str(request["brief"])
-		contents := fmt.Sprintf("# Follow-up exchange\n\n## Request\n\n%s\n\n## Response\n\n%s\n", core.Sanitize(brief, len(brief)), core.Sanitize(report, len(report)))
+		contents := fmt.Sprintf("# Follow-up exchange\n\n## Request\n\n%s\n\n## Response\n\n%s\n", core.Sanitize(brief, -1), core.Sanitize(report, -1))
 		if saved := exchange(dir, token, contents); saved != "" {
 			path = saved
 		}
