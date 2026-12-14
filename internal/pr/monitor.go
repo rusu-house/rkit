@@ -43,6 +43,12 @@ func claim(dir, name string) (*os.File, error) {
 }
 func status(dir string) (object, error) { return core.Object(filepath.Join(dir, "status.json")) }
 func spec(dir string) (object, error)   { return core.Object(filepath.Join(dir, "run.json")) }
+func notify(added bool, err error) error {
+	if added && err == nil {
+		run.NotifyInbox()
+	}
+	return err
+}
 func monitorSummary(url string, event object) string {
 	summary := url + " " + str(event["head_sha"]) + ": " + str(event["message"])
 	threads, _ := event["unreplied_threads"].([]object)
@@ -119,20 +125,20 @@ func supervise(dir, pane string) error {
 		summary := monitorSummary(url, event)
 		action, target := monitorAction(event)
 		if event["event"] == "ci-failed" {
-			if _, err := run.MonitorEvent(dir, current, summary, action, ""); err != nil {
+			if err := notify(run.MonitorEvent(dir, current, summary, action, "")); err != nil {
 				return err
 			}
 			_, err := launchWorker(dir, fmt.Sprint(trigger["pr_number"]), pane, number(current["revision"], 0))
 			if err == nil {
 				return nil
 			}
-			if failure := run.MonitorDispatchError(dir, current, err.Error()); failure != nil {
+			if failure := notify(run.MonitorDispatchError(dir, current, err.Error())); failure != nil {
 				return failure
 			}
 			action = "Cannot start CI manager: " + core.Sanitize(err.Error(), 300) + ". Check pr-watch/latest.json and the failed job log."
 		}
 		delivered, err := run.MonitorEvent(dir, current, summary, action, target)
-		if err != nil {
+		if err := notify(delivered, err); err != nil {
 			return err
 		}
 		if target != "" || !delivered {

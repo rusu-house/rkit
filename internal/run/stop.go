@@ -37,13 +37,16 @@ func (h workerHook) stop() int {
 	if result.changed && ReconcileParent(h.dir) != nil {
 		return 0
 	}
+	if result.added {
+		NotifyInbox()
+	}
 	if result.rejected {
 		return 2
 	}
 	return 0
 }
 
-type stopResult struct{ changed, rejected bool }
+type stopResult struct{ added, changed, rejected bool }
 
 func (h workerHook) recordStop(s obj) (stopResult, error) {
 	var result stopResult
@@ -54,7 +57,7 @@ func (h workerHook) recordStop(s obj) (stopResult, error) {
 		if evidence := filepath.Join(dir, str(s["report_evidence"])); regular(evidence) {
 			path = evidence
 		}
-		reportNotice(dir, s, path)
+		result.added = reportNotice(dir, s, path)
 		return result, nil
 	}
 	if report != "" {
@@ -68,7 +71,7 @@ func (h workerHook) recordStop(s obj) (stopResult, error) {
 			if err := save(dir, s); err != nil {
 				return result, err
 			}
-			reportNotice(dir, s, evidence)
+			result.added = reportNotice(dir, s, evidence)
 		}
 		return result, nil
 	}
@@ -123,16 +126,13 @@ func (h workerHook) finishWork(s obj, report, path string) (stopResult, error) {
 		if err := save(h.dir, s); err != nil {
 			return stop, err
 		}
-		if report != "" {
-			reportNotice(h.dir, s, evidence)
-		}
+		stop.added = report != "" && reportNotice(h.dir, s, evidence)
 		return stop, nil
 	}
 	if err := h.handoff(s, stated, keep, report != ""); err != nil {
 		return stop, err
 	}
-	reportNotice(h.dir, s, evidence)
-	return stopResult{changed: true}, nil
+	return stopResult{changed: true, added: reportNotice(h.dir, s, evidence)}, nil
 }
 
 func (h workerHook) handoff(s obj, stated result, keep, reported bool) error {
