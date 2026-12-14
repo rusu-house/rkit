@@ -34,8 +34,8 @@
 別の読み取り専用 Codex セッション（gpt-6.2-sol、xhigh）が配布元のスキル本文、参照資料、インストーラーを確認した。評価は「エージェントの選定・書き込み隔離・再開の手順には再利用価値がある」。以下は採否を決めるための指摘。
 
 - 入口では、明示された再委譲禁止と worker の割り当てを優先することを確認する。手元には旧版の常時指示が残っており、配布予定の入口と挙動が異なる。
-- [エージェントの選定と永続化](../../shared/skills/delegate/SKILL.md#persist-coordination-facts)の run 項目の説明が参照と重なる。エージェントを選ぶ resolver と保存済みの割り当てを優先するルール、公式 dispatcher の使用、作業ツリーごとに書き込みを行えるエージェントの制限は維持し、詳細の読み込みを作業に応じて分ける。
-- [終了時の扱い](../../shared/skills/delegate/SKILL.md#report-and-let-finished-workers-close)から、[再利用時の context_release](../../shared/skills/delegate/references/worker-routing.md#context-release-and-same-conversation-follow-up)をたどれるようにする。ユーザーによる手動終了と、記録に基づくディスパッチャーの再利用は別の操作である。
+- [エージェントの選定と永続化](../../shared/skills/delegate/SKILL.md#進行の記録を残す)の run 項目の説明が参照と重なる。エージェントを選ぶ resolver と保存済みの割り当てを優先するルール、公式 dispatcher の使用、作業ツリーごとに書き込みを行えるエージェントの制限は維持し、詳細の読み込みを作業に応じて分ける。
+- [終了時の扱い](../../shared/skills/delegate/SKILL.md#報告と終わったワーカーの終了)から、[再利用時の context_release](../../shared/skills/delegate/references/worker-routing.md#コンテキストの解放と同じ会話への追加の依頼)をたどれるようにする。ユーザーによる手動終了と、記録に基づくディスパッチャーの再利用は別の操作である。
 
 ## レビュー反映後
 

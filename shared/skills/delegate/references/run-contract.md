@@ -1,48 +1,48 @@
-# Run contract
+# run の仕様
 
-How `rkit session` stores a run, moves it between states and recovers it. The dispatcher and the lifecycle hooks enforce what follows, and the [dispatch procedure](durable-runs.md) says what the coordinator does. Read this page when the saved state of a run needs explaining or repairing.
+`rkit session` が run をどう保存し、状態をどう移し、どう復旧するかを説明する。以下の内容はディスパッチャーとライフサイクルのフックが守らせ、進行役がすることは [起動の手順](durable-runs.md) に書いてある。run の保存された状態を説明したり直したりする必要があるときに読む。
 
-## Contract
+## 仕様
 
-Default root (a relative `XDG_STATE_HOME` counts as unset):
+既定の置き場所（`XDG_STATE_HOME` が相対パスなら、設定されていないものとみなす）:
 
 ```text
 ${RKIT_STATE_DIR:-${XDG_STATE_HOME:-~/.local/state}/rkit}/runs/
 ├── manual/session-*/           # `rkit session new "GOAL"`
 ├── tasks/
-│   └── task-<task-id>/         # run opened by `rkit layout task open`
-└── <owner>-<name>-<hash8>/     # repository ledger of the GitHub repository <owner>/<name>
-    ├── <coordination-run-id>/  # optional workerless parent
-    └── <execution-run-id>/     # one logical leaf and one active worker
-        ├── run.json            # immutable intent and policy
-        ├── status.json         # atomic current-state projection
-        ├── events.jsonl        # append-only meaningful transitions
-        ├── progress.md         # latest shared checkpoint
-        ├── report.md           # concise human/agent handoff
-        ├── .state.lock         # atomic state/update lock
-        ├── .dispatch.lock      # permanent file used with flock; execution only
-        ├── attempts/<n>/       # report.md / progress.md / outcome.json of each finished attempt
-        ├── reports/            # earlier report.md contents the same worker replaced
-        ├── followups/<token>/  # previous report/progress/status; same attempt and conversation
-        └── artifacts/          # optional bounded logs or generated outputs
+│   └── task-<task-id>/         # `rkit layout task open` が開いた run
+└── <owner>-<name>-<hash8>/     # GitHub のリポジトリ <owner>/<name> の台帳
+    ├── <coordination-run-id>/  # 任意。ワーカーのいない親 run
+    └── <execution-run-id>/     # 論理的な末端の作業 1 つと、動いているワーカー 1 人
+        ├── run.json            # 変わらない意図と方針
+        ├── status.json         # 今の状態の写し。アトミックに置き換える
+        ├── events.jsonl        # 意味のある遷移の追記専用の記録
+        ├── progress.md         # 最新の共有チェックポイント
+        ├── report.md           # 人とエージェントに向けた簡潔な引き継ぎ
+        ├── .state.lock         # 状態の更新をアトミックにするロック
+        ├── .dispatch.lock      # flock で使う常設のファイル。実行用の run だけ
+        ├── attempts/<n>/       # 終わった試行ごとの report.md / progress.md / outcome.json
+        ├── reports/            # 同じワーカーが置き換えた、以前の report.md の内容
+        ├── followups/<token>/  # 以前の report / progress / status。試行と会話は同じ
+        └── artifacts/          # 任意。長さを限ったログや生成物
 ```
 
-`<hash8>` is the first 8 hex digits of the SHA-256 of `<owner>/<name>`. `rkit post-pr-created` creates its runs in the repository ledger of the PR's repository, and `rkit review start` in the ledger of the GitHub repository the branch pushes to.
+`<hash8>` は `<owner>/<name>` の SHA-256 の先頭 8 桁（16 進数）である。`rkit post-pr-created` は PR のリポジトリの台帳に run を作り、`rkit review start` はブランチの push 先の GitHub のリポジトリの台帳に run を作る。
 
-`run.json` contains `run_id`, `mode`, optional `parent_run_id`/`parent_run_dir`, `kind`, `objective`, `acceptance_criteria`, `cwd`, `coordinator`, `retry_policy`, `trigger`, and `created_at`. `status.json` contains `state`, `actor`, `attempt`, `summary`, `next_action`, `worker`, timestamps, lease fields, and a monotonic `revision`. Worker metadata includes `pane_id`, a deterministic `assignment_id`, and `dispatch_phase` (`reserved`, `pane-created`, `started`, `assigned`) so an interrupted assignment can be resent. `assigned` means the agent picked the assignment up — a claude worker's session bound to it, or a codex worker turned `working` — not merely that Herdr accepted the prompt; an unread assignment stays `started`, is re-delivered to an idle agent, restarts an agent that left its pane, and fails with the pane's last lines when the agent sits on a screen nobody predicted. A claude worker that only turned `working` has not picked it up: the prompt may have gone into a dialog. A failed delivery leaves the run `blocked` with the retry command in `next_action`; dispatching it again reuses the pane when it still exists, otherwise starts a new attempt, and moves the run back to `running` once the worker picks the assignment up. A session already bound to the assignment counts as picked up, so a late binding is never blocked or sent twice. `run_id` is the durable task identity; `pane_id` is only the currently bound execution handle and changes on replacement. `progress.md` carries the matching revision so a partial write is detectable; `status.json` remains authoritative.
+`run.json` には `run_id`、`mode`、任意の `parent_run_id` と `parent_run_dir`、`kind`、`objective`、`acceptance_criteria`、`cwd`、`coordinator`、`retry_policy`、`trigger`、`created_at` が入る。`status.json` には `state`、`actor`、`attempt`、`summary`、`next_action`、`worker`、各時刻、リースの項目、単調に増える `revision` が入る。ワーカーの情報には `pane_id`、決まった手順で求める `assignment_id`、`dispatch_phase`（`reserved`、`pane-created`、`started`、`assigned`）が入り、中断した割り当てを送り直せる。`assigned` は、Herdr がプロンプトを受け付けただけでなく、エージェントが割り当てを受け取ったという意味である。claude のワーカーならセッションが割り当てに紐づいたとき、codex のワーカーなら `working` になったときに当たる。読まれていない割り当ては `started` のまま残る。待機中のエージェントには届け直し、ペインから抜けたエージェントは再起動し、誰も予想しなかった画面でエージェントが止まっているときは、ペインの最後の数行を添えて失敗にする。`working` になっただけの claude のワーカーは、まだ受け取っていない。プロンプトがダイアログに入った可能性がある。届けるのに失敗すると、run は `blocked` になり、再試行のコマンドが `next_action` に入る。もう一度起動すると、ペインがまだあれば使い回し、無ければ新しい試行を始め、ワーカーが割り当てを受け取った時点で run を `running` に戻す。既に割り当てに紐づいたセッションは受け取ったものとみなすので、紐づけが遅れても止めたり二重に送ったりしない。`run_id` は作業を永続的に識別するもので、`pane_id` は今紐づいている実行先を指すだけなので、交代すると変わる。`progress.md` には対応する revision が入るので、書きかけを見分けられる。正とするのは `status.json` である。
 
-Use two run modes only:
+run のモードは次の 2 つだけを使う。
 
-- `execution`: one logical leaf task, one active worker/lease, and zero or one coordination parent. A retry keeps the `run_id`, replaces the pane, increments `attempt`, and fences old pane reports with worker/assignment metadata. Incrementing `attempt` archives the ending attempt's `report.md`, a snapshot of `progress.md`, and an `outcome.json` under `attempts/<n>/`, and appends a summary to `status.attempts`; the dispatcher renders that history into the next brief so a replacement worker starts from what was observed and is told not to repeat the previous approach.
-- `coordination`: no worker, pane, attempt, or lease. Its `status.children` is an automatically reconciled projection of direct execution children, including each child's state and active pane. A parent and its children are siblings in the same repository ledger. Nested coordination runs are intentionally rejected.
+- `execution`: 論理的な末端の作業 1 つ、動いているワーカーとリース 1 つ、取りまとめ用の親 run 0 か 1 つ。再試行では `run_id` を保ち、ペインを置き換え、`attempt` を増やし、古いペインからの報告はワーカーと割り当ての情報で締め出す。`attempt` を増やすと、終わる試行の `report.md`、`progress.md` のスナップショット、`outcome.json` を `attempts/<n>/` に保管し、`status.attempts` に要約を追記する。ディスパッチャーはこの履歴を次の依頼文に書き込むので、交代したワーカーはそれまでに確かめられたことから始め、前のやり方を繰り返さないよう伝えられる。
+- `coordination`: ワーカー、ペイン、試行、リースを持たない。`status.children` は、直下の実行用の子 run を自動で突き合わせてまとめたもので、各子 run の状態と動いているペインを含む。親 run と子 run は、同じリポジトリの台帳に兄弟として並ぶ。取りまとめ用の run の入れ子は、意図して拒否する。
 
-Create a coordination run only when the coordinator actually decomposes work into multiple independently supervised leaves. A single long task is one execution run; a simple task completed in the coordinator turn has no run. `rkit session init --mode coordination` creates a parent, and `init --mode execution --parent-run-dir <parent>` registers a child. `rkit session reconcile <run-dir>` repairs the projection after an interrupted update.
+取りまとめ用の run を作るのは、進行役が実際に作業を、別々に監督する複数の末端に分けるときだけにする。1 つの長い作業は実行用の run 1 つにし、進行役のターンの中で終わる単純な作業には run を作らない。`rkit session init --mode coordination` が親 run を作り、`init --mode execution --parent-run-dir <parent>` が子 run を登録する。更新が中断したあとは、`rkit session reconcile <run-dir>` がまとめを直す。
 
-Use `rkit session` for create/update/heartbeat operations so `status.json` is replaced atomically and transitions are appended consistently.
+作成、更新、ハートビートには `rkit session` を使う。そうすれば `status.json` がアトミックに置き換わり、遷移の記録が食い違わずに追記される。
 
-Lifecycle hooks, not skill compliance, guarantee the baseline. They act only for the session the assignment prompt reached: UserPromptSubmit binds the session whose prompt starts with `[HERDR-WORKER]` and carries the recorded assignment ID (when Claude Code wraps the pasted prompt in a leading `<pasted_content …>` block, both are checked inside that block only), and every later event from any other session is ignored. The pane environment is not identity — a `claude` started by hand in a worker pane inherits it, and must neither claim the run nor overwrite `report.md` (a run with no recorded assignment was never dispatched and keeps trusting the environment). When `/clear`, `--resume` or compaction continues the bound worker under a new session ID, SessionStart moves the binding — only for those sources, only in the pane the run records, and only once a session already held this assignment; a fresh `startup` or a `fork` never takes it. Binding creates the start checkpoint, tool start/completion/failure refreshes heartbeat, AskUserQuestion records a blocker and wakes the coordinator, and Pre/PostCompact records the boundary and reload reminder. Binding also prints the worker guide (how to reach the coordinator and the advisor, where the worker may write, what to do when stuck, the report format); `rkit worker guide RUN_DIR` shows the same text. Stop persists the bounded final response as `report.md`; an unresolved exit becomes `blocked` and wakes the coordinator, while a missing report is rejected once before a fallback report is recorded. Stop also reads the first line of the report (`DONE`, `PARTIAL`, `BLOCKED`) into `status.outcome`: the state stays `blocked`, and `outcome` tells a finished report awaiting acceptance (`done`, listed as `reported`) from real trouble. A report with no first-line outcome, or a `PARTIAL`/`BLOCKED` one without `Tried:` and `Options:` lines, is sent back once per assignment, and no stop is rejected twice in a row (the missing-report rejection counts too); a run that was already `blocked` gets its `outcome` too and keeps its earlier reason only when the report states no ending, any transition other than Stop drops `outcome`, and `ci-manager` is exempt. Known routes use structured output: for example, the CI route's foreground `rkit pr watch <pr-url>` call maps its event to state (`settled` -> completed, `timeout` -> waiting, CI failure / unreplied review threads / no CI / closed PR -> blocked) without treating background startup or a weakened invocation as success; a raw `gh pr checks` poll can report pending or failure but never completes the run. A workflow may call `rkit session checkpoint` for semantic phase boundaries it knows explicitly; never ask the model to infer a generic phase boundary from every command.
+最低限の動きを保証するのは、スキルを守ることではなく、ライフサイクルのフックである。フックが動くのは、割り当てのプロンプトが届いたセッションに対してだけである。UserPromptSubmit は、プロンプトが `[HERDR-WORKER]` で始まり、記録された割り当て ID を含むセッションを紐づける（Claude Code が貼り付けたプロンプトを先頭の `<pasted_content …>` ブロックで包んだときは、どちらもそのブロックの中だけで確かめる）。それ以降、ほかのセッションからのイベントはすべて無視する。ペインの環境は識別情報ではない。ワーカーのペインで手で起動した `claude` もそれを引き継ぐが、run を自分のものにしたり `report.md` を上書きしたりしてはならない（割り当てが記録されていない run は一度も起動されていないので、環境を信用し続ける）。`/clear`、`--resume`、コンパクションで、紐づいたワーカーが新しいセッション ID で続くときは、SessionStart が紐づけを移す。移すのは、起点がそのいずれかで、run が記録したペインの中で、既にあるセッションがこの割り当てを持っていた場合だけである。新しい `startup` や `fork` には移さない。紐づけで開始のチェックポイントを作り、ツールの開始・完了・失敗でハートビートを更新し、AskUserQuestion で止まった理由を記録して進行役を起こし、Pre/PostCompact で区切りと読み直しの注意を記録する。紐づけのときには、ワーカー向けの手引きも表示する（進行役と相談役への連絡のしかた、ワーカーが書き込める場所、行き詰まったときにすること、報告の形式）。`rkit worker guide RUN_DIR` でも同じ文が表示される。Stop は、長さを限った最後の応答を `report.md` に保存する。決着しないまま終了すると `blocked` になって進行役を起こし、報告が無いときは、代わりの報告を記録する前に 1 回差し戻す。Stop は報告の 1 行目（`DONE`、`PARTIAL`、`BLOCKED`）も読んで `status.outcome` に入れる。状態は `blocked` のままで、`outcome` によって、受け入れを待つ完了した報告（`done`。`reported` として表示される）と、本当の問題とを見分ける。1 行目に終わり方が無い報告や、`Tried:` と `Options:` の行が無い `PARTIAL` や `BLOCKED` の報告は、割り当てごとに 1 回だけ差し戻す。どの終了も 2 回続けては差し戻さない（報告が無いことによる差し戻しも数える）。既に `blocked` だった run にも `outcome` が入り、前の理由を残すのは報告に終わり方が書かれていないときだけである。Stop 以外の遷移では `outcome` を消す。`ci-manager` は対象外である。既知の経路では構造化された出力を使う。たとえば CI の経路では、フォアグラウンドで呼んだ `rkit pr watch <pr-url>` がイベントを状態に対応させる（`settled` -> completed、`timeout` -> waiting、CI の失敗・返信の無いレビューのスレッド・CI が無い・PR が閉じた -> blocked）。バックグラウンドでの起動や、弱めた呼び出し方は成功として扱わない。`gh pr checks` をそのままポーリングしても、pending や失敗は報告できるが、run を完了にはしない。ワークフローは、自分がはっきり把握している意味のある段階の区切りで `rkit session checkpoint` を呼んでよい。コマンドごとに一般的な段階の区切りを推測するよう、モデルに求めてはならない。
 
-## Lifecycle
+## ライフサイクル
 
 ```text
 queued -> running -> completed
@@ -51,40 +51,31 @@ queued -> running -> completed
                   -> failed | cancelled
 ```
 
-Only `completed`, `failed`, and `cancelled` are terminal. A passed test oracle or another explicit acceptance criterion is required for `completed`. `blocked` records a decision/input/permission dependency and an actionable `next_action`; it is not a synonym for difficulty.
+終了状態は `completed`、`failed`、`cancelled` だけである。`completed` にするには、テストによる判定か、ほかの明示的な受け入れ基準に合格している必要がある。`blocked` は、判断・入力・許可への依存と、実行できる `next_action` を記録する。難しいという意味ではない。
 
-Completion retains the worker conversation. Reclaim requires
-explicit current coordinator `context_release` authority. Use `rkit worker
-follow-up` for a completed/blocked/waiting run's same live worker: it archives prior
-evidence, invalidates release, reopens ownership and requires a fresh same-session
-inbox acknowledgement before old Stop/tool hooks can act. Accepted receipt permits
-later controlled compaction/resume. Completed parents require `--reopen-parent` and
-saved acceptance evidence; failed/cancelled parents refuse. Pending/uncertain
-follow-ups cannot be automatically resent, replaced, reopened by a PR push or
-restarted by CI resume. Inspect that existing conversation instead. Exact CLI and
-release-after-merge procedure: [worker-routing.md](worker-routing.md#context-release-and-same-conversation-follow-up).
+完了しても、ワーカーの会話は残る。回収するには、進行役が今持っている、明示的な `context_release` の権限が要る。完了・止まった・待機中の run の、同じ生きているワーカーには `rkit worker follow-up` を使う。これは以前の根拠を保管し、解放を無効にし、持ち主を戻し、古い Stop やツールのフックが動けるようになる前に、同じセッションからの新しい受信箱への受け取りの確認を求める。受け取りが確認されれば、そのあとの管理されたコンパクションや再開ができる。完了した親 run には `--reopen-parent` と保存済みの受け入れの根拠が要る。失敗した親 run や取り消された親 run は断る。保留中や状態の分からない追加の依頼は、自動での再送、交代、PR への push による再開、CI の再開による再起動ができない。代わりに、その既存の会話を確かめる。CLI の正確な使い方と、マージ後の解放の手順は [worker-routing.md](worker-routing.md#コンテキストの解放と同じ会話への追加の依頼) にある。
 
-Child transitions are projected into the coordination parent after the child lock is released. Any blocked/failed/cancelled child blocks the parent; active children keep it running. A blocked child whose report says `DONE` counts as `reported`, not as a blocker: once every child is completed or reported, the parent becomes `waiting` and asks the coordinator to accept each report first. When every child is completed, the parent becomes `waiting`: the coordinator must integrate reports, run the parent acceptance oracle, and explicitly checkpoint the parent as completed. A coordination parent can never be assigned a worker or completed while a child is incomplete.
+子 run の遷移は、子 run のロックを外したあとで、取りまとめ用の親 run に反映する。止まった・失敗した・取り消された子 run が 1 つでもあれば親 run も止まり、動いている子 run があれば親 run は動いたままになる。報告に `DONE` とある止まった子 run は、止まった原因ではなく `reported` として数える。すべての子 run が完了か報告済みになると、親 run は `waiting` になり、まず各報告を受け入れるよう進行役に求める。すべての子 run が完了すると、親 run は `waiting` になる。進行役は報告を統合し、親 run の受け入れ判定を実行し、親 run を完了として明示的にチェックポイントを記録しなければならない。子 run が終わっていない間は、取りまとめ用の親 run にワーカーを割り当てたり、完了にしたりはできない。
 
-The current execution owner refreshes its lease before long operations. Lifecycle hooks compare the recorded worker name, pane ID when available, assignment ID when available, and attempt inside the same state lock as the update; an old pane cannot overwrite the current attempt's state or final report. An expired lease means `stale`: the coordinator first inspects the pane/process and evidence, then replaces the owner, which increments `lease_generation`. The route reconciler may replace a live lease early only when Herdr definitively reports the recorded worker absent; a control-plane error is `unknown`, not absence. Dispatch uses a permanent file with OS `flock` plus an expected status revision, avoiding both duplicate startup and stale lock deletion races. Increment `attempt` only when responsibility is (re)assigned, and stop automatic retries at `retry_policy.max_attempts`.
+実行中の今の持ち主は、長い操作の前にリースを更新する。ライフサイクルのフックは、記録されたワーカー名、分かればペイン ID、分かれば割り当て ID、試行を、更新と同じ状態のロックの中で照らし合わせる。古いペインが今の試行の状態や最後の報告を上書きすることはできない。リースの期限切れは `stale` を意味する。進行役は、まずペインやプロセスと根拠を確かめ、それから持ち主を交代させる。交代で `lease_generation` が増える。経路ごとの突き合わせ処理が、動いているリースを期限前に置き換えてよいのは、記録されたワーカーがいないと Herdr がはっきり報告したときだけである。制御側のエラーは `unknown` であり、いないという意味ではない。起動には、OS の `flock` を使う常設のファイルと、期待する status の revision を使い、二重の起動と、古いロックの削除による競合の両方を避ける。`attempt` を増やすのは責任を割り当てる（割り当て直す）ときだけにし、自動の再試行は `retry_policy.max_attempts` で止める。
 
-## Recovery and escalation
+## 復旧と判断の上げ方
 
-New conversations skip recovery. Resuming a conversation checks github-pr-* entries and skips recovery for a different recorded owner. Upstream PRs outside the origin ledger also require a matching nonempty session ID and Git common directory. Resume the owner after a crash. For a handoff or investigation, use `rkit session` to read saved state without triggering recovery. It shows recent local details and counts for older or unrelated runs. Only `rkit session restore` requests manual recovery. It never launches a worker for a coordination run. For the supported `github-ci` execution route only, it also restarts a queued/stale run when the recorded worker is absent and retries remain. It does so only for runs of the session's repository (same Git common directory or repository ledger key), and only after `gh pr view` reports the PR `OPEN`: a `MERGED` PR cancels the run, a `CLOSED` PR blocks it so a reopen and push can re-watch it, and an unreadable PR state skips the run without spending an attempt. Other kinds remain explicit until they gain a route-specific reconciler. Reconcile attention items in this order:
+新しい会話では復旧を行わない。会話を再開すると github-pr-* の項目を確かめ、記録された持ち主が違えば復旧を飛ばす。origin の台帳の外にある upstream の PR では、空でないセッション ID と Git の共通ディレクトリが一致していることも求める。異常終了したあとは、持ち主を再開する。引き継ぎや調査では、`rkit session` で、復旧を起こさずに保存された状態を読む。最近の手元の run は詳しく表示し、古い run や関係のない run は件数だけを表示する。手動の復旧を求めるのは `rkit session restore` だけである。取りまとめ用の run にワーカーを起動することはない。対応している `github-ci` の実行の経路に限り、記録されたワーカーがいなくて再試行が残っていれば、queued や stale の run を再起動もする。これを行うのは、セッションのリポジトリの run（Git の共通ディレクトリかリポジトリの台帳のキーが同じもの）に限り、さらに `gh pr view` が PR を `OPEN` と報告したあとだけである。`MERGED` の PR なら run を取り消し、`CLOSED` の PR なら、開き直して push したときにまた監視できるよう run を止め、PR の状態が読めなければ、試行を使わずに run を飛ばす。ほかの種類は、経路ごとの突き合わせ処理ができるまで、明示的な操作のままにする。注意が要る項目は、次の順に突き合わせる。
 
-1. Read `run.json`, `status.json`, the event tail, and `report.md` if present.
-2. Inspect the recorded worker through Herdr. A missing/unknown pane is an observation, not proof of failure.
-3. If the lease is valid, leave ownership alone unless Herdr confirms its worker is absent. If stale or confirmed lost, record the reason and resume/replace within the retry limit. Do not automatically resume `blocked` work.
-4. Escalate to the coordinator for intent that is ambiguous in a way that would be costly to redo if misread, permissions, destructive/external actions, exhausted retries, or a failed acceptance criterion. The inbox retains the message and references its durable evidence.
+1. `run.json`、`status.json`、イベントの末尾、あれば `report.md` を読む。
+2. 記録されたワーカーを Herdr で確かめる。ペインが無い、または分からないのは観察した事実であり、失敗の証拠ではない。
+3. リースが有効なら、ワーカーがいないと Herdr で確かめられない限り、持ち主はそのままにする。stale か、いなくなったことが確かめられたら、理由を記録し、再試行の上限の範囲で再開するか交代させる。`blocked` の作業を自動で再開しない。
+4. 読み違えるとやり直しの負担が大きい曖昧な意図、権限、破壊的な操作や外部への操作、再試行の使い切り、受け入れ基準の不合格は、進行役に判断を上げる。受信箱はそのメッセージを残し、保存された根拠を参照する。
 
-The coordinator reads machine state first, then `progress.md` only for runs that need attention. Classify a bottleneck as: self-recoverable, reroutable to another role, requiring a coordinator decision, or requiring human intent/authority. Give the human a compact packet containing objective, verified progress, blocker evidence, attempted remedies, options, and the exact decision required.
+進行役は、まず機械が読む状態を読み、注意が要る run に限って `progress.md` を読む。ボトルネックは、自分で戻せる、別の役割に回せる、進行役の判断が要る、人の意図や権限が要る、のいずれかに分類する。人には、目的、確かめた進み具合、止まっている根拠、試した対処、選択肢、決めてほしいことそのものを、短くまとめて渡す。
 
-## Concurrency boundary
+## 並行して動かすときの境界
 
-Use one lease owner per run. Read-only operational workers should use the run directory as cwd and receive role-scoped `dontAsk` permissions; do not rely on a prompt to protect the repository. Code-writing workers still require separate git worktrees. A worker may affect only its own run and artifacts.
+リースの持ち主は run ごとに 1 人にする。読み取り専用の運用のワーカーは、run のディレクトリを cwd にし、役割ごとの範囲の `dontAsk` の権限を受け取る。リポジトリを守るのにプロンプトに頼らない。コードを書くワーカーには、引き続き別々の git のワークツリーが要る。ワーカーが影響を与えてよいのは、自分の run と成果物だけである。
 
-Do not add a database or queue while runs live on one machine and one lease owner is sufficient. Reconsider storage only when multi-host claiming, transactional cross-run updates, indexed operational queries, access control, or event volume makes the file contract measurably inadequate.
+run が 1 台のマシンにあり、リースの持ち主が 1 人で足りる間は、データベースやキューを足さない。保存方法を見直すのは、複数のホストからの確保、run をまたぐトランザクションでの更新、インデックスを使う運用の問い合わせ、アクセス制御、イベントの量のために、ファイルでの仕様では足りないと測って分かったときだけにする。
 
-## First event trigger
+## 最初のイベントのきっかけ
 
-`rkit post-pr-created` handles one concrete route: successful `PostToolUse(Bash)` output from `gh pr create` containing a PR URL. It creates an idempotent `github-ci` run and starts a native watcher. Read review notices in the coordinator inbox. On CI failure, the read-only CI manager reports the SHA, failed job, cause, evidence and next action. Decide whether to retry or assign the fix to the original implementation worker, starting a new one when the original is unavailable.
+`rkit post-pr-created` が扱う具体的な経路は 1 つで、`gh pr create` が成功し、PR の URL を含む `PostToolUse(Bash)` の出力である。冪等な `github-ci` の run を作り、ネイティブの監視を始める。レビューの通知は進行役の受信箱で読む。CI が失敗すると、読み取り専用の CI 監視エージェントが SHA、失敗したジョブ、原因、根拠、次の対応を報告する。再試行するか、元の実装のワーカーに修正を割り当てるかを決める。元のワーカーがいなければ、新しいワーカーを起動する。

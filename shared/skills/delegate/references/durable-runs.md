@@ -1,129 +1,129 @@
-# Work sessions
+# 作業セッション
 
-`rkit session` manages saved work. The ledger calls each record a `run`. Its `run_id` stays fixed when the agent conversation (`session_id`) changes.
+`rkit session` は保存された作業を管理する。台帳では、1 件ごとの記録を `run` と呼ぶ。エージェントの会話（`session_id`）が変わっても、`run_id` は変わらない。
 
-Use a run only when work is delegated, event-triggered, long-running, or must survive a lost process/context. Simple work stays in the coordinator turn.
+run を使うのは、作業を委譲するとき、イベントをきっかけに始まるとき、長く続くとき、プロセスやコンテキストが失われても残す必要があるときだけにする。単純な作業は進行役のターンの中で済ませる。
 
-This page is the procedure for dispatching and supervising workers. The dispatcher and the lifecycle hooks keep the run records. The [run contract](run-contract.md) describes those records, the states and leases, recovery after a crash and the PR route; read it when the saved state of a run needs explaining or repairing.
+このページは、ワーカーを起動して監督する手順である。run の記録はディスパッチャーとライフサイクルのフックが付ける。[run の仕様](run-contract.md)では、その記録、状態とリース、異常終了後の復旧、PR の経路を説明している。run の保存された状態を説明したり直したりする必要があるときに読む。
 
-## Enter safely
+## 安全に始める
 
-1. If the prompt forbids delegation or starts with `[HERDR-WORKER]`, stop this workflow and perform only the assigned worker task. Never delegate recursively.
-2. Herdr control requires `HERDR_ENV=1`. If absent, continue independent work and report any unmet requirement for isolation or review.
-3. `rkit worker` runs the Herdr commands that dispatch, wait and close need. Before you run a Herdr command yourself, such as reading a pane or repairing a failed dispatch, read and follow [[herdr]]. Treat the installed binary and its help output as the syntax authority. Command names differ between Herdr versions; run `herdr agent` and `herdr pane` to print the current groups rather than copying examples.
-4. If `herdr status` reports `restart_needed: yes` or a command returns `protocol_mismatch`, stop and tell the user the Herdr server must be restarted. Do not run `herdr server stop` yourself; it exits every pane process including this session.
+1. プロンプトが委譲を禁じているか、`[HERDR-WORKER]` で始まるなら、この手順をやめ、割り当てられたワーカーの作業だけを行う。再委譲しない。
+2. Herdr を操作するには `HERDR_ENV=1` が要る。無ければ、独立して進められる作業を続け、満たせなかった隔離やレビューの要件を報告する。
+3. 起動、待機、終了に要る Herdr のコマンドは `rkit worker` が実行する。ペインを読む、失敗した起動を直すなど、Herdr のコマンドを自分で実行する前に、[[herdr]] を読んで従う。構文は、インストール済みのバイナリとそのヘルプの出力を正とする。コマンド名は Herdr のバージョンで違うので、例を写さず、`herdr agent` と `herdr pane` を実行して今のグループを表示する。
+4. `herdr status` が `restart_needed: yes` を報告するか、コマンドが `protocol_mismatch` を返したら、作業を止め、Herdr のサーバーの再起動が必要だと利用者に伝える。`herdr server stop` は自分で実行しない。このセッションを含め、すべてのペインのプロセスが終了する。
 
-## Keep Herdr commands inside the permission prefix
+## Herdr のコマンドを許可のプレフィックスに収める
 
-Herdr permissions are granted by command prefix in settings. Whatever the current grant is, keep every invocation in a form that prefix matching can see.
+Herdr の権限は、設定でコマンドのプレフィックスごとに与えられる。今の許可がどうであれ、どの呼び出しもプレフィックスの照合で見分けられる形にする。
 
-- Invoke each Herdr operation as a standalone command whose argument vector starts with the literal `herdr`. Do not wrap it in `bash -c` / `bash -lc`, chain it with other commands, or use shell variables, substitutions, redirections, or globs in that invocation. Those forms fall outside a `Bash(herdr:*)` prefix rule, so an otherwise-permitted command still raises a prompt.
-- Resolve dynamic workspace, tab, and pane IDs with a separate Herdr read command, then pass the returned literal ID to the next standalone command.
-- `herdr server stop`, session deletion, and closing any workspace, tab, or pane must never run unless the user explicitly requests that exact action. The one exception is a worker pane the dispatcher started: close it only through `rkit worker close`, never with `herdr pane close`.
+- Herdr の操作は、引数の並びが文字どおり `herdr` で始まる単独のコマンドとして呼ぶ。`bash -c` や `bash -lc` で包んだり、ほかのコマンドとつないだり、その呼び出しの中でシェル変数、置換、リダイレクト、glob を使ったりしない。そうした形は `Bash(herdr:*)` のプレフィックスのルールから外れるので、本来は許可されているコマンドでも確認が出る。
+- 変わるワークスペース、タブ、ペインの ID は、別の Herdr の読み取りコマンドで調べ、返ってきた ID をそのまま次の単独のコマンドに渡す。
+- `herdr server stop`、セッションの削除、ワークスペース・タブ・ペインを閉じる操作は、利用者がその操作をはっきり求めたとき以外は実行しない。例外は、ディスパッチャーが起動したワーカーのペインだけである。それは `rkit worker close` でだけ閉じ、`herdr pane close` は使わない。
 
-## Resolve the assignment
+## 割り当ての解決
 
-Check the role's configured model and authority before the first dispatch.
+最初に起動する前に、その役割に設定されたモデルと権限を確かめる。
 
 ```bash
 rkit worker resolve --profile implement
 ```
 
-Use the resolver for each new run and the saved routing for an existing run. Consult [worker routing](worker-routing.md) for overrides, layout or permission issues.
+新しい run ごとに resolve を使い、既存の run には保存済みの割り振りを使う。上書き、配置、権限の問題は [ワーカーの割り振り](worker-routing.md) を見る。
 
-## Create the run
+## run を作る
 
-For a single assignment, use `dir=$(rkit session new "GOAL" --acceptance "CHECK")` before assigning work to a pane. Use `rkit session init` for explicit IDs, coordination or custom routing. Use one execution run per worker; multiple leaves share a workerless coordination parent. The parent verifies the combined result. After verification, use `rkit session done "$dir" "RESULT" --expected-revision N`. To cancel, use `rkit session cancel "$dir" "REASON" --expected-revision N`. For reviews, use `rkit review finish`. For record creation, leases, replacement and recovery, use the [run contract](run-contract.md). On resume, reconcile the ledger with Herdr before reassigning work.
+割り当てが 1 つなら、ペインに作業を割り当てる前に `dir=$(rkit session new "GOAL" --acceptance "CHECK")` を使う。ID を明示するとき、取りまとめ用の run を作るとき、割り振りを独自に決めるときは `rkit session init` を使う。実行用の run はワーカー 1 人につき 1 つにする。複数の末端の run は、ワーカーのいない取りまとめ用の親 run を共有する。まとめた結果は親 run で検証する。検証のあとで `rkit session done "$dir" "RESULT" --expected-revision N` を使う。取り消すときは `rkit session cancel "$dir" "REASON" --expected-revision N` を使う。レビューには `rkit review finish` を使う。記録の作成、リース、交代、復旧は [run の仕様](run-contract.md) に従う。再開したら、作業を割り当て直す前に台帳と Herdr を突き合わせる。
 
-## Isolate writes
+## 書き込みを分ける
 
-- Start each writer in its assigned repository or worktree so the repository's instructions apply. Read-only workers may share the current directory.
-- One writer per working tree is enforced by the dispatcher, which refuses a second writer over a tree a live run already owns. Do not route around that refusal; resolve the ownership.
-- Give concurrent writers separate worktrees and non-overlapping ownership. Pass `--worktree <path>` so the dispatcher creates and binds it.
-- Preserve pre-existing changes. Never let a worker reset, clean, overwrite, or reformat unrelated work.
-- Prefer one implementation worker plus a read-only reviewer when independent write scopes are unclear.
+- 書き込むワーカーは、割り当てたリポジトリかワークツリーで起動し、そのリポジトリの指示が効くようにする。読み取り専用のワーカーは今のディレクトリを共有してよい。
+- 1 つの作業ツリーに書き込むワーカーは 1 人までで、ディスパッチャーがこれを守らせる。動いている run が既に持っている作業ツリーに 2 人目の書き込むワーカーを入れようとすると断る。この拒否を迂回せず、持ち主の問題を解決する。
+- 同時に書き込むワーカーには、別々のワークツリーと重ならない担当範囲を渡す。`--worktree <path>` を渡し、ディスパッチャーにワークツリーを作らせて紐づける。
+- 既にある変更は残す。関係のない作業を、ワーカーに reset、clean、上書き、再フォーマットさせない。
+- 独立した書き込みの範囲がはっきりしないときは、実装のワーカー 1 人と読み取り専用のレビューエージェントの組み合わせを優先する。
 
-## Create worker contracts
+## ワーカーとの取り決めを作る
 
-Use the role brief by default. A custom `--brief` replaces it: state the worker’s objective, owned paths, permitted and excluded actions, and the evidence required for acceptance. Either way, settle two things at dispatch instead of at integration:
+既定では役割の依頼文を使う。独自の `--brief` を渡すとそれに置き換わるので、ワーカーの目的、担当するパス、してよいことと除外すること、受け入れに要る根拠を書く。どちらの場合も、次の 2 つは統合のときではなく、起動のときに決めておく。
 
-- **The completion condition.** Write it into the run's acceptance criteria with the observation that proves each one, so the worker checks what step 1 of [Integrate and validate](#integrate-and-validate) will check.
-- **Who saves each file the work produces.** Every Claude worker can write to its run's `artifacts/`, and a writer also to its tree; a read-only Codex worker can write nowhere ([worker routing](worker-routing.md#profiles) says which profiles write). Ask for a file only where the worker can write. For a place it cannot, such as the repository from a read-only role, ask for the full text in the report and save it yourself. Every worker guide except the CI manager's tells the worker to return the text when it cannot save where the brief asks.
+- **完了条件。** run の受け入れ基準に、それぞれを証明する観察と一緒に書く。そうすれば、[統合と検証](#統合と検証)の手順 1 で確かめることを、ワーカーが自分で確かめる。
+- **作業で作る各ファイルを誰が保存するか。** Claude のワーカーはどれも自分の run の `artifacts/` に書き込め、書き込むワーカーは作業ツリーにも書き込める。読み取り専用の Codex のワーカーはどこにも書き込めない（どのプロファイルが書き込めるかは [ワーカーの割り振り](worker-routing.md#プロファイル) にある）。ファイルは、ワーカーが書き込める場所にだけ求める。読み取り専用の役割から見たリポジトリのように書き込めない場所なら、報告に全文を書かせ、自分で保存する。CI 監視エージェントのものを除き、どのワーカー向けの手引きも、依頼文が求める場所に保存できないときは本文を返すようワーカーに伝えている。
 
-When someone needs the result by a certain time, say so in the brief. Otherwise leave time out: the worker guide shows how long the worker has held the assignment and that no deadline is set.
+結果が決まった時刻までに必要なら、依頼文にそう書く。そうでなければ時間には触れない。ワーカー向けの手引きに、ワーカーが割り当てを受けてからの経過時間と、期限が無いことが表示される。
 
-Put inputs where the worker can read them. A worker reporting a missing input needs that input restored before retrying. The dispatcher supplies the assignment ID, run paths and worker constraints; hooks persist checkpoints and the report.
+入力はワーカーが読める場所に置く。入力が無いと報告したワーカーには、再試行の前にその入力を戻す。割り当て ID、run のパス、ワーカーの制約はディスパッチャーが渡し、チェックポイントと報告はフックが保存する。
 
-## Run workers concurrently
+## ワーカーを並行して動かす
 
-1. Inspect the current Herdr layout and live agents.
-2. Dispatch each lane with one command per execution run. It reserves the attempt, opens a pane with the run bindings in its environment, starts the routed agent under its role scope, labels the pane, and delivers the brief — under a `flock` claim, so an interrupted launch resumes instead of double-starting:
+1. 今の Herdr の配置と、動いているエージェントを確かめる。
+2. 実行用の run ごとに 1 つのコマンドで各レーンを起動する。このコマンドは試行を予約し、run の紐づけを環境変数に入れたペインを開き、割り振られたエージェントを役割の権限の範囲で起動し、ペインにラベルを付け、依頼文を届ける。これを `flock` で確保した状態で行うので、中断した起動は二重に始まらず、続きから再開する。
 
    ```bash
    rkit worker start <run-dir> --role investigator
    ```
 
-   Start the configured review before a push with `rkit review start` (see [[code-review]]); the pre-push gate only counts reviews it created. For implementation, add `--cwd` for an existing tree or `--worktree <path>` to give a writer its own tree. Do not hand-roll the sequence with `herdr pane split` and `herdr agent start`; the ordering guarantees live in the dispatcher, not in your memory of them.
+   設定済みのレビューは、push の前に `rkit review start` で始める（[[code-review]] を参照）。push 前のゲートが数えるのは、このコマンドで作ったレビューだけである。実装では、既存の作業ツリーなら `--cwd` を、書き込むワーカーに専用の作業ツリーを渡すなら `--worktree <path>` を付ける。`herdr pane split` と `herdr agent start` で手順を自分で組まない。順序の保証はディスパッチャーにあり、自分の記憶にはない。
 
-   Leave placement to the dispatcher. Workers go to the role tabs by default. See [worker-routing.md](worker-routing.md#role-tabs).
-3. Dispatch every lane before waiting on any one of them, so all workers begin concurrently.
-4. Then wait for all of them with one command and act on what it returns:
+   配置はディスパッチャーに任せる。既定では、ワーカーは役割ごとのタブに入る。[worker-routing.md](worker-routing.md#役割ごとのタブ) を参照。
+3. どれか 1 つを待つ前に、すべてのレーンを起動し、すべてのワーカーが同時に動き始めるようにする。
+4. そのあと 1 つのコマンドで全員を待ち、返ってきた内容に応じて動く。
 
    ```bash
    rkit worker wait
    ```
 
-   It watches every worker this conversation dispatched and returns as soon as one reports, blocks, fails, finishes or sends a message, with the message bodies and the next commands. Each event is returned once; work that still needs you stays under `open`. Pass run directories or a coordination parent to narrow it; a CI manager is watched only when named. Give the shell call a timeout of 600000 ms (the Bash tool's `timeout` in Claude Code, `timeout_ms` in Codex).
-5. Repeat dispatch, wait, handle until `wait` returns `reason: "idle"` and you have resolved what it lists under `open`, or parked it on purpose. `reason: "timeout"` means workers are still running: run `wait` again. `reason: "no-runs"` means `wait` found nothing to watch, not that nothing is running: after `/clear` or a restart, pass the run directories or the parent run. Do not sit on one worker with `herdr agent wait` while others run: a report from a worker you are not watching goes unseen.
+   この会話で起動したすべてのワーカーを監視し、どれかが報告する、止まる、失敗する、終わる、メッセージを送ると、すぐにメッセージの本文と次のコマンドを添えて返る。各イベントは 1 回だけ返る。まだ自分の対応が要る作業は `open` に残る。対象を絞るには、run のディレクトリか取りまとめ用の親 run を渡す。CI 監視エージェントは、指定したときだけ監視する。シェルの呼び出しには 600000 ms のタイムアウトを付ける（Claude Code では Bash ツールの `timeout`、Codex では `timeout_ms`）。
+5. `wait` が `reason: "idle"` を返し、`open` に並んだものを解決するか意図して保留にするまで、起動、待機、対応を繰り返す。`reason: "timeout"` はワーカーがまだ動いているという意味なので、もう一度 `wait` を実行する。`reason: "no-runs"` は、`wait` が監視する対象を見つけられなかったという意味で、何も動いていないという意味ではない。`/clear` や再起動のあとは、run のディレクトリか親 run を渡す。ほかのワーカーが動いている間に、`herdr agent wait` で 1 人のワーカーだけを待ち続けない。監視していないワーカーの報告を見落とす。
 
-A Stop hook holds your turn once when workers you dispatched are still running or wait on you. Treat it as the cue to run `wait`, not as an error. If only the user can decide, say what is pending and what you recommend, then stop again.
+起動したワーカーがまだ動いているか、自分の対応を待っているときは、Stop フックがターンの終了を 1 回止める。これをエラーではなく、`wait` を実行する合図として扱う。利用者にしか決められないなら、何が保留になっているかと推奨案を伝えてから、もう一度終える。
 
-## Fix a failed dispatch yourself
+## 失敗した起動は自分で直す
 
-A worker that did not pick up its assignment is the coordinator's problem, not the user's. The dispatcher leaves the run `blocked` with the pane's last lines as the blocker and the retry command in `next_action`.
+割り当てを受け取らなかったワーカーは、利用者ではなく進行役が対処する問題である。ディスパッチャーは run を `blocked` にし、ペインの最後の数行を止まった理由として、再試行のコマンドを `next_action` に残す。
 
-1. Read the reason and the pane: `herdr agent read <name> --source recent-unwrapped --lines 40`.
-2. Fix the cause within the worker's existing authority: restore a missing input, let the dispatcher restart an agent that left its pane, or replace a pane that no longer holds the worker.
-3. Run the same `worker start` command again. It delivers the same assignment to the pane if it is still there, and otherwise starts a new attempt in a new pane; an assignment the worker already read is not sent twice. Retry at most twice.
-4. Hand it to the user only when the fix needs a permission, credential or decision you do not have. State the missing decision or permission. Include the retry command if the user needs to run it.
+1. 理由とペインを読む: `herdr agent read <name> --source recent-unwrapped --lines 40`。
+2. ワーカーの今の権限の範囲で原因を直す。無くなった入力を戻す、ペインから抜けたエージェントをディスパッチャーに再起動させる、ワーカーがもういないペインを置き換える。
+3. 同じ `worker start` のコマンドをもう一度実行する。ペインがまだあれば同じ割り当てをそこに届け、無ければ新しいペインで新しい試行を始める。ワーカーが既に読んだ割り当ては二重に送らない。再試行は 2 回までにする。
+4. 直すのに、自分が持っていない許可、認証情報、判断が要るときだけ、利用者に渡す。足りない判断や許可をはっきり書く。利用者が再試行のコマンドを実行する必要があるなら、それも添える。
 
-## Supervise actively
+## 自分から状況を確かめる
 
-- Use Herdr state and recent unwrapped output to distinguish working, done, blocked, and unknown. `wait` lists running workers under `active` with `quiet_minutes` and Herdr's view of them; one that is quiet and not `working` needs a look.
-- A watcher finds stalls while no agent is running: a start that never bound (`unbound`), a worker gone quiet (`silent`), a report or question nobody picked up (`unattended`, `unanswered`), a parent left unintegrated. `wait` returns each once as `stalled` with a next command, the parent's included; act on it instead of waiting again. `rkit session stats --days 7` shows how long reports and stalls sat.
-- Reconcile Herdr's observed state with `status.json`. If they disagree, record the observation and resolve ownership before retrying.
-- Treat an expired lease as stale, not failed. Inspect evidence, then resume the same worker or start a replacement within the recorded retry limit.
-- Read `progress.md` for blocked/stale runs and classify the bottleneck from evidence: self-recoverable, reroutable, coordinator decision, or human-only decision. Escalate only the last category to the user.
-- Read `status.outcome` before the prose. `done` means the worker reported and waits for you: check `report.md` against the acceptance criteria, then mark the run completed or send a follow-up. `partial` and `blocked` carry `Tried:` and `Options:` in the report; pick an option, reroute, or escalate. `unstated` means the worker never said how it ended. `complete: false` means the report still lacks those lines after one send-back.
-- Inspect a blocked worker's question and context before replying. Never approve blindly.
-- Workers may consult the advisor on their own ([[consult]]); that is not delegation. Read `<run>/advisor/*/exchange.md` when a report leans on that advice, and ask for advice when it could resolve a technical uncertainty. The user decides product trade-offs.
-- Escalate before destructive changes, permission expansion, security-sensitive choices, deployments, or external mutations.
-- Send a focused follow-up when a worker drifts or misses an acceptance criterion.
-- If alternate-screen output is incomplete, use the collection fallback documented in [[herdr]].
+- Herdr の状態と、折り返しを外した最近の出力から、作業中、完了、停止、不明を見分ける。`wait` は動いているワーカーを `active` に、`quiet_minutes` と Herdr から見た状態を添えて並べる。静かで `working` でもないワーカーは確かめる。
+- エージェントが動いていないときも、監視が停滞を見つける。紐づかないままの起動（`unbound`）、静かになったワーカー（`silent`）、誰も拾っていない報告や質問（`unattended`、`unanswered`）、統合されないままの親 run である。`wait` はそれぞれを、親 run のものも含めて、次のコマンドを添えた `stalled` として 1 回だけ返す。もう一度待たずに対応する。報告や停滞がどれだけ放置されたかは `rkit session stats --days 7` で分かる。
+- Herdr で見た状態を `status.json` と突き合わせる。食い違っていたら、見たことを記録し、再試行の前に持ち主の問題を解決する。
+- 期限の切れたリースは、失敗ではなく古くなった（stale）ものとして扱う。根拠を確かめてから、記録された再試行の上限の範囲で、同じワーカーを再開するか代わりを起動する。
+- 止まった run や古くなった run は `progress.md` を読み、根拠からボトルネックを分類する。自分で戻せる、別の役割に回せる、進行役が判断する、人にしか判断できない、の 4 つである。利用者に判断を上げるのは最後の分類だけにする。
+- 本文より先に `status.outcome` を読む。`done` は、ワーカーが報告して自分を待っているという意味である。`report.md` を受け入れ基準と照らし合わせてから、run を完了にするか追加の依頼を送る。`partial` と `blocked` では、報告に `Tried:` と `Options:` がある。選択肢を選ぶか、別の役割に回すか、判断を上げる。`unstated` は、ワーカーがどう終わったかを書かなかったという意味である。`complete: false` は、1 回差し戻したあとも報告にそれらの行が無いという意味である。
+- 止まったワーカーには、質問と前後の状況を確かめてから返事をする。中身を見ずに承認しない。
+- ワーカーは自分の判断で相談役に聞いてよい（[[consult]]）。これは委譲ではない。報告がその助言に頼っているときは `<run>/advisor/*/exchange.md` を読む。技術的な疑問が解けそうなときは、自分も助言を求める。製品としてのトレードオフは利用者が決める。
+- 破壊的な変更、権限の拡大、セキュリティに関わる選択、デプロイ、外部の状態を変える操作の前には、判断を上げる。
+- ワーカーが目的から外れたり、受け入れ基準を満たさなかったりしたら、要点を絞った追加の依頼を送る。
+- 代替画面の出力が欠けていたら、[[herdr]] に書かれている代わりの集め方を使う。
 
-## Integrate and validate
+## 統合と検証
 
-1. Check the returned evidence against the user’s completion condition and resolve conflicting findings against repository evidence. Accept an implementation report when every acceptance criterion has a command, the expected and actual result, the exit code and the commit it ran on, and the diff stays inside the owned paths. For a criterion reported as `not run`, run it yourself or send a follow-up. An investigation is done when every question has an answer with evidence, or a stated gap and what it does to the conclusion. The worker guide asks each role for this report shape at startup, so a custom `--brief` does not need to repeat it.
-2. Inspect every worker diff before integration.
-3. Integrate only changes within assigned ownership and requested scope.
-4. Run proportionate checks or a read-only review after integration.
-5. Send a targeted follow-up when validation reveals a specific defect instead of restarting broad work.
+1. 返ってきた根拠を利用者の完了条件と照らし合わせ、食い違う結果はリポジトリの根拠で決着させる。実装の報告を受け入れるのは、すべての受け入れ基準に、コマンド、期待した結果と実際の結果、終了コード、実行したコミットがそろい、差分が担当のパスに収まっているときである。`not run` と報告された基準は、自分で実行するか、追加の依頼を送る。調査は、すべての問いに根拠付きの答えがあるか、分からなかったことと、それが結論にどう響くかが書かれていれば終わりとする。ワーカー向けの手引きが起動時に各役割にこの報告の形を求めるので、独自の `--brief` で繰り返す必要はない。
+2. 統合の前に、すべてのワーカーの差分を確かめる。
+3. 統合するのは、割り当てた担当範囲と依頼の範囲に収まる変更だけにする。
+4. 統合のあとに、変更に見合った検査か読み取り専用のレビューを行う。
+5. 検証で特定の不具合が見つかったら、広い作業をやり直さず、その不具合に絞った追加の依頼を送る。
 
-Synthesize results rather than concatenating worker responses. Do not push, open or merge a PR, deploy, publish, or modify external issue state unless explicitly requested.
+ワーカーの応答をつなげるのではなく、結果をまとめ直す。明示的に頼まれていない限り、push、PR の作成やマージ、デプロイ、公開、外部の Issue の状態の変更はしない。
 
-Once a PR exists, the session that opened it owns it until it is ready to merge. The PR watcher and the CI manager only observe and report. Follow [[pr]] for what to do when they report.
+PR ができたら、作ったセッションがマージできる状態になるまでその PR を受け持つ。PR の監視と CI 監視エージェントは、見て報告するだけである。報告が来たときの対応は [[pr]] に従う。
 
-## Close a worker pane
+## ワーカーのペインを閉じる
 
-Worker panes close by their role's `lifecycle` in `shared/agents/worker-roles.json`:
+ワーカーのペインは、`shared/agents/worker-roles.json` にある役割の `lifecycle` に従って閉じる。
 
-- `timed` (investigator, planner, integrator, reviewer, ci-manager): the reaper closes the pane 30 minutes after the run completes with a report or is cancelled. A blocked run stays open. A completed reviewer stays while its review is open, for up to 24 hours after its last activity, so that `rereview` can still reach it; starting a new review of the same branch lets the old reviewers close.
-- `pr` (implementer, migrator): the pane stays until its PR ends.
+- `timed`（investigator、planner、integrator、reviewer、ci-manager）: run が報告付きで完了するか取り消されてから 30 分後に、片付けの処理がペインを閉じる。止まった run のペインは開いたままにする。完了したレビューエージェントは、`rereview` がまだ届くように、そのレビューが開いている間、最後の動きから最大 24 時間残る。同じブランチで新しいレビューを始めると、古いレビューエージェントは閉じられるようになる。
+- `pr`（implementer、migrator）: PR が終わるまでペインを残す。
 
-Once you have integrated a worker's report and need nothing more from that conversation, close it now instead of waiting:
+ワーカーの報告を統合し、その会話にもう用が無ければ、待たずに今閉じる。
 
 ```bash
 rkit worker close RUN_DIR --reason 'Integrated the report'
 ```
 
-`rkit worker reap` lists what the reaper would close and why the rest stay, and under `stalled` the runs the watcher found stuck. A follow-up, or talking to the worker in its pane, restarts the count.
+`rkit worker reap` は、片付けの処理が閉じるペインとほかが残る理由を並べ、`stalled` に監視が見つけた止まった run を並べる。追加の依頼を送るか、ペインでワーカーと話すと、時間の数え直しが始まる。

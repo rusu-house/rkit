@@ -1,184 +1,66 @@
-# Worker routing
+# ワーカーの割り振り
 
-Which model sits in which seat. The table is data in `shared/agents/worker-roles.json`
-and is enforced by `rkit worker`; this file explains it.
+どの役割にどのモデルを置くかを決める。表の実体は `shared/agents/worker-roles.json` のデータで、`rkit worker` がそれを守らせる。このファイルはその説明である。
 
-## Machine-local selection, registry defaults
+## 端末ごとの選択とレジストリの既定値
 
-`rkit.local.json` selects the coordinator (key `orchestrator`) and role-specific
-workers. The dispatcher overlays agent/model/effort only; role
-authority remains in this registry. Resolve before dispatching. A Codex-only environment
-uses `["codex"]` for reviewer; a mixed environment may use `["codex", "claude"]`. The
-following defaults apply only to roles not overridden locally. Saved runs keep their
-routing across config changes.
+`rkit.local.json` で、進行役（キーは `orchestrator`）と役割ごとのワーカーを選ぶ。ディスパッチャーが上書きするのはエージェント、モデル、推論の強度だけで、役割の権限はこのレジストリのまま変わらない。起動の前に割り振りを解決する。Codex だけの環境ではレビューに `["codex"]` を使い、両方を使う環境では `["codex", "claude"]` にしてもよい。以下の既定値は、手元の設定で上書きしていない役割にだけ当てはまる。保存済みの run は、設定を変えても割り振りを保つ。
 
-In the mixed example, Opus 5.5 owns the goal, task split, integration and acceptance.
-It may implement directly when it already has the context. For an isolated change
-with an executable check, the configured implementer is Codex. To assign Claude Code
-instead, use `--kind claude --model claude-opus-5-5 --effort high` on both
-`worker resolve --role implementer` and the first dispatch. Prefer evidence
-from similar changes over product stereotypes. Respect explicit user choices.
+両方を使う例では、Opus 5.5 が目的、作業の分割、統合、受け入れを受け持つ。コンテキストが既に手元にあれば、自分で実装してもよい。実行できる検査がある独立した変更では、設定上の実装エージェントは Codex である。代わりに Claude Code に割り当てるには、`worker resolve --role implementer` と最初の起動の両方に `--kind claude --model claude-opus-5-5 --effort high` を付ける。製品への先入観より、似た変更での実績を優先する。利用者の明示的な選択には従う。
 
-Check `rkit config` for `review_selection`. With `one-or-all`, use
-`rkit review start --reviewer codex` or `--reviewer claude` for one
-independent review. Prefer a fresh reviewer from the other product for bounded changes.
-For higher-impact changes, uncertainty or a required pair, use `--full` to keep
-everyone. Absent selection policy, keep all configured reviewers. A retry uses
-the original seats. Never switch to get around a refusal or an adverse verdict.
+`rkit config` で `review_selection` を確かめる。`one-or-all` なら、独立レビューを 1 つにするときは `rkit review start --reviewer codex` か `--reviewer claude` を使う。範囲の限られた変更では、もう一方の製品の、まだ関わっていないレビューエージェントを優先する。影響の大きい変更、確信が持てないとき、2 人一組のレビューが必須のときは、`--full` で全員を残す。選び方の方針がなければ、設定済みのレビューエージェントを全員使う。再試行では最初と同じ担当を使う。拒否や不利な判定を避けるために担当を替えない。
 
-## Profiles
+## プロファイル
 
-| Profile | Routes to | Write | Use for |
+| プロファイル | 割り振り先 | 書き込み | 用途 |
 |---|---|---|---|
-| `plan` | claude / opus / xhigh | no | scoping underspecified work; the lane must ask, not assume |
-| `integrate` | claude / opus / xhigh | no | merging worker reports and deciding acceptance |
-| `investigate` | claude / opus / xhigh | no | bounded read-only forensics: a regression, a log, a diff |
-| `implement` | claude / opus / high | yes | settled spec, produce the change |
-| `migrate` | claude / opus / high | yes | terminal-heavy sequential chains where output feeds input |
-| `review` | **pair**: claude/opus + codex/sol | no | two models, one diff |
-| `monitor` | claude / haiku / no effort | no | bounded read-only diagnosis of failed CI jobs (the CI route) |
-| `advise` | claude / fable / high | no | the advisor seat; never dispatched to a pane, reached with `rkit advisor ask` |
+| `plan` | claude / opus / xhigh | 不可 | 仕様の足りない作業の範囲を決める。このレーンは推測せず質問する |
+| `integrate` | claude / opus / xhigh | 不可 | ワーカーの報告をまとめ、受け入れを判断する |
+| `investigate` | claude / opus / xhigh | 不可 | 範囲を限った読み取り専用の調査（リグレッション、ログ、差分） |
+| `implement` | claude / opus / high | 可 | 仕様が決まった変更を作る |
+| `migrate` | claude / opus / high | 可 | 出力を次の入力に渡す、端末操作の多い一連の作業 |
+| `review` | **2 人一組**: claude/opus + codex/sol | 不可 | 1 つの差分を 2 つのモデルで見る |
+| `monitor` | claude / haiku / effort の指定なし | 不可 | 失敗した CI ジョブの、範囲を限った読み取り専用の診断（CI の経路） |
+| `advise` | claude / fable / high | 不可 | 相談役の枠。ペインには起動せず、`rkit advisor ask` で呼ぶ |
 
-The table shows registry defaults. Start gated reviews through `review` so the
-selected reviewers and their reports stay bound to the same diff.
+表はレジストリの既定値である。ゲートの対象になるレビューは `review` から始め、選ばれたレビューエージェントとその報告が同じ差分に紐づいたままになるようにする。
 
-`monitor` pins the lightweight model of each kind: claude/haiku, and codex/gpt-6.1-terra
-when the kind is switched to codex (`model_by_kind`). It passes no effort, so the agent's
-own default applies. The seat's job is bounded: the CI manager diagnoses the failed jobs
-from the saved evidence and changes nothing.
+`monitor` は、種類ごとに軽量のモデルに固定する。claude なら haiku、種類を codex に切り替えたときは gpt-6.1-terra（`model_by_kind`）を使う。effort は渡さないので、エージェント自身の既定値が使われる。この枠の仕事は限られていて、CI 監視エージェントは保存された根拠から失敗したジョブを診断し、何も変更しない。
 
-## Permission scope follows the kind
+## 権限の範囲はエージェントの種類で決まる
 
-The two agents express confinement differently, so the dispatcher writes each one's
-boundary rather than trusting a prompt.
+2 つのエージェントは閉じ込め方の表し方が違うので、ディスパッチャーはプロンプトに頼らず、それぞれの境界を設定に書く。
 
-- **claude, every generated scope** — nothing inside the sandbox is refused by name. The dispatcher generates `<run-dir>/.role-settings.json` with
-  Claude Code's `sandbox` on (`failIfUnavailable`, no unsandboxed retry), so every Bash
-  call runs under Seatbelt (bubblewrap on Linux) and may run tests, linters,
-  interpreters and any git verb. What the scope fixes is the boundary: where writes
-  land, which secrets stay unreadable (`~/.ssh`, `~/.aws`, `~/.config/gh`, any `.env`,
-  for the Read tool and Bash alike), and that `gh` and `git push` are denied. Reads are
-  open everywhere else. Every worker can write its run's `artifacts/`, `$TMPDIR`, and a
-  build cache outside the user's own (`GOCACHE` points there). `/tmp` and the per-user
-  temp directory stay closed because programs outside the sandbox read them, so macOS
-  `mktemp` needs a template under `$TMPDIR`. Localhost stays closed: opening it would
-  also let the worker reach services listening on the host.
-  Deleting files works in these workers and reaches only what the sandbox lets them
-  write; the Bash guard stops it in every other Claude session.
-- **claude, what crosses the boundary** — reading is open and sending stays closed.
-  `WebSearch` and `WebFetch` are allowed on any site. Every MCP call is answered by a
-  PreToolUse gate (`rkit mcp-read-gate`): it allows a call only when the server is
-  listed in `read_mcp_servers` of `rkit.local.json` by the name `/mcp` shows (no external
-  servers by default) and the tool's name reads rather than writes, and refuses every other
-  MCP call even when the user's own settings allow it. A gate that cannot run blocks the
-  call too. So a reviewer can check what was agreed in Slack once
-  that server is listed but cannot post there. Commands inside the sandbox lose the
-  tokens in the environment, so a test that needs an API key does not run in a worker,
-  and shell startup files and session transcripts are unreadable. To let a lane read
-  another server, add it to `read_mcp_servers` before dispatching; the list is written
-  into the run's `.role-settings.json`. When a worker reports that the gate refused a
-  tool it needed, make the call yourself or register the server; do not add an allow
-  rule, which the gate overrides.
-- **claude, the editing tools** — `Write`, `Edit`, `MultiEdit` and `NotebookEdit` are not
-  run in the sandbox, so a second PreToolUse gate (`rkit worker-write-gate`) holds
-  them to the folders the sandbox writes: the worker's tree for a writer, the run's
-  `artifacts/`, the caches and the session's own scratchpad.
-  An `Edit` allow in the tree's `.claude/settings*.json` or in the user's settings no
-  longer opens another folder to a worker. When a worker reports that the gate refused a
-  path, give the lane that folder as its tree or make the edit yourself.
-  A worker whose source tree pushes to github.com also gets the harness's own
-  `gh_read` tool: pull requests, issues, CI runs and logs of that one repository, read
-  through `gh` outside the sandbox.
-  Bash `gh` stays refused, so writing to GitHub remains the coordinator's job.
-  On a host with Docker the same server offers `container_run`: one command on a tar the
-  worker packs under its `artifacts`, in a container the harness starts with no network
-  and no host socket. Tests
-  that open local ports run there. It starts only images already on the machine, so pull
-  the image a lane needs before dispatching.
-- **claude, writer** — writes its own tree. Edit/Write run outside the sandbox, so they are
-  bounded by `Edit` allow rules over the same tree plus `dontAsk`. A worktree writer gets
-  no rule over the checkout it came from. Its commands reach the package registries
-  (crates.io, the Go proxy, npm, PyPI; `package_hosts` in `rkit.local.json` replaces
-  the list) and nothing else, and cargo, go, npm, pip and uv keep caches of their own, so
-  a writer can add a dependency and build it. github.com stays
-  closed, so a dependency fetched over git does not resolve.
-- **claude, planner / investigator / integrator** — cannot write the tree they work in,
-  the source repository, or external Git management directories of linked worktrees; the
-  same paths are denied to Edit and Write. Bash has no outbound network. To run something
-  that writes into the tree, the worker copies it under `$TMPDIR`.
-- **claude, reviewer in a review copy** — writes its own copy, like the Codex half of the
-  pair, but not the copy's `.git` or the source repository. Its build cache sits beside
-  the copy, apart from the one writers use. Bash has no outbound network. It starts
-  with `--setting-sources user`, so settings and MCP servers committed to the reviewed
-  tree are not loaded, while the user's own MCP servers are. It is not started as the
-  `code-reviewer` agent, whose tool list would keep MCP and the web from it; the
-  dispatcher puts that agent's method in the brief instead.
-- **claude, ci-manager** — uses its bundled settings in the run directory to inspect
-  the PR and invoke the watcher. Its GitHub access is scoped to monitoring. It is not
-  sandboxed, so git stays denied; the Read tool is opened for the repository only, so it
-  can check a review finding against the code.
-- **codex** — a permissions profile that extends Codex's `:read-only` or `:workspace`
-  and denies the same secrets the Claude scope closes, plus
-  `-a never` so a delegated worker never stalls on an approval nobody is watching, plus
-  `--no-alt-screen` so its transcript stays in scrollback and can actually be read back.
-  The CI watcher keeps `-s workspace-write`.
+- **claude の、生成されるすべての範囲** — サンドボックスの中では、名前を挙げて拒否するものはない。ディスパッチャーは、Claude Code の `sandbox` を有効にした（`failIfUnavailable`、サンドボックスの外での再試行なし）`<run-dir>/.role-settings.json` を生成する。そのため Bash の呼び出しはすべて Seatbelt（Linux では bubblewrap）の下で動き、テスト、リンター、インタプリタ、git のどのサブコマンドも実行できる。範囲が決めるのは境界である。書き込みが届く場所、読めないままにする秘密情報（`~/.ssh`、`~/.aws`、`~/.config/gh`、すべての `.env`。Read ツールでも Bash でも同じ）、`gh` と `git push` を拒否することがそれに当たる。それ以外はどこでも読める。どのワーカーも、自分の run の `artifacts/`、`$TMPDIR`、利用者のものとは別のビルドキャッシュ（`GOCACHE` がそこを指す）に書き込める。`/tmp` とユーザーごとの一時ディレクトリは、サンドボックスの外のプログラムが読むので閉じたままにする。そのため macOS の `mktemp` には `$TMPDIR` の下のテンプレートが要る。localhost も閉じたままにする。開くと、ホストで待ち受けているサービスにもワーカーが届いてしまうからである。これらのワーカーではファイルを削除でき、届くのはサンドボックスが書き込みを許す範囲だけである。ほかの Claude のセッションでは、Bash のガードが削除を止める。
+- **claude の、境界を越えるもの** — 読み取りは開いていて、送信は閉じたままにする。`WebSearch` と `WebFetch` はどのサイトにも使える。MCP の呼び出しには、すべて PreToolUse のゲート（`rkit mcp-read-gate`）が答える。許可するのは、サーバーが `/mcp` に表示される名前で `rkit.local.json` の `read_mcp_servers` に載っていて（既定では外部のサーバーは載っていない）、ツール名が書き込みではなく読み取りを示す呼び出しだけである。ほかの MCP の呼び出しは、利用者自身の設定が許可していても拒否する。ゲートが動かないときも呼び出しを止める。そのため、レビューエージェントは、Slack のサーバーが載っていれば Slack で合意した内容を確かめられるが、投稿はできない。サンドボックスの中のコマンドからは環境変数のトークンが消えるので、API キーが要るテストはワーカーでは動かず、シェルの起動ファイルやセッションの会話の記録も読めない。レーンに別のサーバーを読ませるには、起動の前に `read_mcp_servers` に加える。この一覧は run の `.role-settings.json` に書き込まれる。必要なツールをゲートが拒否したとワーカーが報告したら、自分で呼び出すか、サーバーを登録する。allow ルールは足さない。ゲートがそれを上書きするからである。
+- **claude の編集ツール** — `Write`、`Edit`、`MultiEdit`、`NotebookEdit` はサンドボックスの中では動かないので、2 つ目の PreToolUse のゲート（`rkit worker-write-gate`）が、書き込み先をサンドボックスが書き込むフォルダに限る。書き込むワーカーなら自分の作業ツリー、run の `artifacts/`、キャッシュ、セッション自身のスクラッチパッドである。作業ツリーの `.claude/settings*.json` や利用者の設定にある `Edit` の allow ルールで、ワーカーに別のフォルダが開くことはもうない。ゲートがパスを拒否したとワーカーが報告したら、そのフォルダをレーンの作業ツリーとして渡すか、自分で編集する。元の作業ツリーが github.com に push するワーカーには、ハーネス独自の `gh_read` ツールも渡る。そのリポジトリ 1 つの PR、Issue、CI の実行とログを、サンドボックスの外の `gh` で読むツールである。Bash の `gh` は拒否したままなので、GitHub への書き込みは引き続き進行役の仕事である。Docker のあるホストでは、同じサーバーが `container_run` を提供する。ワーカーが自分の `artifacts` の下にまとめた tar に対して、ハーネスがネットワークもホストのソケットもないコンテナを起動し、その中でコマンドを 1 つ実行する。ローカルのポートを開くテストはそこで動かす。起動できるのはマシンに既にあるイメージだけなので、レーンに要るイメージは起動の前に pull しておく。
+- **claude の書き込むワーカー** — 自分の作業ツリーに書き込む。Edit と Write はサンドボックスの外で動くので、同じ作業ツリーに対する `Edit` の allow ルールと `dontAsk` で範囲を限る。ワークツリーで書き込むワーカーには、元のチェックアウトに対するルールは付かない。コマンドが届くのはパッケージのレジストリ（crates.io、Go のプロキシ、npm、PyPI。`rkit.local.json` の `package_hosts` でこの一覧を置き換えられる）だけで、cargo、go、npm、pip、uv はそれぞれ専用のキャッシュを持つので、書き込むワーカーは依存関係を追加してビルドできる。github.com は閉じたままなので、git で取ってくる依存関係は解決できない。
+- **claude の計画・調査・統合のワーカー（planner / investigator / integrator）** — 作業するツリー、元のリポジトリ、リンクされたワークツリーの外部にある Git の管理ディレクトリには書き込めない。Edit と Write にも同じパスを拒否する。Bash から外部のネットワークには出られない。作業ツリーに書き込む処理を動かすときは、ワーカーがそれを `$TMPDIR` の下にコピーする。
+- **claude の、レビュー用のコピーで動くレビューエージェント（reviewer）** — 2 人一組の Codex 側と同じく、自分のコピーには書き込めるが、コピーの `.git` と元のリポジトリには書き込めない。ビルドキャッシュはコピーの隣に置き、書き込むワーカーが使うものとは分ける。Bash から外部のネットワークには出られない。`--setting-sources user` で起動するので、レビュー対象の作業ツリーにコミットされた設定や MCP サーバーは読み込まれず、利用者自身の MCP サーバーは読み込まれる。`code-reviewer` エージェントとしては起動しない。そのエージェントのツールの一覧では MCP とウェブが使えなくなるためで、代わりにディスパッチャーがそのエージェントのやり方を依頼文に入れる。
+- **claude の CI 監視エージェント（ci-manager）** — run のディレクトリにある同梱の設定を使い、PR を確かめて監視を呼び出す。GitHub へのアクセスは監視に必要な範囲に限る。サンドボックスに入らないので、git は拒否したままにする。Read ツールはリポジトリにだけ開くので、レビューの指摘をコードと照らし合わせられる。
+- **codex** — Codex の `:read-only` か `:workspace` を拡張し、Claude の範囲が閉じるのと同じ秘密情報を拒否する権限プロファイルを使う。加えて、誰も見ていない承認待ちで委譲先のワーカーが止まらないように `-a never` を、会話の記録がスクロールバックに残って実際に読み返せるように `--no-alt-screen` を付ける。CI の監視は `-s workspace-write` のままにする。
 
-Be precise about how strong each of those is. Deny resolves before allow in Claude Code,
-which means an exception cannot be carved out of a deny — a blanket `git *` deny once
-cancelled every read-only git allow. Under `dontAsk` a call that would prompt is denied,
-not asked, so a scope that allows too little fails one call at a time while the worker
-keeps going; the dispatcher therefore refuses a settings file that is missing, is not
-JSON, anchors a path rule at `/abs/...`, or gives a writer no `Edit`/`Write` allow rule,
-before anything is reserved. Generated reader and writer settings mark Bash and Monitor as requiring approval. Claude
-auto-allows sandboxed Bash, subject to the other permission rules. An excluded Bash
-call needs approval, so `dontAsk` refuses it. Claude resolves sandbox exclusions and
-pipelines itself. The same settings also allow Bash as a whole tool, because Claude sends some
-sandboxed forms (a loop that uses its variable, `VAR=x cmd`, `eval`) to the rules instead of
-auto-allowing them. The approval mark above is there so that the allow reaches sandboxed calls
-only. CI monitoring uses
-its own settings for the watcher and GitHub reads.
+それぞれがどこまで守るかを正確に押さえておく。Claude Code では deny が allow より先に評価されるので、deny から例外を切り出すことはできない。以前、`git *` を一律に deny したら、読み取り専用の git の allow がすべて効かなくなった。`dontAsk` の下では、確認を求めるはずの呼び出しは、確認されずに拒否される。そのため、許可が足りない範囲では、ワーカーが動き続けたまま呼び出しが 1 つずつ失敗する。だからディスパッチャーは、設定ファイルが無い、JSON でない、パスのルールを `/abs/...` で始めている、書き込むワーカーに `Edit` や `Write` の allow ルールが無い、のいずれかに当たる設定ファイルを、何も予約する前に断る。生成する読み取り用と書き込み用の設定では、Bash と Monitor に承認が要るという印を付ける。Claude は、ほかの権限ルールに反しない限り、サンドボックスの中の Bash を自動で許可する。サンドボックスから除外された Bash の呼び出しは承認が要るので、`dontAsk` が拒否する。サンドボックスの除外とパイプラインは、Claude 自身が解決する。同じ設定で、Bash をツール全体としても許可している。Claude は、サンドボックスの中の一部の形（変数を使うループ、`VAR=x cmd`、`eval`）を自動で許可せず、ルールで判定するからである。上の承認の印は、この allow がサンドボックスの中の呼び出しにだけ届くようにするためにある。CI の監視は、監視と GitHub の読み取りに専用の設定を使う。
 
-An explicit `--settings` is a Claude Code settings file, so the dispatcher refuses it for a
-codex worker, before anything is reserved, instead of starting one that ignores it. For a
-claude writer it replaces the generated scope wholesale, sandbox included. Pass one only
-when you mean to own that boundary.
+明示的に渡す `--settings` は Claude Code の設定ファイルなので、ディスパッチャーは codex のワーカーに対しては、それを無視するワーカーを起動する代わりに、何も予約する前に断る。claude の書き込むワーカーでは、生成された範囲をサンドボックスも含めて丸ごと置き換える。その境界を自分で管理するつもりのときだけ渡す。
 
-## Role tabs
+## 役割ごとのタブ
 
-Use `rkit` to start the configured coordinator and
-`rkit resume <session-id>` to reopen its conversation.
-Dispatch by role. Each new worker gets a tab in the coordinator's Space.
-Send follow-ups to the existing worker. Set `RKIT_LAYOUT=roles` to share
-tabs by role or `RKIT_LAYOUT=column` for the split layout.
+設定済みの進行役は `rkit` で起動し、その会話は `rkit resume <session-id>` で開き直す。ワーカーは役割を指定して起動する。新しいワーカーは、それぞれ進行役の Space にタブを持つ。追加の依頼は既存のワーカーに送る。役割ごとにタブを共有するには `RKIT_LAYOUT=roles` を、分割のレイアウトにするには `RKIT_LAYOUT=column` を設定する。
 
-`rkit layout task open` starts a separate task in a tab labelled
-`orchestrator` in the same Space. `task check` compares its task ledger with
-Herdr after restart.
+`rkit layout task open` は、同じ Space の `orchestrator` というラベルのタブで別のタスクを始める。`task check` は、再起動のあとにタスクの台帳を Herdr と突き合わせる。
 
-## Legacy pane budget
+## 旧来のペイン数の目安
 
-`RKIT_WORKER_SLOTS` (default 3) is a **soft threshold, not a cap**, counted over the
-coordinator's tab and its `workers` tabs. Below it a new pane is opened, so recently
-finished workers stay available for follow-up questions. At or above it the dispatcher
-recycles only completed slots with current explicit release authority, a persisted
-report and unchanged full native identity. Old records without complete bindings
-remain retained. If nothing qualifies it still opens a pane: work is never blocked on
-housekeeping, and a `working` or `blocked` worker is never evicted. If the occupant will
-not exit after two interrupts, the dispatcher leaves it alone.
+`RKIT_WORKER_SLOTS`（既定は 3）は**上限ではなく目安**で、進行役のタブとその `workers` タブを合わせて数える。これを下回る間は新しいペインを開くので、最近終わったワーカーにも追加の質問ができる。これ以上になると、ディスパッチャーはスロットを再利用する。対象は、完了していて、今の明示的な解放の権限があり、報告が保存されていて、エージェント固有の識別情報がすべて変わっていないスロットだけである。紐づけがそろっていない古い記録は残す。当てはまるスロットがなくても、ペインを開く。片付けのために作業を止めることはなく、`working` や `blocked` のワーカーを追い出すこともない。2 回中断しても今いるエージェントが終了しなければ、ディスパッチャーはそのままにする。
 
-Eligibility is checked against the pane's current occupant, not only the ledger record: a
-pane a live run stands in is never a slot, and a pane whose displayed worker no longer
-matches the terminal run that recorded it is skipped. Codex lanes with the adapter save
-`report.md` through Stop. Saving a report (including `rkit review finish --from-pane`)
-does not grant context release.
+再利用できるかは、台帳の記録だけでなく、ペインに今いるエージェントでも確かめる。動いている run がいるペインはスロットにならず、表示されているワーカーが、それを記録した終了状態の run と合わなくなったペインは飛ばす。アダプターのある Codex のレーンは、Stop で `report.md` を保存する。報告を保存しても（`rkit review finish --from-pane` を含む）、コンテキストの解放は許可されない。
 
-A recycled pane keeps the environment it was split with, so the dispatcher rewrites the
-run bindings in the pane's shell before starting the next agent. Without that, lifecycle
-hooks would file this worker's checkpoints under the previous run.
+再利用したペインは分割したときの環境を保ったままなので、ディスパッチャーは次のエージェントを起動する前に、ペインのシェルで run の紐づけを書き換える。そうしないと、ライフサイクルのフックが、このワーカーのチェックポイントを前の run に記録してしまう。
 
-## Context release and same-conversation follow-up
+## コンテキストの解放と同じ会話への追加の依頼
 
-Select the exact execution run, read its current `status.json`, then use:
+対象の実行用の run を正確に選び、今の `status.json` を読んでから、次を使う。
 
 ```bash
 rkit session release-context RUN_DIR \
@@ -190,99 +72,38 @@ rkit worker follow-up RUN_DIR \
   --expected-revision REV --expected-assignment ASSIGNMENT --brief 'Address review findings'
 ```
 
-PR release checks that exact URL with a bounded `gh` call and accepts MERGED/CLOSED
-only. OPEN, API errors or changed revision/identity preserve eligibility unchanged.
-Release after merge is a coordinator action; no background watcher guarantees it.
-Releasing does not close the pane. `rkit worker close RUN_DIR --reason ...`
-closes it and records the reason as `worker.pane_closed`.
-Explicit target run selection is the authority. Release children individually;
-parent completion or one merged PR never releases a whole group. For multi-PR work,
-verify the complete scope before granting a reason-based release.
+PR による解放は、その URL を時間を限った `gh` の呼び出しで確かめ、MERGED か CLOSED のときだけ受け付ける。OPEN、API のエラー、revision や識別情報が変わっていたときは、解放できるかどうかを変えない。マージ後の解放は進行役が行う操作で、裏で動く監視がそれを保証することはない。解放してもペインは閉じない。`rkit worker close RUN_DIR --reason ...` がペインを閉じ、理由を `worker.pane_closed` として記録する。権限の根拠になるのは、対象の run を明示して選ぶことである。子の run は 1 つずつ解放する。親の完了や、PR が 1 つマージされたことで、グループ全体が解放されることはない。複数の PR にまたがる作業では、理由を付けた解放を許す前に、範囲全体を確かめる。
 
-Add `--wake` to notify an idle worker through its session transport. Codex
-uses `codex queue --thread`. A new Claude Code worker launched with
-`dispatch --kind claude --claude-channel` uses its local development Channel
-after the interactive Claude Code confirmation. The notification carries the
-message ID directly to the bound session, leaving
-the pane's input buffer available to the user. The worker pulls and acknowledges
-the request in that session. The dispatcher reports `wake.state=queued` for
-the Codex queue and `wake.state=sent` when the Claude Channel has written the
-notification. Both still require receipt from the worker. Workers without an
-active transport keep the request available in the
-inbox. For such a worker (a Claude Code worker started without
-`--claude-channel`, which is every reviewer `review start` launches), add
-`--pane-prompt` to type the same notification into its idle pane; the
-dispatcher reports `wake.state=prompted`. Anything a person has drafted in
-that pane's input is submitted with it, so use it on worker panes nobody is
-typing in. A pending request can be signalled again when the worker is idle,
-with or without `--pane-prompt`:
+待機中のワーカーに、そのセッションへの伝達経路で知らせるには `--wake` を付ける。Codex では `codex queue --thread` を使う。`dispatch --kind claude --claude-channel` で起動した新しい Claude Code のワーカーは、Claude Code の対話的な確認のあとに、ローカル開発用の Channel を使う。通知はメッセージ ID を紐づいたセッションに直接届けるので、ペインの入力欄は利用者が使えるまま残る。ワーカーはそのセッションで依頼を取り出し、受け取ったことを伝える。ディスパッチャーは、Codex のキューなら `wake.state=queued` を、Claude の Channel が通知を書き込んだら `wake.state=sent` を報告する。どちらも、ワーカーが受け取ったことの確認は別に要る。伝達経路が有効でないワーカーには、依頼を受信箱に残しておく。そのようなワーカー（`--claude-channel` なしで起動した Claude Code のワーカー。`review start` が起動するレビューエージェントはすべてこれに当たる）には、`--pane-prompt` を付けると、同じ通知を待機中のペインに入力する。ディスパッチャーは `wake.state=prompted` を報告する。そのペインの入力欄に人が書きかけていた内容も一緒に送信されるので、誰も入力していないワーカーのペインにだけ使う。保留中の依頼は、ワーカーが待機中なら、`--pane-prompt` の有無にかかわらず、もう一度知らせられる。
 
 ```bash
 rkit worker wake-follow-up RUN_DIR --request-token TOKEN
 ```
 
-Use `followup_request.token` from the queued request. The acknowledgement appears
-as `followup_request.outcome=received`.
+キューに入った依頼の `followup_request.token` を使う。受け取りが確認されると `followup_request.outcome=received` になる。
 
-Follow-up uses a read-only Herdr lookup to confirm the named worker still matches the
-recorded pane before it queues the request and archives the previous report under
-`followups/<token>/`. The original bound session pulls and acknowledges the request
-through the run inbox (`rkit inbox RUN_DIR pull`, then
-`rkit inbox RUN_DIR ack --message MESSAGE_ID --token RECEIPT_TOKEN`).
-Completed parents require `--reopen-parent` at queue time. Acknowledgement requires an
-active parent when one exists. The worker retains its assignment and write scope while
-the request awaits receipt.
+追加の依頼では、依頼をキューに入れて前の報告を `followups/<token>/` に保管する前に、Herdr を読み取り専用で参照し、指定したワーカーが記録されたペインとまだ合っているかを確かめる。元の紐づいたセッションは、run の受信箱を通して依頼を取り出し、受け取ったことを伝える（`rkit inbox RUN_DIR pull` のあとに `rkit inbox RUN_DIR ack --message MESSAGE_ID --token RECEIPT_TOKEN`）。親が完了している場合は、キューに入れるときに `--reopen-parent` が要る。親があるなら、受け取りを伝えるときに親が動いている必要がある。依頼が受け取られるのを待つ間も、ワーカーは割り当てと書き込みの範囲を持ち続ける。
 
-## Pane layout (`RKIT_LAYOUT=column`)
+## ペインの配置（`RKIT_LAYOUT=column`）
 
-With `column`, the dispatcher places every pane by the user's layout, so a coordinator, the PR hook, and a
-resume all produce the same screen:
+`column` では、ディスパッチャーが利用者のレイアウトに沿ってすべてのペインを置くので、進行役、PR のフック、再開のどれからでも同じ画面になる。
 
-1. A tab keeps one main division. Alone, the coordinator is split to the right. Once it
-   is split in two, the coordinator is never cut again: the other side is subdivided
-   across the division, a right-hand column downward and a bottom row sideways. Side by
-   side, a third pane cut the screen into three narrow columns, which the user found
-   unreadable — and that happened even with an aspect-ratio rule, because a right-hand
-   half is still wide in cells.
-2. A tab holds `RKIT_TAB_PANES` panes (default 3, the coordinator included: one
-   coordinator plus a column of two, exactly a review pair). When the coordinator's tab is
-   full, the worker goes to a tab labelled `workers` in the same workspace that still has
-   room, filled by the same rule from its top-left pane; failing that, a new `workers` tab
-   is created.
+1. 1 つのタブでは、主な分割を 1 つに保つ。進行役しかいなければ、右に分割する。2 つに分かれたあとは、進行役のペインはもう分割しない。もう一方の側を、主な分割と交わる向きに分ける。右側の列なら下へ、下側の行なら横へ分ける。横に並べていたころは、3 つ目のペインで画面が細い 3 列に分かれ、利用者には読めなかった。縦横比のルールを入れてもそうなった。右半分でも、セルの数で見るとまだ横に広いからである。
+2. 1 つのタブには `RKIT_TAB_PANES` 個のペインを置く（既定は 3 で、進行役を含む。進行役 1 つと 2 つ縦に並べた列で、ちょうどレビューの 2 人一組が入る）。進行役のタブが埋まったら、ワーカーは同じワークスペースにある、まだ空きのある `workers` というラベルのタブに入り、そのタブの左上のペインから同じルールで埋めていく。空きがなければ、新しい `workers` タブを作る。
 
-Recycling (above) is tried first, among this coordinator's own finished workers. The
-direction comes from the tab's root split as `herdr pane layout` reports it, not from
-guessing with coordinates. Choosing a pane, recycled or new, holds one lock across all run
-ledgers, because a `workers` tab is shared by every coordinator in the workspace. If a
-new tab cannot be created, the worker goes into the coordinator's tab after all: a
-crowded tab beats a lane that never starts.
+最初に試すのは、この進行役自身の終わったワーカーの再利用（上述）である。分割の向きは、座標から推測せず、`herdr pane layout` が報告するタブの最上位の分割から決める。`workers` タブはワークスペースのすべての進行役が共有するので、ペインを選ぶ間は、再利用でも新規でも、すべての run の台帳にまたがる 1 つのロックを取る。新しいタブを作れなければ、結局ワーカーは進行役のタブに入る。混み合ったタブのほうが、いつまでも始まらないレーンよりよい。
 
-`--split-pane` overrides this: that pane is split (`--split-direction`, default `right`,
-with `--split-ratio` as the share the **split** pane keeps), and no slot is recycled.
-With `--worktree`, Git prepares the checkout and the requested split opens in that directory.
-Use it only when the user asks for a different arrangement.
+`--split-pane` はこれを上書きする。指定したペインを分割し（`--split-direction` は既定が `right`、`--split-ratio` は**分割される**ペインが保つ割合）、スロットは再利用しない。`--worktree` を付けると、Git がチェックアウトを用意し、指定した分割はそのディレクトリで開く。利用者が別の配置を求めたときだけ使う。
 
-## Startup screens
+## 起動時の画面
 
-Workers start with update checks off — `DISABLE_AUTOUPDATER=1` in a claude pane, and
-`-c check_for_update_on_startup=false` for codex — because a codex update prompt once took
-the assignment's Enter as "update now", installed itself, and exited unread. The dispatcher
-also waits for receipt before recording `assigned` (see run-contract.md), so a screen that
-still appears fails the dispatch with what it shows rather than passing silently.
+ワーカーは更新の確認を切った状態で起動する。claude のペインでは `DISABLE_AUTOUPDATER=1`、codex では `-c check_for_update_on_startup=false` を使う。以前、codex の更新の確認画面が割り当ての Enter を「今すぐ更新」と受け取り、自分を更新して、割り当てを読まずに終了したことがあるためである。ディスパッチャーは、ワーカーが受け取ったことを確かめてから `assigned` を記録する（run-contract.md を参照）。そのため、それでも画面が出たときは、黙って通さず、表示された内容を添えて起動を失敗にする。
 
-## Reporting back
+## 報告の受け取り
 
-- claude workers: the Stop hook persists the final response as `report.md`, because the
-  dispatcher injects `RKIT_RUN_DIR` into the pane and the assignment prompt binds
-  the session that received it. Only that session reports; a session someone starts by
-  hand in the same pane does not, and it gets CI monitoring for its own PRs as usual.
-- codex workers with the adapter use the same Stop persistence. For legacy sessions, read the pane (`herdr agent read --source
-  recent-unwrapped`), which is reliable because the worker runs inline rather than on
-  the alternate screen. Persist anything worth keeping yourself.
+- claude のワーカー: ディスパッチャーが `RKIT_RUN_DIR` をペインに渡し、割り当てのプロンプトが受け取ったセッションを紐づけるので、Stop フックが最後の応答を `report.md` に保存する。報告するのはそのセッションだけである。同じペインで誰かが手で起動したセッションは報告せず、自分の PR にはいつもどおり CI の監視が付く。
+- アダプターのある codex のワーカーも、同じく Stop で保存する。旧来のセッションでは、ペインを読む（`herdr agent read --source recent-unwrapped`）。ワーカーは代替画面ではなくインラインで動くので、これで確実に読める。残しておく価値のあるものは自分で保存する。
 
-## Overrides
+## 上書き
 
-`--kind`, `--model`, and `--effort` replace the routing decision. They never change the
-lane's write authority — that is the caller's declared intent, not a model preference.
-Override when you have a reason you can state; if the reason generalises, change the
-registry and its tests instead of repeating the flag.
+`--kind`、`--model`、`--effort` は割り振りの決定を置き換える。レーンの書き込みの権限は変えない。それは呼び出し側が宣言した意図であり、モデルの好みではないからである。説明できる理由があるときに上書きする。その理由がほかにも当てはまるなら、フラグを繰り返し付けるのではなく、レジストリとそのテストを変える。
