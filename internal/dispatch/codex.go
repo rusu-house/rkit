@@ -54,8 +54,8 @@ func monitorPrompt(_ string, native bool, ci *strings.Replacer) (string, error) 
 	}
 	body := "\n\n" + strings.NewReplacer("PR watcher (`pr_watch.py`)", "PR watcher", "PR watcher (`ai-harness pr-watch`)", "PR watcher", "PR watcher (`rkit pr-watch`)", "PR watcher").Replace(ci.Replace(note))
 	if !native {
-		body += "\nUse the exact PR URL in run.json trigger.pr_url. Keep running unified-exec sessions in the foreground and poll write_stdin until the watcher exits."
+		body += "\nPR の URL は、run.json の trigger.pr_url にあるものをそのまま使う。unified-exec のセッションはフォアグラウンドで動かし続け、監視が終了するまで write_stdin でポーリングする。"
 	}
-	body += "\nFor every gh run view/list command append --repo OWNER/REPO, deriving OWNER/REPO from the saved PR URL. Do not rely on cwd or inherited GH_REPO."
+	body += "\ngh run view と gh run list のコマンドには、必ず --repo OWNER/REPO を付ける。OWNER/REPO は保存された PR の URL から求める。cwd や引き継いだ GH_REPO には頼らない。"
 	return body, nil
 }

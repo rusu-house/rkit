@@ -17,7 +17,7 @@ func init() {
 			if native {
 				return "", nil
 			}
-			return "\nFor unreplied review threads, use `" + exe + " pr threads <url> --unreplied`.", nil
+			return "\n返信の無いレビューのスレッドは `" + exe + " pr threads <url> --unreplied` で確かめる。", nil
 		},
 		notify: func(dir, assignment, session, prompt string) object {
 			if agents.Send(dir, assignment, session, prompt) != nil {
