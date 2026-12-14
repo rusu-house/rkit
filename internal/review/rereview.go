@@ -149,7 +149,7 @@ func (c recheck) ask(cwd, branch, path, note string, record func(string) error) 
 	}
 	w := obj(status["worker"])
 	files := ""
-	if w["private_review_copy"] == true {
+	if w["private_review_copy"] == true && obj(read(c.dir, "run.json")["trigger"])["native"] != true {
 		short := clip(c.head, 12)
 		moved, err := dispatch.Advance(cwd, str(w["cwd"]), c.head)
 		if err != nil {

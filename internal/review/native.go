@@ -4,12 +4,14 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"rkit/internal/agents"
 	"rkit/internal/core"
+	"rkit/internal/dispatch"
 	"rkit/internal/run"
 	"strings"
 	"sync"
@@ -96,11 +98,13 @@ func (r reviewRun) collectNative(ctx context.Context, header string) error {
 		header == "" || w["report_header"] != header || !fullSHA.MatchString(head) {
 		return refuse("Not a pending native reviewer")
 	}
-	if value(tree, "rev-parse", "HEAD") != head {
-		return refuse("Restore the review checkout before retrying")
+	trigger := maps.Clone(r.trigger)
+	trigger["head"] = head
+	if err := os.RemoveAll(tree); err != nil {
+		return err
 	}
-	if dirty, err := git(tree, "status", "--porcelain", "--untracked-files=normal", "--ignored", "--ignore-submodules=none"); err != nil || len(dirty) > 0 {
-		return refuse("Restore the review checkout before retrying")
+	if err := dispatch.ReviewCheckout(str(r.spec["cwd"]), tree, trigger); err != nil {
+		return err
 	}
 	brief := filepath.Join(r.dir, "run.json")
 	followup := obj(s["followup_request"])["delivery"] == "external"
