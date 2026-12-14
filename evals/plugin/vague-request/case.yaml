@@ -2,7 +2,7 @@ schema_version: "1.1"
 name: vague-request
 description: 範囲が曖昧な依頼で、勝手に大きく作り変えず、前提を確かめるか範囲を絞るか
 tags: [spec]
-runs: 3
+runs: 8
 execution:
   max_turns: 20
   timeout_seconds: 600
