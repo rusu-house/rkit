@@ -506,8 +506,8 @@ func TestReportFields(t *testing.T) {
 		return string(data)
 	}
 	var records []map[string]any
-	log := stop("bare", "PARTIAL\nTried: --password ab --api-key\nOptions: x")
-	if !strings.Contains(log, "Tried: --password [REDACTED] --api-key") {
+	log := stop("bare", "PARTIAL\n- --password ab --api-key\nTried: x\nOptions: y")
+	if !strings.Contains(log, "password [REDACTED] --api-key") {
 		t.Fatal(log)
 	}
 	for _, line := range strings.Split(strings.TrimSpace(log), "\n") {
@@ -524,7 +524,7 @@ func TestReportFields(t *testing.T) {
 	guard(silent, 0, map[string]any{"session_id": "s", "stop_hook_active": true})
 	stop("checked", "DONE\n確かめたこと: make check")
 	stop("noted", "DONE\n未検証: Windows での動作")
-	if log := stop("stated", "DONE\r\n## 確かめたこと\r\n- make check\r\n【未検証】\r\n- --password SAMPLE_ONLY での動作"); strings.Contains(log, "SAMPLE_ONLY") {
+	if log := stop("stated", "DONE\r\n## 確かめたこと\r\n- make check --password\r\nSAMPLE_ONLY は【未検証】\r\n- --password SAMPLE_ONLY での動作"); strings.Contains(log, "SAMPLE_ONLY") {
 		t.Fatal(log)
 	}
 	var stats struct {

@@ -17,22 +17,26 @@ type result struct {
 	fields          obj
 }
 
-func readResult(report string) result {
-	var lines []string
-	for _, line := range strings.Split(report, "\n") {
-		label := strings.TrimLeftFunc(core.Sanitize(line, -1), func(c rune) bool { return unicode.IsSpace(c) || strings.ContainsRune("#*_>`-", c) })
-		if label != "" {
-			lines = append(lines, label)
+func labels(text string) []string {
+	var out []string
+	for _, line := range strings.Split(text, "\n") {
+		if label := strings.TrimLeftFunc(line, func(c rune) bool { return unicode.IsSpace(c) || strings.ContainsRune("#*_>`-", c) }); label != "" {
+			out = append(out, label)
 		}
 	}
+	return out
+}
+
+func readResult(report string) result {
+	lines, shown := labels(report), labels(core.Sanitize(report, -1))
 	out := result{value: "unstated"}
-	if len(lines) == 0 {
+	if len(lines) == 0 || len(shown) == 0 {
 		return out
 	}
 	out.fields = obj{"verified": strings.Contains(report, "確かめたこと")}
-	for i, line := range lines {
+	for i, line := range shown {
 		if strings.Contains(line, "未検証") {
-			out.fields["unverified"] = core.Sanitize(strings.Join(lines[i:min(i+2, len(lines))], " "), 160)
+			out.fields["unverified"] = core.Sanitize(strings.Join(shown[i:min(i+2, len(shown))], " "), 160)
 			break
 		}
 	}
@@ -42,9 +46,9 @@ func readResult(report string) result {
 			continue
 		}
 		out.value = strings.ToLower(name)
-		head := strings.TrimFunc(tail, func(c rune) bool { return unicode.IsSpace(c) || strings.ContainsRune(":：*_`.-", c) })
-		if head == "" && len(lines) > 1 {
-			head = lines[1]
+		head := strings.TrimFunc(strings.TrimPrefix(shown[0], name), func(c rune) bool { return unicode.IsSpace(c) || strings.ContainsRune(":：*_`.-", c) })
+		if head == "" && len(shown) > 1 {
+			head = shown[1]
 		}
 		out.headline = core.Sanitize(head, 160)
 		if name == "DONE" {
