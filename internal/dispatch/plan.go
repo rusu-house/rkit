@@ -125,7 +125,7 @@ func estimatePlan(data []byte, measured run.Overhead) (object, error) {
 		}
 	}
 	// Longest ready task stays local. Every extra seat must pay for itself
-	// including startup and the coordinator's serial integration time.
+	// including startup and the coordinator's serial briefing and integration time.
 	slices.SortStableFunc(p.Tasks, func(a, b workload) int { return b.Seconds - a.Seconds })
 	done := map[string]bool{}
 	waves := []object{}

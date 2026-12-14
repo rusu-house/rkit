@@ -32,6 +32,16 @@ func fakeRun(t *testing.T, root, name string, run, status obj, log []obj) {
 	}
 }
 
+func shownOverhead(o Overhead) string {
+	value := func(p *int) string {
+		if p == nil {
+			return "unknown"
+		}
+		return fmt.Sprint(*p)
+	}
+	return fmt.Sprintf("startup=%s (%d runs) merge=%s (%d runs)", value(o.Startup), o.StartupSamples, value(o.Merge), o.MergeSamples)
+}
+
 func TestRunOverhead(t *testing.T) {
 	created := time.Now().Add(-48 * time.Hour).UTC().Truncate(time.Second)
 	at := func(seconds int) string { return stamp(created.Add(time.Duration(seconds) * time.Second)) }
@@ -48,11 +58,15 @@ func TestRunOverhead(t *testing.T) {
 		log            []obj
 		startup, merge float64
 	}{
-		"the first assignment ends startup":         {[]obj{dispatch("pane-created", 5), dispatch("started", 7), dispatch("assigned", 17), dispatch("assigned", 390)}, 17, -1},
-		"integration starts at the last report":     {[]obj{dispatch("assigned", 17), worker("blocked", "done", 100), worker("running", "", 400), worker("blocked", "done", 500), completed(533)}, 17, 33},
-		"an unfinished report stops the clock":      {[]obj{dispatch("assigned", 17), worker("blocked", "done", 100), worker("blocked", "partial", 150), completed(4000)}, 17, -1},
-		"a reopened run keeps its last integration": {[]obj{dispatch("assigned", 17), worker("blocked", "done", 100), completed(130), worker("running", "", 400), worker("blocked", "done", 500), completed(533)}, 17, 33},
-		"a run never assigned has no startup":       {[]obj{dispatch("pane-created", 5), worker("blocked", "done", 100), completed(130)}, -1, 30},
+		"startup ends at the first assignment":                    {[]obj{dispatch("pane-created", 5), dispatch("started", 7), dispatch("assigned", 17), dispatch("assigned", 390)}, 12, -1},
+		"the coordinator briefs, then integrates the last report": {[]obj{dispatch("pane-created", 5), dispatch("assigned", 17), worker("blocked", "done", 100), worker("running", "", 400), worker("blocked", "done", 500), completed(533)}, 12, 38},
+		"an unfinished report stops the clock":                    {[]obj{dispatch("pane-created", 5), dispatch("assigned", 17), worker("blocked", "done", 100), worker("blocked", "partial", 150), completed(4000)}, 12, -1},
+		"a reopened run keeps its last integration":               {[]obj{dispatch("pane-created", 5), dispatch("assigned", 17), worker("blocked", "done", 100), completed(130), worker("running", "", 400), worker("blocked", "done", 500), completed(533)}, 12, 38},
+		"a run never assigned still costs the coordinator":        {[]obj{dispatch("pane-created", 5), worker("blocked", "done", 100), completed(130)}, -1, 35},
+		"steps in the same second count as zero":                  {[]obj{dispatch("assigned", 0), worker("blocked", "done", 100), completed(100)}, 0, 0},
+		"an assignment before its dispatch is dropped":            {[]obj{dispatch("pane-created", 20), dispatch("assigned", 10), worker("blocked", "done", 100), completed(130)}, -1, 50},
+		"a completion before its report is dropped":               {[]obj{dispatch("pane-created", 5), dispatch("assigned", 17), worker("blocked", "done", 100), completed(90)}, 12, -1},
+		"a dispatch before the run existed is dropped":            {[]obj{dispatch("pane-created", -5), dispatch("assigned", 1), worker("blocked", "done", 100), completed(130)}, 6, -1},
 	} {
 		if startup, merge := runOverhead(created, c.log); startup != c.startup || merge != c.merge {
 			t.Errorf("%s: startup=%v merge=%v, want %v and %v", name, startup, merge, c.startup, c.merge)
@@ -61,52 +75,68 @@ func TestRunOverhead(t *testing.T) {
 }
 
 func TestMeasureOverhead(t *testing.T) {
-	root, base := t.TempDir(), time.Now().Add(-5*24*time.Hour).UTC()
-	at := func(seconds int) string { return stamp(base.Add(time.Duration(seconds) * time.Second)) }
-	delegated := func(role string, assigned, done, completed int) []obj {
+	base := time.Now().Add(-5 * 24 * time.Hour).UTC()
+	stamped := func(start time.Time, seconds int) string {
+		return stamp(start.Add(time.Duration(seconds) * time.Second))
+	}
+	delegated := func(start time.Time, role string, assigned, done, completed int) []obj {
 		return []obj{
-			{"type": "run.created", "state": "queued", "actor": "hook", "at": at(0)},
-			{"type": "worker.dispatch", "actor": "hook", "worker": obj{"dispatch_phase": "assigned"}, "at": at(assigned)},
-			{"type": "run.transition", "state": "blocked", "outcome": "done", "actor": "worker:" + role, "at": at(done)},
-			{"type": "run.transition", "state": "completed", "actor": "coordinator", "at": at(completed)},
+			{"type": "run.created", "state": "queued", "actor": "hook", "at": stamped(start, 0)},
+			{"type": "worker.dispatch", "actor": "hook", "worker": obj{"dispatch_phase": "pane-created"}, "at": stamped(start, 10)},
+			{"type": "worker.dispatch", "actor": "hook", "worker": obj{"dispatch_phase": "assigned"}, "at": stamped(start, assigned)},
+			{"type": "run.transition", "state": "blocked", "outcome": "done", "actor": "worker:" + role, "at": stamped(start, done)},
+			{"type": "run.transition", "state": "completed", "actor": "coordinator", "at": stamped(start, completed)},
 		}
 	}
-	created := obj{"created_at": at(0)}
+	created := obj{"created_at": stamped(base, 0)}
+	implementer := obj{"worker": obj{"role": "implementer"}}
+
+	root := t.TempDir()
 	for i, role := range []string{"implementer", "investigator", "planner", "integrator", "migrator"} {
-		fakeRun(t, root, fmt.Sprintf("r%d", i), created, obj{"worker": obj{"role": role}}, delegated(role, 15+i, 100, 130+i))
+		fakeRun(t, root, fmt.Sprintf("r%d", i), created, obj{"worker": obj{"role": role}}, delegated(base, role, 16+i, 100, 130+i))
 	}
-	fakeRun(t, root, "review", created, obj{"worker": obj{"role": "reviewer"}}, delegated("reviewer", 900, 1000, 9000))
-	fakeRun(t, root, "ci", created, obj{"worker": obj{"role": "ci-manager"}}, delegated("ci-manager", 900, 1000, 9000))
-	fakeRun(t, root, "parent", obj{"created_at": at(0), "mode": "coordination"}, obj{"worker": obj{"role": "implementer"}}, delegated("implementer", 900, 1000, 9000))
-	fakeRun(t, root, "old", obj{"created_at": stamp(base.Add(-60 * 24 * time.Hour))}, obj{"worker": obj{"role": "implementer"}}, delegated("implementer", 900, 1000, 9000))
+	fakeRun(t, root, "review", created, obj{"worker": obj{"role": "reviewer"}}, delegated(base, "reviewer", 900, 1000, 9000))
+	fakeRun(t, root, "ci", created, obj{"worker": obj{"role": "ci-manager"}}, delegated(base, "ci-manager", 900, 1000, 9000))
+	fakeRun(t, root, "parent", obj{"created_at": stamped(base, 0), "mode": "coordination"}, implementer, delegated(base, "implementer", 900, 1000, 9000))
+	fakeRun(t, root, "old", obj{"created_at": stamp(base.Add(-60 * 24 * time.Hour))}, implementer, delegated(base, "implementer", 900, 1000, 9000))
 	got := MeasureOverhead(root, time.Now().Add(-OverheadWindow))
-	if got.Startup == nil || got.Merge == nil || *got.Startup != 17 || got.StartupSamples != 5 || *got.Merge != 32 || got.MergeSamples != 5 {
-		t.Fatalf("only the five planned runs count: %+v", got)
+	if got.Startup == nil || got.Merge == nil || *got.Startup != 8 || got.StartupSamples != 5 || *got.Merge != 42 || got.MergeSamples != 5 {
+		t.Fatalf("only the five planned runs count: %s", shownOverhead(got))
+	}
+
+	ahead := t.TempDir()
+	for i := 0; i < overheadMinSamples-1; i++ {
+		fakeRun(t, ahead, fmt.Sprintf("r%d", i), created, implementer, delegated(base, "implementer", 16, 100, 130))
+	}
+	future := time.Now().Add(48 * time.Hour).UTC()
+	fakeRun(t, ahead, "future", obj{"created_at": stamped(future, 0)}, implementer, delegated(future, "implementer", 16, 100, 130))
+	if got := MeasureOverhead(ahead, time.Now().Add(-OverheadWindow)); got.Startup != nil || got.Merge != nil || got.StartupSamples != overheadMinSamples-1 {
+		t.Fatalf("a run dated in the future does not count: %s", shownOverhead(got))
 	}
 
 	reopened := t.TempDir()
 	for i := 0; i < overheadMinSamples-1; i++ {
-		log := delegated("implementer", 15, 100, 130)
+		log := delegated(base, "implementer", 16, 100, 130)
 		if i == 0 {
 			log = append(log,
-				obj{"type": "run.transition", "state": "running", "actor": "worker:implementer", "at": at(400)},
-				obj{"type": "run.transition", "state": "blocked", "outcome": "done", "actor": "worker:implementer", "at": at(500)},
-				obj{"type": "run.transition", "state": "completed", "actor": "coordinator", "at": at(510)})
+				obj{"type": "run.transition", "state": "running", "actor": "worker:implementer", "at": stamped(base, 400)},
+				obj{"type": "run.transition", "state": "blocked", "outcome": "done", "actor": "worker:implementer", "at": stamped(base, 500)},
+				obj{"type": "run.transition", "state": "completed", "actor": "coordinator", "at": stamped(base, 510)})
 		}
-		fakeRun(t, reopened, fmt.Sprintf("r%d", i), created, obj{"worker": obj{"role": "implementer"}}, log)
+		fakeRun(t, reopened, fmt.Sprintf("r%d", i), created, implementer, log)
 	}
-	if got := MeasureOverhead(reopened, time.Now().Add(-OverheadWindow)); got.Startup != nil || got.Merge != nil || got.StartupSamples != overheadMinSamples-1 || got.MergeSamples != overheadMinSamples-1 {
-		t.Fatalf("fewer than %d runs stay unknown, even when one completed twice: %+v", overheadMinSamples, got)
+	if got := MeasureOverhead(reopened, time.Now().Add(-OverheadWindow)); got.Merge != nil || got.MergeSamples != overheadMinSamples-1 {
+		t.Fatalf("fewer than %d runs stay unknown, even when one completed twice: %s", overheadMinSamples, shownOverhead(got))
 	}
 
 	slow := t.TempDir()
 	for i := 0; i < overheadMinSamples; i++ {
-		fakeRun(t, slow, fmt.Sprintf("r%d", i), created, obj{"worker": obj{"role": "implementer"}}, delegated("implementer", 90000, 100000, 200000))
+		fakeRun(t, slow, fmt.Sprintf("r%d", i), created, implementer, delegated(base, "implementer", 90010, 100000, 200000))
 	}
-	if got := MeasureOverhead(slow, time.Now().Add(-OverheadWindow)); got.Startup == nil || *got.Startup != 90000 || got.Merge == nil || *got.Merge != 100000 {
-		t.Fatalf("a median over a day is reported as measured: %+v", got)
+	if got := MeasureOverhead(slow, time.Now().Add(-OverheadWindow)); got.Startup == nil || *got.Startup != 90000 || got.Merge == nil || *got.Merge != 100010 {
+		t.Fatalf("a median over a day is reported as measured: %s", shownOverhead(got))
 	}
 	if got := MeasureOverhead(filepath.Join(slow, "missing"), time.Time{}); got.Startup != nil || got.StartupSamples != 0 {
-		t.Fatalf("a missing state root measures nothing: %+v", got)
+		t.Fatalf("a missing state root measures nothing: %s", shownOverhead(got))
 	}
 }
