@@ -66,6 +66,7 @@ func TestRunOverhead(t *testing.T) {
 		"steps in the same second count as zero":                  {[]obj{dispatch("assigned", 0), worker("blocked", "done", 100), completed(100)}, 0, 0},
 		"an assignment before its dispatch is dropped":            {[]obj{dispatch("pane-created", 20), dispatch("assigned", 10), worker("blocked", "done", 100), completed(130)}, -1, 50},
 		"a completion before its report is dropped":               {[]obj{dispatch("pane-created", 5), dispatch("assigned", 17), worker("blocked", "done", 100), completed(90)}, 12, -1},
+		"an out-of-order last integration drops the earlier one":  {[]obj{dispatch("pane-created", 24), dispatch("assigned", 30), worker("blocked", "done", 100), completed(130), worker("running", "", 300), dispatch("pane-created", 400), dispatch("assigned", 406), worker("blocked", "done", 500), completed(499)}, 6, -1},
 		"a dispatch before the run existed is dropped":            {[]obj{dispatch("pane-created", -5), dispatch("assigned", 1), worker("blocked", "done", 100), completed(130)}, 6, -1},
 	} {
 		if startup, merge := runOverhead(created, c.log); startup != c.startup || merge != c.merge {
@@ -115,18 +116,18 @@ func TestMeasureOverhead(t *testing.T) {
 	}
 
 	reopened := t.TempDir()
-	for i := 0; i < overheadMinSamples-1; i++ {
+	for i := 0; i < overheadMinSamples; i++ {
 		log := delegated(base, "implementer", 16, 100, 130)
-		if i == 0 {
+		if closed := map[int]int{0: 510, 1: 490}[i]; closed != 0 {
 			log = append(log,
 				obj{"type": "run.transition", "state": "running", "actor": "worker:implementer", "at": stamped(base, 400)},
 				obj{"type": "run.transition", "state": "blocked", "outcome": "done", "actor": "worker:implementer", "at": stamped(base, 500)},
-				obj{"type": "run.transition", "state": "completed", "actor": "coordinator", "at": stamped(base, 510)})
+				obj{"type": "run.transition", "state": "completed", "actor": "coordinator", "at": stamped(base, closed)})
 		}
 		fakeRun(t, reopened, fmt.Sprintf("r%d", i), created, implementer, log)
 	}
-	if got := MeasureOverhead(reopened, time.Now().Add(-OverheadWindow)); got.Merge != nil || got.MergeSamples != overheadMinSamples-1 {
-		t.Fatalf("fewer than %d runs stay unknown, even when one completed twice: %s", overheadMinSamples, shownOverhead(got))
+	if got := MeasureOverhead(reopened, time.Now().Add(-OverheadWindow)); got.Startup == nil || got.StartupSamples != overheadMinSamples || got.Merge != nil || got.MergeSamples != overheadMinSamples-1 {
+		t.Fatalf("a reopened run counts once, by its last report even when that is out of order: %s", shownOverhead(got))
 	}
 
 	slow := t.TempDir()

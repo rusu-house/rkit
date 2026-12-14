@@ -68,9 +68,7 @@ func runOverhead(created time.Time, log []obj) (startup, merge float64) {
 			}
 		case e["type"] == "run.transition" && e["state"] == "completed":
 			if !reported.IsZero() {
-				if d := elapsedSeconds(reported, at); d >= 0 {
-					integration = d
-				}
+				integration = elapsedSeconds(reported, at)
 			}
 			reported = time.Time{}
 		}
