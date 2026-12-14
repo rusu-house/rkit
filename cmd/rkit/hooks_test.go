@@ -231,11 +231,47 @@ func TestPluginReviewGateBlocksUnreviewedPR(t *testing.T) {
 	}
 	event := sampleEvent("PreToolUse", "Bash", dir)
 	event["tool_input"] = map[string]any{"command": "gh pr create --fill"}
-	got := runHook(t, home, dir, gate[0], event, "HERDR_ENV=1")
+	got := runHook(t, home, dir, gate[0], event)
 	if got.code != 2 || !strings.Contains(got.stderr, "review incomplete") {
 		t.Fatalf("%+v", got)
 	}
-	if got := runHook(t, home, dir, gate[0], event); got.code != 0 {
-		t.Fatalf("outside Herdr: %+v", got)
+	if got := runHook(t, home, dir, gate[0], event, "RKIT_REVIEW_GATE=0"); got.code != 0 {
+		t.Fatalf("gate off: %+v", got)
+	}
+}
+
+func TestPluginStopHoldsCoordinatorWithPendingRun(t *testing.T) {
+	dir := repo(t)
+	home := installed(t)
+	event := sampleEvent("Stop", "", dir)
+	pending := filepath.Join(home, ".local/state/rkit/runs/project/pending")
+	worker, err := json.Marshal(map[string]any{"name": "w", "assignment_id": "a", "coordinator_session": event["session_id"]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"run-state", "init", pending, "--run-id", "pending", "--kind", "test", "--objective", "verify", "--cwd", dir},
+		{"run-state", "update", pending, "--state", "running", "--actor", "hook", "--summary", "started", "--expected-revision", "0", "--increment-attempt", "--worker-json", string(worker)},
+	} {
+		cmd := exec.Command(filepath.Join(home, ".local/bin/rkit"), args...)
+		cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin"}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+	var stop []pluginHook
+	for _, h := range pluginHooks(t) {
+		if h.event == "Stop" && strings.HasSuffix(h.command, " stop-run-guard") {
+			stop = append(stop, h)
+		}
+	}
+	if len(stop) != 1 {
+		t.Fatalf("want one stop-run-guard hook, got %d", len(stop))
+	}
+	if got := runHook(t, home, dir, stop[0], event); got.code != 2 || !strings.Contains(got.stderr, "Workers pending") {
+		t.Fatalf("%+v", got)
+	}
+	if got := runHook(t, home, dir, stop[0], event); got.code != 0 {
+		t.Fatalf("second stop: %+v", got)
 	}
 }
