@@ -133,25 +133,19 @@ func (h workerHook) claim() {
 	}
 }
 func (h workerHook) notice(kind, key, body string) error {
-	var added bool
-	err := h.withStatus(func(s obj) error {
+	return h.withStatus(func(s obj) error {
 		if key == "" {
 			key = fmt.Sprintf("hook:%s:%d", kind, rev(s))
 		}
 		if body == "" {
 			body = "Read " + h.dir + "/status.json and progress.md."
 		}
-		var err error
-		_, added, err = Store(s, "worker", kind, key, body, "")
+		_, added, err := Store(s, "worker", kind, key, body, "")
 		if err != nil || !added {
 			return err
 		}
 		return save(h.dir, s)
 	})
-	if err == nil && added {
-		NotifyInbox()
-	}
-	return err
 }
 func (h workerHook) lifecycle(s obj) int {
 	w := object(s["worker"])

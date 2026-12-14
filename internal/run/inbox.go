@@ -1,12 +1,10 @@
 package run
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"reflect"
 	"rkit/internal/core"
 	"rkit/internal/origin"
@@ -267,7 +265,7 @@ func executeInbox(dir, cmd string, c caller, o options) (any, error) {
 			return nil, err
 		}
 	}
-	result, added, followup, err := inboxLocked(dir, parent, cmd, c, o)
+	result, followup, err := inboxLocked(dir, parent, cmd, c, o)
 	if err != nil {
 		return nil, err
 	}
@@ -276,25 +274,13 @@ func executeInbox(dir, cmd string, c caller, o options) (any, error) {
 			return nil, err
 		}
 	}
-	if added {
-		NotifyInbox()
-	}
 	return result, nil
 }
-func NotifyInbox() {
-	if os.Getenv("HERDR_ENV") != "1" {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	command := exec.CommandContext(ctx, "herdr", "notification", "show", "Rusu Kit に新しいメッセージが届きました")
-	_ = command.Run()
-}
-func inboxLocked(dir, parent, cmd string, c caller, o options) (result any, added, followup bool, err error) {
+func inboxLocked(dir, parent, cmd string, c caller, o options) (result any, followup bool, err error) {
 	if parent != "" {
 		p, e := lock(parent)
 		if e != nil {
-			return nil, false, false, e
+			return nil, false, e
 		}
 		defer p.Close()
 	}
@@ -326,7 +312,7 @@ func inboxLocked(dir, parent, cmd string, c caller, o options) (result any, adde
 			err = errors.New("hook message keys are reserved")
 			return
 		}
-		result, added, err = Store(s, c.side, o.get("--kind", "reply"), o.text("--key"), o.text("--body"), o.text("--message"))
+		result, _, err = Store(s, c.side, o.get("--kind", "reply"), o.text("--key"), o.text("--body"), o.text("--message"))
 	case "pull", "ack":
 		result, followup, err = receive(s, c, parent, cmd, o)
 	}

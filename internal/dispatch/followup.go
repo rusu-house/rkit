@@ -95,7 +95,6 @@ func followup(dir, brief string, revision int64, assignment string, reopen, wake
 	if err != nil {
 		return nil, err
 	}
-	run.NotifyInbox()
 	if wake {
 		result, err := wakeFollowup(dir, str(obj(prepared["followup_request"])["token"]), pane)
 		if err != nil {

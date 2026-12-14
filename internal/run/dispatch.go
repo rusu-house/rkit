@@ -106,29 +106,29 @@ func MonitorEvent(dir string, observed obj, summary, action, target string) (boo
 	}
 	return true, Progress(dir, s)
 }
-func MonitorDispatchError(dir string, previous obj, reason string) (bool, error) {
+func MonitorDispatchError(dir string, previous obj, reason string) error {
 	guard, err := lock(dir)
 	if err != nil {
-		return false, err
+		return err
 	}
 	defer guard.Close()
 	s, err := status(dir)
 	if err != nil {
-		return false, err
+		return err
 	}
 	if attempt(s) != attempt(previous)+1 {
-		return false, nil
+		return nil
 	}
 	phase := str(object(s["worker"])["dispatch_phase"])
 	reason = core.Sanitize(reason, 300)
 	body := fmt.Sprintf("CI manager dispatch interrupted (%s): %s. Check %s.", phase, reason, dir)
 	if _, _, err := Store(s, "worker", "note", fmt.Sprintf("pr-watch:dispatch:%d", attempt(s)), body, ""); err != nil {
-		return false, err
+		return err
 	}
 	if err := save(dir, s); err != nil {
-		return false, err
+		return err
 	}
-	return true, event(dir, "worker.dispatch_interrupted", "hook", obj{"dispatch_phase": phase, "error": reason, "revision": rev(s)})
+	return event(dir, "worker.dispatch_interrupted", "hook", obj{"dispatch_phase": phase, "error": reason, "revision": rev(s)})
 }
 
 func Reopen(dir string, o options) (obj, error) {

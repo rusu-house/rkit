@@ -72,7 +72,7 @@ func TestConcurrentRevisionAndInbox(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			_, _, _, err := inboxLocked(dir, "", "send", caller{side: "coordinator"}, options{"--key": {fmt.Sprint(i % 5)}, "--kind": {"note"}, "--body": {"body"}})
+			_, _, err := inboxLocked(dir, "", "send", caller{side: "coordinator"}, options{"--key": {fmt.Sprint(i % 5)}, "--kind": {"note"}, "--body": {"body"}})
 			if err != nil {
 				t.Error(err)
 			}

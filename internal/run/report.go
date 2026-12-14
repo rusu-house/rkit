@@ -134,7 +134,7 @@ func exchange(dir, token, contents string) string {
 	}
 	return fallback
 }
-func reportNotice(dir string, s obj, path string) bool {
+func reportNotice(dir string, s obj, path string) {
 	suffix := strconv.FormatInt(rev(s), 10)
 	if filepath.Base(path) != "report.md" {
 		relative, _ := filepath.Rel(dir, path)
@@ -147,5 +147,4 @@ func reportNotice(dir string, s obj, path string) bool {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Could not add a report notice to the inbox:", clean(err.Error()))
 	}
-	return added && err == nil
 }

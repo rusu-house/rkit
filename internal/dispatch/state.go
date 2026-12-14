@@ -180,7 +180,6 @@ func failureNote(dir string, w object, expected *int64, summary, next, reason st
 	if err := run.ReconcileParent(dir); err != nil {
 		fmt.Fprintln(os.Stderr, "Cannot update parent run:", core.Sanitize(err.Error(), 300))
 	}
-	run.NotifyInbox()
 	return false, nil
 }
 func failedStart(dir string, expected *int64, summary string, reason error) {
