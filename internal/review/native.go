@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -100,6 +101,12 @@ func (r reviewRun) collectNative(ctx context.Context, header string) error {
 	}
 	trigger := maps.Clone(r.trigger)
 	trigger["head"] = head
+	_ = filepath.WalkDir(tree, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			_ = os.Chmod(path, 0700)
+		}
+		return nil
+	})
 	if err := os.RemoveAll(tree); err != nil {
 		return err
 	}

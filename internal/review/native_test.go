@@ -83,9 +83,16 @@ func TestNativeReview(t *testing.T) {
 	if err := os.Remove(fail); err != nil {
 		t.Fatal(err)
 	}
+	readOnly := func(dir string) {
+		write(t, filepath.Join(dir, "target/mod/go.mod"), "module cached\n")
+		if err := os.Chmod(filepath.Join(dir, "target/mod"), 0555); err != nil {
+			t.Fatal(err)
+		}
+	}
 	checkout := str(obj(left[0])["checkout"])
 	write(t, filepath.Join(checkout, "extra.go"), "package extra")
 	write(t, filepath.Join(checkout, "sample.txt"), "edited by the reviewer\n")
+	readOnly(checkout)
 	s.gate(t, 0, "retry", parent)
 	if _, err := os.Stat(filepath.Join(checkout, "extra.go")); !os.IsNotExist(err) {
 		t.Fatal("reused the review checkout:", err)
@@ -101,6 +108,7 @@ func TestNativeReview(t *testing.T) {
 	}
 	for _, r := range array(started["reviewers"]) {
 		write(t, filepath.Join(str(obj(r)["checkout"]), "generated.txt"), "left by the reviewer")
+		readOnly(str(obj(r)["checkout"]))
 	}
 	write(t, filepath.Join(s.repo, "generated.txt"), "generated\n")
 	s.git(t, "add", "generated.txt")
