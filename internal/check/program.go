@@ -83,3 +83,12 @@ func (r *runner) tests() (outcome, error) {
 	}
 	return r.program("go", "test", "-count=1", "-tags", "rkit_test", "-run", "Adapter", "./internal/...")
 }
+
+func (r *runner) pythonTests() (outcome, error) {
+	for _, dir := range []string{"evals/model-impact", "evals/decisions", "scripts"} {
+		if result, err := r.program("python3", "-B", "-m", "unittest", "discover", "-s", dir); result != pass {
+			return result, err
+		}
+	}
+	return pass, nil
+}

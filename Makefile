@@ -2,7 +2,7 @@
 export RANGE ?= HEAD
 
 # 検査の一覧は go run ./cmd/check check --list で確認できる。
-.PHONY: help build check check-go check-code check-boundary check-public release-check parity go-build release-check-go
+.PHONY: help build check check-code check-boundary check-public release-check parity release-check-go
 
 help:  ## この一覧
 	@grep -hE '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-15s %s\n", $$1, $$2}'
@@ -24,13 +24,6 @@ check-boundary:  ## RANGE で指定したコミットに非公開の名称や機
 
 release-check:  ## 4 環境向けにビルドし、配布ファイルをオフラインで検証する
 	bash scripts/release-check.sh
-
-go-build:  ## テスト用エージェントを登録できる比較用バイナリを作る
-	go build -tags rkit_test -o target/go/rkit ./cmd/rkit
-
-check-go: go-build  ## Go の静的検査と単体・統合テスト
-	go vet ./...
-	RKIT_PARITY_BIN="$(CURDIR)/target/go/rkit" go test -count=1 ./...
 
 parity:  ## 旧 Rust 版との互換性をテストする。FILTER で対象を指定可能
 	bash scripts/parity.sh

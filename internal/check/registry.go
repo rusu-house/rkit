@@ -36,6 +36,7 @@ func (r *runner) steps(span string) []step {
 		code("tree-shape", "lint", "File length, symlinks, and test scripts", r.treeShape),
 		code("imports", "boundary", "Go package dependencies", r.imports),
 		code("tests", "wiring", "Build the CLI and run Go tests", r.tests),
+		code("python-tests", "wiring", "Grading and script tests without model calls", r.pythonTests),
 		code("hooks-sync", "inventory", "Hook ownership and command registration", r.hooksSync),
 		code("bin-paths", "inventory", "Installed binary paths", r.binPaths),
 		code("catalog-roles", "inventory", "Hook role coverage", r.catalogRoles),

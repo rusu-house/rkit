@@ -25,19 +25,11 @@ jobs:
           go-version: '1.26.x'
           cache: false
 
-      - name: Check the standalone CLI
-        run: |
-          go test -race ./...
-          make check-go
+      - name: Go tests with the race detector
+        run: go test -race ./...
 
       - name: Install shellcheck
         run: sudo apt-get update && sudo apt-get install -y shellcheck
-
-      - name: Check grading and coverage without model calls
-        run: |
-          python3 -B -m unittest discover -s evals/model-impact
-          python3 -B -m unittest discover -s evals/decisions
-          python3 -B -m unittest discover -s scripts
 
       - name: make check-code
         run: make check-code
