@@ -267,7 +267,7 @@ Use it only when the user asks for a different arrangement.
 Workers start with update checks off — `DISABLE_AUTOUPDATER=1` in a claude pane, and
 `-c check_for_update_on_startup=false` for codex — because a codex update prompt once took
 the assignment's Enter as "update now", installed itself, and exited unread. The dispatcher
-also waits for receipt before recording `assigned` (see durable-runs.md), so a screen that
+also waits for receipt before recording `assigned` (see run-contract.md), so a screen that
 still appears fails the dispatch with what it shows rather than passing silently.
 
 ## Reporting back

@@ -44,6 +44,7 @@ func version() string {
 //go:embed shared/skills/consult/SKILL.md
 //go:embed shared/skills/delegate/SKILL.md
 //go:embed shared/skills/delegate/references/durable-runs.md
+//go:embed shared/skills/delegate/references/run-contract.md
 //go:embed shared/skills/delegate/references/worker-routing.md
 //go:embed shared/skills/docs/SKILL.md
 //go:embed shared/skills/docs/assets/doc-page.html

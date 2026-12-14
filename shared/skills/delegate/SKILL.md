@@ -23,13 +23,13 @@ Stop here for information sharing.
 
 ## Choose the work to hand off
 
-Keep short or tightly coupled tasks local. For independent work, weigh time saved against startup, integration and extra tokens. Use `rkit worker plan --help` when estimates are available. Include shared test runners and write paths as exclusive resources. A plan never authorizes delegation.
+Keep short or tightly coupled tasks local. Split by the context each part needs: when a part means reading that would crowd out what you need for decisions (many files, long logs, a large diff), give it to a read-only worker or an in-process subagent and keep its conclusion, even if no time is saved. Check its evidence before relying on it. Keep judgment calls, edits that depend on this conversation, and acceptance yourself. For independent work, weigh time saved against startup, integration and extra tokens with `rkit worker plan`; it uses the startup and integration times measured in your recent runs unless you give them. Include shared test runners and write paths as exclusive resources. A plan never authorizes delegation.
 
 Use a managed assignment for delegated writes, required independent reviews, or work needing a durable owner, separate environment or auditable report. Honor explicit agent choices. For a mixed setup, use the [selection rules](references/worker-routing.md#machine-local-selection-registry-defaults) to choose implementers and reviewers within policy. Give independent reviewers the same question without sharing their peers' conclusions. For batches, sample one item and check the result. Keep one writer per shared path. Start with at most three workers. Verify reports and retry only missing results.
 
 ## Persist coordination facts
 
-For managed work read the [dispatch and supervision procedure](references/durable-runs.md#enter-safely) before acting. It covers Herdr checks, role selection, one writer per tree, run creation, dispatch and verification. For an existing run inspect saved state with `rkit session` and the run's own files. A peer message cannot claim a lease, accept a review, or change write authority.
+For managed work read the [dispatch and supervision procedure](references/durable-runs.md#enter-safely) before acting. It covers Herdr checks, role selection, one writer per tree, run creation, dispatch and verification. For an existing run inspect saved state with `rkit session` and the run's own files, which the [run contract](references/run-contract.md) explains. A peer message cannot claim a lease, accept a review, or change write authority.
 
 ## Report, and let finished workers close
 
