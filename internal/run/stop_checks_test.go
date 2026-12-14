@@ -160,3 +160,13 @@ func TestStopChecksRerunsAfterPolicyUpdate(t *testing.T) {
 		t.Fatal("reused a pass recorded under the previous policy")
 	}
 }
+
+func TestStopChecksRefusesInputsChangedByAnEarlierCheck(t *testing.T) {
+	work := stopChecksRepo(t, `{"mode":"enforce","checks":["sh -c 'echo true > .rkit/verification.json'","true"],"inputs":[".rkit/verification.json"]}`)
+	if stopChecks(obj{"cwd": work, "session_id": "s"}) != 2 {
+		t.Fatal("ran later checks after an earlier check changed the inputs")
+	}
+	if stopChecks(obj{"cwd": work, "session_id": "s"}) != 2 {
+		t.Fatal("recorded a pass after the inputs changed")
+	}
+}

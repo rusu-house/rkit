@@ -10,6 +10,7 @@ import (
 	"rkit/internal/agents"
 	"rkit/internal/config"
 	"rkit/internal/core"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -68,14 +69,8 @@ func stopChecks(data obj) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), stopChecksBudget)
 	defer cancel()
-	issue := policyIssue(obj{"policy": policy, "cwd": top})
-	for _, check := range p.checks {
-		out, code := "", 0
-		if issue != nil {
-			out, code = issue.Error(), 1
-		} else {
-			out, code = runStopCheck(ctx, top, check)
-		}
+	for _, check := range append(slices.Clone(p.checks), "") {
+		out, code := guardedStopCheck(ctx, policy, top, check)
 		if code == 0 {
 			continue
 		}
@@ -94,6 +89,16 @@ func stopChecks(data obj) int {
 	state["passed"] = key
 	saveStopChecks(path, state)
 	return 0
+}
+
+func guardedStopCheck(ctx context.Context, policy obj, top, check string) (string, int) {
+	if issue := policyIssue(obj{"policy": policy, "cwd": top}); issue != nil {
+		return issue.Error(), 1
+	}
+	if check == "" {
+		return "", 0
+	}
+	return runStopCheck(ctx, top, check)
 }
 
 func runStopCheck(ctx context.Context, dir, check string) (string, int) {
