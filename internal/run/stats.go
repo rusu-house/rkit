@@ -222,8 +222,8 @@ func (t *tally) workerStop(entry obj, later []obj, role string) {
 	}
 	if ok {
 		t.outcomes[outcome]++
-		if verified, recorded := entry["outcome_verified"].(bool); recorded {
-			t.fields[role] = append(t.fields[role], reportField{ParseTime(entry["at"]), verified, str(entry["outcome_unverified"])})
+		if fields := object(entry["outcome_fields"]); fields != nil {
+			t.fields[role] = append(t.fields[role], reportField{ParseTime(entry["at"]), fields["verified"] == true, str(fields["unverified"])})
 		}
 		if outcome == "partial" || outcome == "blocked" {
 			t.stuck++

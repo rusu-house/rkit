@@ -12,32 +12,29 @@ import (
 )
 
 type result struct {
-	value, headline, unverified string
-	verified                    bool
-	missing                     []string
+	value, headline string
+	missing         []string
+	fields          obj
 }
 
 func readResult(report string) result {
 	var lines []string
-	for _, line := range strings.Split(report, "\n") {
+	for _, line := range strings.Split(core.Sanitize(report, len(report)), "\n") {
 		label := strings.TrimLeftFunc(line, func(c rune) bool { return unicode.IsSpace(c) || strings.ContainsRune("#*_>`-", c) })
 		if label != "" {
 			lines = append(lines, label)
 		}
 	}
-	out := result{value: "unstated", verified: strings.Contains(report, "確かめたこと")}
-	for i, line := range lines {
-		if !strings.Contains(line, "未検証") {
-			continue
-		}
-		if strings.Trim(line, "未検証:：*_` ") == "" && i+1 < len(lines) {
-			line = lines[i+1]
-		}
-		out.unverified = core.Sanitize(line, 160)
-		break
-	}
+	out := result{value: "unstated"}
 	if len(lines) == 0 {
 		return out
+	}
+	out.fields = obj{"verified": strings.Contains(report, "確かめたこと")}
+	for i, line := range lines {
+		if strings.Contains(line, "未検証") {
+			out.fields["unverified"] = core.Sanitize(strings.Join(lines[i:min(i+2, len(lines))], " "), 160)
+			break
+		}
 	}
 	for _, name := range []string{"DONE", "PARTIAL", "BLOCKED"} {
 		tail, ok := strings.CutPrefix(lines[0], name)
