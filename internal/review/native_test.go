@@ -88,6 +88,12 @@ func TestNativeReview(t *testing.T) {
 		if err := os.Chmod(filepath.Join(dir, "target/mod"), 0555); err != nil {
 			t.Fatal(err)
 		}
+		t.Cleanup(func() {
+			kept, _ := filepath.Glob(filepath.Join(filepath.Dir(dir), "replaced-*/checkout/target/mod"))
+			for _, path := range kept {
+				_ = os.Chmod(path, 0700)
+			}
+		})
 	}
 	checkout := str(obj(left[0])["checkout"])
 	write(t, filepath.Join(checkout, "extra.go"), "package extra")
