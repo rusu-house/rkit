@@ -85,13 +85,16 @@ func TestNativeReview(t *testing.T) {
 	}
 	readOnly := func(dir string) {
 		write(t, filepath.Join(dir, "target/mod/go.mod"), "module cached\n")
-		if err := os.Chmod(filepath.Join(dir, "target/mod"), 0555); err != nil {
-			t.Fatal(err)
+		for _, path := range []string{filepath.Join(dir, "target/mod"), dir} {
+			if err := os.Chmod(path, 0555); err != nil {
+				t.Fatal(err)
+			}
 		}
 		t.Cleanup(func() {
-			kept, _ := filepath.Glob(filepath.Join(filepath.Dir(dir), "replaced-*/checkout/target/mod"))
+			kept, _ := filepath.Glob(filepath.Join(filepath.Dir(dir), "replaced-*"))
 			for _, path := range kept {
 				_ = os.Chmod(path, 0700)
+				_ = os.Chmod(filepath.Join(path, "target/mod"), 0700)
 			}
 		})
 	}

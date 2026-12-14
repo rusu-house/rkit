@@ -100,14 +100,8 @@ func (r reviewRun) collectNative(ctx context.Context, header string) error {
 	}
 	trigger := maps.Clone(r.trigger)
 	trigger["head"] = head
-	if _, err := os.Lstat(tree); err == nil {
-		old, err := os.MkdirTemp(r.dir, "replaced-")
-		if err != nil {
-			return err
-		}
-		if err := os.Rename(tree, filepath.Join(old, "checkout")); err != nil {
-			return err
-		}
+	if err := os.Rename(tree, filepath.Join(r.dir, "replaced-"+time.Now().UTC().Format("20060102T150405.000000000"))); err != nil && !os.IsNotExist(err) {
+		return err
 	}
 	if err := dispatch.ReviewCheckout(str(r.spec["cwd"]), tree, trigger); err != nil {
 		return err
