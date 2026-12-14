@@ -3,13 +3,14 @@ package dispatch
 import (
 	"encoding/json"
 	"math/rand"
+	"rkit/internal/run"
 	"testing"
 )
 
 func TestWorkerPlan(t *testing.T) {
 	sample := func(tasks string) object {
 		t.Helper()
-		out, e := estimatePlan([]byte(`{"startup_seconds":12,"merge_seconds":8,"tasks":` + tasks + `}`))
+		out, e := estimatePlan([]byte(`{"startup_seconds":12,"merge_seconds":8,"tasks":`+tasks+`}`), run.Overhead{})
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -30,9 +31,45 @@ func TestWorkerPlan(t *testing.T) {
 		t.Fatal(m)
 	}
 	for _, v := range []string{`{"tasks":[{"id":"a","after":["a"]}]}`, `{"tasks":[{"id":"a","after":["b"]}]}`, `{"tasks":[{"id":"a","resources":["../x"]}]}`, `{"tasks":[{"id":"a"},{"id":"a"}]}`} {
-		if _, e := estimatePlan([]byte(v)); e == nil {
+		if _, e := estimatePlan([]byte(v), run.Overhead{}); e == nil {
 			t.Fatal(v)
 		}
+	}
+}
+
+func TestWorkerPlanMeasuredOverhead(t *testing.T) {
+	startup, merge := 12, 8
+	measured := run.Overhead{Startup: &startup, Merge: &merge, StartupSamples: 9, MergeSamples: 7}
+	tasks := `"tasks":[{"id":"a","seconds":90,"resources":[]},{"id":"b","seconds":65,"resources":[]},{"id":"c","seconds":90,"after":["a","b"],"resources":[]}]`
+	plan := func(head string, o run.Overhead) object {
+		t.Helper()
+		out, e := estimatePlan([]byte(`{`+head+tasks+`}`), o)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return out
+	}
+	m := plan(``, measured)
+	if m["saved_seconds"] != 57 || m["extra_agents"] != 1 || m["overhead_known"] != true || m["startup_seconds"] != 12 || m["merge_seconds"] != 8 {
+		t.Fatal(m)
+	}
+	if src := m["overhead_source"].(object); src["startup_seconds"] != "measured" || src["merge_seconds"] != "measured" {
+		t.Fatal(src)
+	}
+	if runs := m["measured_runs"].(object); runs["days"] != 30 || runs["startup"] != 9 || runs["merge"] != 7 {
+		t.Fatal(runs)
+	}
+	m = plan(`"startup_seconds":40,`, measured)
+	if src := m["overhead_source"].(object); src["startup_seconds"] != "given" || src["merge_seconds"] != "measured" || m["startup_seconds"] != 40 {
+		t.Fatal(m)
+	}
+	m = plan(`"startup_seconds":12,"merge_seconds":8,`, measured)
+	if _, shown := m["measured_runs"]; shown {
+		t.Fatal("measured_runs is noise when the request gave both values", m)
+	}
+	m = plan(``, run.Overhead{StartupSamples: 2})
+	if m["extra_agents"] != 0 || m["overhead_known"] != false || m["overhead_source"].(object)["merge_seconds"] != "unknown" {
+		t.Fatal(m)
 	}
 }
 
@@ -51,7 +88,7 @@ func TestPlanProperties(t *testing.T) {
 			all[task.ID] = task
 		}
 		data, _ := json.Marshal(p)
-		m, e := estimatePlan(data)
+		m, e := estimatePlan(data, run.Overhead{})
 		if e != nil || m["estimated_seconds"].(int) > m["direct_seconds"].(int) {
 			t.Fatal(m, e)
 		}
