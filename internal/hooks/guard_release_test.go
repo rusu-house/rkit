@@ -36,6 +36,8 @@ func TestGuardAllowsRestoringNamedFiles(t *testing.T) {
 		"git restore --source HEAD~1 a.go":      0,
 		"git restore src":                       2,
 		"git restore .":                         2,
+		"git restore --staged -W .":             2,
+		"git restore -SW .":                     2,
 		"git restore 'a*'":                      2,
 		"git restore a.go missing.go":           2,
 		"git checkout -- .":                     2,

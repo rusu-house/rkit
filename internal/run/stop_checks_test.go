@@ -72,7 +72,7 @@ func TestStopChecksBlocksUntilChecksPass(t *testing.T) {
 }
 
 func TestStopChecksHonorsBudgetWithChildren(t *testing.T) {
-	work := stopChecksRepo(t, `{"mode":"enforce","checks":["sleep 30 & sleep 30; true"],"inputs":[]}`)
+	work := stopChecksRepo(t, `{"mode":"enforce","checks":["sh -c 'sleep 30 & sleep 30; true'"],"inputs":[]}`)
 	old := stopChecksBudget
 	stopChecksBudget = time.Second
 	t.Cleanup(func() { stopChecksBudget = old })
@@ -115,5 +115,48 @@ func TestStopChecksShadowAndQuietCases(t *testing.T) {
 	}
 	if stopChecks(obj{"cwd": t.TempDir(), "session_id": "s"}) != 0 {
 		t.Fatal("ran checks outside a repository")
+	}
+}
+
+func TestStopChecksRunsWordsWithoutShell(t *testing.T) {
+	work := stopChecksRepo(t, `{"mode":"enforce","checks":["test -f *.txt"],"inputs":[]}`)
+	if stopChecks(obj{"cwd": work, "session_id": "s"}) != 2 {
+		t.Fatal("expanded a wildcard the session check would pass literally")
+	}
+}
+
+func TestStopChecksRefusesChangedInputs(t *testing.T) {
+	work := stopChecksRepo(t, `{"mode":"enforce","checks":["sh check.sh"],"inputs":[".rkit/verification.json"]}`)
+	if err := os.WriteFile(filepath.Join(work, "check.sh"), []byte("true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if stopChecks(obj{"cwd": work, "session_id": "s"}) != 0 {
+		t.Fatal("blocked with untouched inputs")
+	}
+	if err := os.WriteFile(filepath.Join(work, ".rkit/verification.json"), []byte(`{"mode":"enforce","checks":["true"],"inputs":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if stopChecks(obj{"cwd": work, "session_id": "s"}) != 2 {
+		t.Fatal("accepted checks after their inputs changed")
+	}
+}
+
+func TestStopChecksRerunsAfterPolicyUpdate(t *testing.T) {
+	work := stopChecksRepo(t, `{"mode":"enforce","checks":["true"],"inputs":[]}`)
+	if stopChecks(obj{"cwd": work, "session_id": "s"}) != 0 {
+		t.Fatal("blocked a passing check")
+	}
+	src := filepath.Join(filepath.Dir(work), "src")
+	if err := os.WriteFile(filepath.Join(src, ".rkit/verification.json"), []byte(`{"mode":"enforce","checks":["false"],"inputs":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"-C", src, "commit", "-qam", "stricter"}, {"-C", work, "fetch", "-q", "origin"}} {
+		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "core.hooksPath=/dev/null"}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	if stopChecks(obj{"cwd": work, "session_id": "s"}) != 2 {
+		t.Fatal("reused a pass recorded under the previous policy")
 	}
 }

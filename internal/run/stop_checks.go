@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"rkit/internal/agents"
 	"rkit/internal/config"
 	"rkit/internal/core"
 	"strconv"
@@ -50,7 +51,8 @@ func stopChecks(data obj) int {
 	if state == nil {
 		state = obj{}
 	}
-	if state["passed"] == fp {
+	key := fmt.Sprint(fp, " ", policy["ref"], " ", policy["blob"], " ", policy["inputs"])
+	if state["passed"] == key {
 		return 0
 	}
 	session := str(data["session_id"])
@@ -66,8 +68,14 @@ func stopChecks(data obj) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), stopChecksBudget)
 	defer cancel()
+	issue := policyIssue(obj{"policy": policy, "cwd": top})
 	for _, check := range p.checks {
-		out, code := runStopCheck(ctx, top, check)
+		out, code := "", 0
+		if issue != nil {
+			out, code = issue.Error(), 1
+		} else {
+			out, code = runStopCheck(ctx, top, check)
+		}
 		if code == 0 {
 			continue
 		}
@@ -83,13 +91,17 @@ func stopChecks(data obj) int {
 	}
 	delete(failures, session)
 	state["failures"] = failures
-	state["passed"] = fp
+	state["passed"] = key
 	saveStopChecks(path, state)
 	return 0
 }
 
 func runStopCheck(ctx context.Context, dir, check string) (string, int) {
-	cmd := exec.CommandContext(ctx, "sh", "-c", check)
+	argv, ok := agents.Words(check)
+	if !ok || len(argv) == 0 {
+		return "Cannot parse the check command.", 1
+	}
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = dir
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
