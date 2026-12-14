@@ -1,6 +1,6 @@
 export const meta = {
   name: 'onboarding',
-  description: 'Map an unfamiliar codebase: scout subsystems, deep-read each in parallel, synthesize an architecture guide',
+  description: '見慣れないコードベースの全体像をつかむ。サブシステムを洗い出し、それぞれを並行して読み込み、アーキテクチャのガイドにまとめる',
   whenToUse: '初めて扱うコードベースの全体像を把握したいとき。args に注目したいテーマを渡せる（例: "認証まわりを重点的に"）。メインの会話には調査結果の要約だけを返す。',
   phases: [
     { title: 'Scout', detail: '調査対象のサブシステムを特定' },
