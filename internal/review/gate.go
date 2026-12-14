@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"rkit/internal/config"
 	"rkit/internal/core"
-	"rkit/internal/origin"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -20,7 +19,7 @@ import (
 
 func hook() int {
 	mode := config.ReviewGate.Mode()
-	if mode == "off" || os.Getenv("HERDR_ENV") != "1" && !origin.HasSessionBinding() {
+	if mode == "off" {
 		return 0
 	}
 	stop := func(rule, target, reason string) int {

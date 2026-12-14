@@ -7,7 +7,6 @@ import (
 	"rkit/internal/adapter"
 	"rkit/internal/config"
 	"rkit/internal/core"
-	"rkit/internal/origin"
 	"slices"
 	"sort"
 	"strings"
@@ -57,7 +56,7 @@ func unsettled(sessions []string) []pendingRun {
 
 func coordinatorStop(data obj) int {
 	mode := config.CoordinatorStop.Mode()
-	if mode == "off" || os.Getenv("HERDR_ENV") != "1" && !origin.HasSessionBinding() {
+	if mode == "off" {
 		return 0
 	}
 	var sessions []string
