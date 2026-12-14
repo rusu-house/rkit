@@ -1,5 +1,5 @@
 {
-  "_comment": "Worker routing registry read by rkit worker. profiles map a lane's character to a model; roles bind a job to a profile plus its permission scope, brief and lifecycle (timed: close the pane after the idle window; pr: close when the PR ends); models name each kind's model when --kind switches it.",
+  "_comment": "rkit worker が読む、ワーカーの割り振りのレジストリ。profiles はレーンの性格をモデルに対応させる。roles は仕事を、プロファイルと、その権限の範囲、依頼文、ライフサイクル（timed: 待機の時間が過ぎたらペインを閉じる。pr: PR が終わったら閉じる）に結びつける。models は、--kind で種類を切り替えたときに使う、種類ごとのモデルを指定する。",
   "models": {
     "claude": "opus",
     "codex": "gpt-6.2-sol"
@@ -11,7 +11,7 @@
         "model": "opus",
         "effort": "xhigh",
         "write": false,
-        "why": "underspecified scope; the seat settles what the repository can answer and escalates only the ambiguity a human must decide"
+        "why": "範囲が曖昧な作業。リポジトリで答えが出ることはこの枠で決め、人が決めるべき曖昧さだけを上げる"
       }
     ],
     "integrate": [
@@ -20,7 +20,7 @@
         "model": "opus",
         "effort": "xhigh",
         "write": false,
-        "why": "reads many worker reports; context grows and judgment decides"
+        "why": "多くのワーカーの報告を読む。コンテキストが膨らみ、判断力が結果を決める"
       }
     ],
     "investigate": [
@@ -29,7 +29,7 @@
         "model": "opus",
         "effort": "xhigh",
         "write": false,
-        "why": "bounded read-only forensics; Claude is the default seat, GPT only when the user asks for it"
+        "why": "範囲を限った読み取り専用の調査。既定は Claude で、GPT は利用者が求めたときだけ使う"
       }
     ],
     "implement": [
@@ -38,7 +38,7 @@
         "model": "opus",
         "effort": "high",
         "write": true,
-        "why": "spec is settled; produce the change inside Claude Code's OS-level sandbox, confined to the worker's tree"
+        "why": "仕様が決まっている。Claude Code の OS レベルのサンドボックスの中で、ワーカーの作業ツリーに限って変更を作る"
       }
     ],
     "migrate": [
@@ -47,7 +47,7 @@
         "model": "opus",
         "effort": "high",
         "write": true,
-        "why": "terminal-heavy sequential tool chains where outputs feed inputs"
+        "why": "出力を次の入力に渡す、端末操作の多い一連のツールの実行"
       }
     ],
     "review": [
@@ -56,14 +56,14 @@
         "model": "opus",
         "effort": "xhigh",
         "write": false,
-        "why": "half of the pair; diversity of models is the point, not headcount"
+        "why": "2 人一組の片方。大事なのは人数ではなく、モデルの多様さ"
       },
       {
         "kind": "codex",
         "model": "gpt-6.2-sol",
         "effort": "xhigh",
         "write": false,
-        "why": "other half of the pair; a second copy of one model repeats its blind spots"
+        "why": "2 人一組のもう片方。同じモデルをもう 1 つ置いても、同じ見落としを繰り返す"
       }
     ],
     "advise": [
@@ -72,7 +72,7 @@
         "model": "fable",
         "effort": "high",
         "write": false,
-        "why": "a second opinion on a judgment call; the seat must outrank the agents that consult it, and it only reads"
+        "why": "判断に迷うときの別の意見。この枠には相談してくるエージェントより上位のモデルを置き、読み取りだけを行う"
       }
     ],
     "monitor": [
@@ -82,7 +82,7 @@
         "model_by_kind": { "codex": "gpt-6.1-terra" },
         "effort": null,
         "write": false,
-        "why": "bounded read-only diagnosis of failed CI jobs"
+        "why": "失敗した CI ジョブの、範囲を限った読み取り専用の診断"
       }
     ]
   },
@@ -92,51 +92,51 @@
       "settings": "ci-manager-settings.json",
       "agent": "rkit:ci-manager",
       "cwd": "run-dir",
-      "reserve_summary": "reserving CI manager attempt {attempt}",
-      "reserve_next_action": "read the failed job evidence and recommend the next action",
-      "brief": "CI manager assignment {assignment_id}. Do not delegate. Read {run_json}. For native_watch, read pr-watch/latest.json and diagnose only the failed checks for the saved SHA using the job links and bounded log excerpts; return cause, evidence and next action to the coordinator. Do not modify, rerun or triage reviews. For legacy runs only, watch with {harness_bin} pr watch <pr_url> and repeat on timeout; to check a review finding against the code, read the repository at the cwd recorded in run.json, which may not be at the PR head. Stop saves report.md.",
+      "reserve_summary": "CI 監視エージェントの {attempt} 回目の試行を予約中",
+      "reserve_next_action": "失敗したジョブの根拠を読み、次の対応を勧める",
+      "brief": "CI 監視の割り当て {assignment_id}。委譲しない。{run_json} を読む。native_watch なら pr-watch/latest.json を読み、保存された SHA で失敗したチェックだけを、ジョブのリンクと長さを限ったログの抜粋で診断し、原因、根拠、次の対応を進行役に返す。変更、再実行、レビューの振り分けはしない。古い run に限り、{harness_bin} pr watch <pr_url> で監視し、timeout なら繰り返す。レビューの指摘をコードと照らし合わせるときは、run.json に記録された cwd のリポジトリを読む。そこは PR の HEAD と同じとは限らない。report.md は Stop が保存する。",
       "lifecycle": "timed"
     },
     "planner": {
       "profile": "plan",
       "agent": null,
       "cwd": "repo",
-      "brief": "Planning assignment {assignment_id}. The sandbox refuses writes to the repository, so leave it as it is. You may run tests, linters and scripts, and keep scratch files under $TMPDIR. Do not start other Herdr workers. Read {run_json} for the objective and acceptance criteria. Report the plan, the assumptions it rests on, and every decision you need a human to make.",
+      "brief": "計画の割り当て {assignment_id}。サンドボックスがリポジトリへの書き込みを拒否するので、リポジトリはそのままにする。テスト、リンター、スクリプトは実行してよく、作業用のファイルは $TMPDIR の下に置く。ほかの Herdr のワーカーは起動しない。目的と受け入れ基準は {run_json} を読む。計画と、計画が前提にしていることと、人に決めてもらう必要のある判断をすべて報告する。",
       "lifecycle": "timed"
     },
     "integrator": {
       "profile": "integrate",
       "agent": null,
       "cwd": "repo",
-      "brief": "Integration assignment {assignment_id}. The sandbox refuses writes to the repository, so leave it as it is. You may rerun a check whose reported results disagree. Do not start other Herdr workers. Read {run_json}, inspect the worker reports and evidence, and report the acceptance decision and unresolved issues. Do not merge or publish.",
+      "brief": "統合の割り当て {assignment_id}。サンドボックスがリポジトリへの書き込みを拒否するので、リポジトリはそのままにする。報告された結果が食い違う検査は、再実行してよい。ほかの Herdr のワーカーは起動しない。{run_json} を読み、ワーカーの報告と根拠を確かめ、受け入れの判断と未解決の問題を報告する。マージや公開はしない。",
       "lifecycle": "timed"
     },
     "migrator": {
       "profile": "migrate",
       "agent": null,
       "cwd": "repo",
-      "brief": "Migration assignment {assignment_id}. Do not start other Herdr workers. Read {run_json} for the objective and owned paths. Work only within those paths. Do not push, merge or deploy. Run acceptance checks and report their actual results.",
+      "brief": "移行の割り当て {assignment_id}。ほかの Herdr のワーカーは起動しない。目的と担当のパスは {run_json} を読む。作業はそのパスの中だけで行う。push、マージ、デプロイはしない。受け入れの検査を実行し、実際の結果を報告する。",
       "lifecycle": "pr"
     },
     "investigator": {
       "profile": "investigate",
       "agent": null,
       "cwd": "repo",
-      "brief": "Investigation assignment {assignment_id}. The sandbox refuses writes to the repository, so leave it as it is. You may run tests, linters and scripts to reproduce or measure, and keep scratch files under $TMPDIR. Do not start other Herdr workers. Read {run_json} for the objective and acceptance criteria. Report findings as evidence with file:line references, and say plainly what you could not establish.",
+      "brief": "調査の割り当て {assignment_id}。サンドボックスがリポジトリへの書き込みを拒否するので、リポジトリはそのままにする。再現や計測のためにテスト、リンター、スクリプトを実行してよく、作業用のファイルは $TMPDIR の下に置く。ほかの Herdr のワーカーは起動しない。目的と受け入れ基準は {run_json} を読む。分かったことは file:line を添えた根拠として報告し、確かめられなかったことははっきり書く。",
       "lifecycle": "timed"
     },
     "implementer": {
       "profile": "implement",
       "agent": null,
       "cwd": "repo",
-      "brief": "Implementation assignment {assignment_id}. Do not start other Herdr workers. Read {run_json} for the objective, acceptance criteria, and owned paths. Touch only the paths you own. Do not merge, push, or deploy. Run the acceptance command yourself and report its real output, including failures.",
+      "brief": "実装の割り当て {assignment_id}。ほかの Herdr のワーカーは起動しない。目的、受け入れ基準、担当のパスは {run_json} を読む。担当のパスだけを変更する。マージ、push、デプロイはしない。受け入れのコマンドを自分で実行し、失敗も含めて実際の出力を報告する。",
       "lifecycle": "pr"
     },
     "reviewer": {
       "profile": "review",
       "agent": null,
       "cwd": "repo",
-      "brief": "Review assignment {assignment_id}. Keep the reviewed source intact. Do not start other Herdr workers. Read {run_json} for the review target and criteria. Report correctness bugs and simplification opportunities with confidence levels; do not restate what the diff obviously does.",
+      "brief": "レビューの割り当て {assignment_id}。レビュー対象のソースは変更しない。ほかの Herdr のワーカーは起動しない。レビューの対象と基準は {run_json} を読む。正しさに関わる不具合と、簡潔にできる箇所を、確信度を添えて報告する。差分を見れば分かることは言い直さない。",
       "lifecycle": "timed"
     }
   }
