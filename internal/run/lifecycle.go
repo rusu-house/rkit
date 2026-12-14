@@ -41,7 +41,7 @@ func readHook(name string) int {
 		if code := coordinatorStop(data); code != 0 {
 			return code
 		}
-		return stopVerify(data)
+		return stopChecks(data)
 	}
 	if err != nil || data == nil {
 		return 0

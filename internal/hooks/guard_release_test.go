@@ -29,19 +29,27 @@ func TestGuardAllowsRestoringNamedFiles(t *testing.T) {
 		}
 	}
 	cases := map[string]int{
-		"git restore a.go":                    0,
-		"git restore a.go src/c.go":           0,
-		"git checkout -- a.go":                0,
-		"git checkout HEAD -- b.go":           0,
-		"git restore --source HEAD~1 a.go":    0,
-		"git restore src":                     2,
-		"git restore .":                       2,
-		"git restore 'a*'":                    2,
-		"git restore a.go missing.go":         2,
-		"git checkout -- .":                   2,
-		"git -C other restore a.go":           2,
-		"git --work-tree=/tmp restore a.go":   2,
-		"git restore a.go && git restore src": 2,
+		"git restore a.go":                      0,
+		"git restore a.go src/c.go":             0,
+		"git checkout -- a.go":                  0,
+		"git checkout HEAD -- b.go":             0,
+		"git restore --source HEAD~1 a.go":      0,
+		"git restore src":                       2,
+		"git restore .":                         2,
+		"git restore 'a*'":                      2,
+		"git restore a.go missing.go":           2,
+		"git checkout -- .":                     2,
+		"git -C other restore a.go":             2,
+		"git --work-tree=/tmp restore a.go":     2,
+		"git restore a.go && git restore src":   2,
+		"git checkout --\t.":                    2,
+		"git checkout HEAD --\t.":               2,
+		"echo . | xargs git checkout -- a.go":   2,
+		"git ls-files | xargs git restore a.go": 2,
+		"cd /other && git checkout -- a.go":     2,
+		"GIT_WORK_TREE=/x git restore a.go":     2,
+		"git -c core.worktree=/x restore a.go":  2,
+		"git restore $(cat list)":               2,
 	}
 	for cmd, want := range cases {
 		event := object{"cwd": dir, "tool_input": object{"command": cmd}}
@@ -64,6 +72,9 @@ func TestGuardReleasesAfterRepeatedBlocks(t *testing.T) {
 	}
 	if guard(event("two", "rm tmp_run1.json"), nil) != 2 {
 		t.Fatal("released another session")
+	}
+	if guard(event("one", "rm other.json"), nil) != 2 {
+		t.Fatal("released a different command under the same rule")
 	}
 	if guard(event("one", "git restore ."), nil) != 2 {
 		t.Fatal("released another rule")

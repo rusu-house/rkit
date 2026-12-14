@@ -67,12 +67,13 @@ func guard(event object, args []string) int {
 			fired("pre-bash-guard", rule, rule, "shadow")
 			return 0
 		}
-		if blocks(str(event["session_id"]), rule, false) >= releaseAfter {
+		key := fmt.Sprintf("%s:%x", rule, sha256.Sum256([]byte(strings.TrimSpace(cmd))))
+		if blocks(str(event["session_id"]), key, false) >= releaseAfter {
 			fired("pre-bash-guard", rule, rule, "released")
 			return 0
 		}
-		blocks(str(event["session_id"]), rule, true)
-		return stop(rule, rule, fmt.Sprintf("%s If the user asked for exactly this, say why and run it again; after %d blocks in this session the guard lets it through.", reason, releaseAfter))
+		blocks(str(event["session_id"]), key, true)
+		return stop(rule, rule, fmt.Sprintf("%s If the user asked for exactly this, say why and run the same command again; after %d blocks of the same command in this session the guard lets it through.", reason, releaseAfter))
 	}
 	if discards(commands, cwd) {
 		if code := soft("discard", "Command would discard worktree or branch changes."); code != 0 {
@@ -201,7 +202,7 @@ func restorePaths(args string) []string {
 func discards(commands, cwd string) bool {
 	for _, m := range gitOperation.FindAllStringSubmatch(commands, -1) {
 		args := m[2]
-		relocated := relocate.MatchString(m[0])
+		relocated := relocate.MatchString(m[0]) || indirect.MatchString(commands)
 		switch strings.ToLower(m[1]) {
 		case "clean":
 			if !dryClean.MatchString(args) {
@@ -212,7 +213,7 @@ func discards(commands, cwd string) bool {
 				return true
 			}
 		case "checkout":
-			if _, paths, ok := strings.Cut(args, " -- "); ok && (relocated || !namedFiles(strings.Fields(paths), cwd)) {
+			if loc := checkout.FindStringIndex(args); loc != nil && (relocated || !namedFiles(strings.Fields(args[loc[1]:]), cwd)) {
 				return true
 			}
 		case "restore":

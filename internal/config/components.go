@@ -14,7 +14,7 @@ const (
 	CoordinatorStop Component = "coordinator-stop"
 	WorkerReap      Component = "worker-reap"
 	BashGuard       Component = "bash-guard"
-	StopVerify      Component = "stop-verify"
+	StopChecks      Component = "stop-checks"
 )
 
 // Hooks only consult the components section. A malformed switch must not
@@ -32,7 +32,7 @@ func (c Component) Mode() string {
 			}
 		}
 	}
-	if err != nil && c == StopVerify {
+	if err != nil && c == StopChecks {
 		fmt.Fprintf(os.Stderr, "%v\n  %s stays in shadow until you fix the configuration.\n", err, c)
 		return "shadow"
 	}
@@ -54,8 +54,8 @@ func (c Component) Mode() string {
 		if mode := os.Getenv("RKIT_BASH_GUARD"); mode == "off" || mode == "shadow" {
 			return mode
 		}
-	case StopVerify:
-		if mode := os.Getenv("RKIT_STOP_VERIFY"); mode == "on" || mode == "off" {
+	case StopChecks:
+		if mode := os.Getenv("RKIT_STOP_CHECKS"); mode == "on" || mode == "off" {
 			return mode
 		}
 		return "shadow"
@@ -73,9 +73,9 @@ func validateComponents(v any) error {
 	}
 	for _, id := range keys(m) {
 		switch Component(id) {
-		case ReviewGate, PRExplain, CoordinatorStop, WorkerReap, BashGuard, StopVerify:
+		case ReviewGate, PRExplain, CoordinatorStop, WorkerReap, BashGuard, StopChecks:
 		default:
-			return fmt.Errorf("components.%s cannot be configured. Choose review-gate, pr-explain-nudge, coordinator-stop, worker-reap, bash-guard, or stop-verify.", id)
+			return fmt.Errorf("components.%s cannot be configured. Choose review-gate, pr-explain-nudge, coordinator-stop, worker-reap, bash-guard, or stop-checks.", id)
 		}
 		switch m[id] {
 		case "on", "off":

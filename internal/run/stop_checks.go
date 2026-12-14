@@ -11,15 +11,16 @@ import (
 	"rkit/internal/core"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
-const stopVerifyRounds = 3
+const stopChecksRounds = 3
 
-var stopVerifyTimeout = 20 * time.Minute
+var stopChecksBudget = 25 * time.Minute
 
-func stopVerify(data obj) int {
-	mode := config.StopVerify.Mode()
+func stopChecks(data obj) int {
+	mode := config.StopChecks.Mode()
 	if mode == "off" {
 		return 0
 	}
@@ -36,20 +37,20 @@ func stopVerify(data obj) int {
 	if err != nil || len(bytes.TrimSpace(changes)) == 0 {
 		return 0
 	}
+	if mode == "shadow" || p.mode == "observe" {
+		fired("stop-checks", "unverified", top, "shadow")
+		return 0
+	}
 	fp, err := core.VerificationFingerprint(top)
 	if err != nil {
 		return 0
 	}
-	path := filepath.Join(core.StateRoot(), "stop-verify", digest(top)[:16]+".json")
+	path := filepath.Join(core.StateRoot(), "stop-checks", digest(top)[:16]+".json")
 	state, _ := core.Object(path)
 	if state == nil {
 		state = obj{}
 	}
 	if state["passed"] == fp {
-		return 0
-	}
-	if mode == "shadow" {
-		fired("stop-verify", "unverified", top, "shadow")
 		return 0
 	}
 	session := str(data["session_id"])
@@ -58,13 +59,15 @@ func stopVerify(data obj) int {
 		failures = obj{}
 	}
 	rounds, _ := strconv.Atoi(fmt.Sprint(failures[session]))
-	if session != "" && rounds >= stopVerifyRounds {
-		fired("stop-verify", "released", top, "released")
-		fmt.Fprintf(os.Stderr, "Required checks still fail after %d rounds. Report what fails and what you tried instead of retrying.\n", stopVerifyRounds)
+	if session != "" && rounds >= stopChecksRounds {
+		fired("stop-checks", "released", top, "released")
+		fmt.Fprintf(os.Stderr, "Required checks still fail after %d rounds. Report what fails and what you tried instead of retrying.\n", stopChecksRounds)
 		return 0
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), stopChecksBudget)
+	defer cancel()
 	for _, check := range p.checks {
-		out, code := runStopCheck(top, check)
+		out, code := runStopCheck(ctx, top, check)
 		if code == 0 {
 			continue
 		}
@@ -72,24 +75,25 @@ func stopVerify(data obj) int {
 			failures[session] = rounds + 1
 		}
 		state["failures"] = failures
-		saveStopVerify(path, state)
-		fired("stop-verify", "failed", check, "on")
-		fmt.Fprintf(os.Stderr, "Required check failed before finishing (round %d of %d): %s\n%s\n", rounds+1, stopVerifyRounds, check, out)
+		saveStopChecks(path, state)
+		fired("stop-checks", "failed", check, "on")
+		fmt.Fprintf(os.Stderr, "Required check failed before finishing (round %d of %d): %s\n%s\n", rounds+1, stopChecksRounds, check, out)
 		fmt.Fprintln(os.Stderr, "Fix the cause and finish again. If the failure is unrelated to this change, say so in your report.")
 		return 2
 	}
 	delete(failures, session)
 	state["failures"] = failures
 	state["passed"] = fp
-	saveStopVerify(path, state)
+	saveStopChecks(path, state)
 	return 0
 }
 
-func runStopCheck(dir, check string) (string, int) {
-	ctx, cancel := context.WithTimeout(context.Background(), stopVerifyTimeout)
-	defer cancel()
+func runStopCheck(ctx context.Context, dir, check string) (string, int) {
 	cmd := exec.CommandContext(ctx, "sh", "-c", check)
 	cmd.Dir = dir
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 5 * time.Second
 	var buf bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &buf, &buf
 	err := cmd.Run()
@@ -100,6 +104,9 @@ func runStopCheck(dir, check string) (string, int) {
 			code = cmd.ProcessState.ExitCode()
 		}
 	}
+	if ctx.Err() != nil {
+		buf.WriteString("\nStopped: the checks exceeded the time budget.")
+	}
 	lines := strings.Split(strings.TrimRight(buf.String(), "\n"), "\n")
 	if len(lines) > 60 {
 		lines = lines[len(lines)-60:]
@@ -107,7 +114,7 @@ func runStopCheck(dir, check string) (string, int) {
 	return strings.Join(lines, "\n"), code
 }
 
-func saveStopVerify(path string, state obj) {
+func saveStopChecks(path string, state obj) {
 	if os.MkdirAll(filepath.Dir(path), 0o700) == nil {
 		_ = core.AtomicJSON(path, state)
 	}
