@@ -45,6 +45,8 @@ Estimates assume one coordinator can work alongside extra agents. Never grants p
 			Switches: "--retry",
 			Notes: `Use investigator or implementer from the Git root where you created the sessions.
 Each agent gets a separate copy of committed HEAD. Local edits are excluded.
+Agents get their role brief and the task, not the worker guide Herdr workers
+read (report format, PARTIAL handback), so state the report you need in the objective.
 --parallel limits concurrent agents (default 1, max 8). --timeout is per CLI in seconds (default 900, max 7200).
 --from DIR passes a successful report from the same repository and HEAD as context.
 Use --kind to select an agent or --task-class for measured routing.
