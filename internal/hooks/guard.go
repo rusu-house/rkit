@@ -202,7 +202,7 @@ func restorePaths(args string) []string {
 func discards(commands, cwd string) bool {
 	for _, m := range gitOperation.FindAllStringSubmatch(commands, -1) {
 		args := m[2]
-		relocated := relocate.MatchString(m[0]) || indirect.MatchString(commands)
+		relocated := relocate.MatchString(m[0]) || indirect.MatchString(commands) || pathspecFile.MatchString(args)
 		switch strings.ToLower(m[1]) {
 		case "clean":
 			if !dryClean.MatchString(args) {
