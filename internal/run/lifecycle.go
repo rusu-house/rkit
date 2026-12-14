@@ -38,7 +38,10 @@ func readHook(name string) int {
 	value, err := core.DecodeJSON(input)
 	data := object(value)
 	if name == "stop-run-guard" && dir == "" {
-		return coordinatorStop(data)
+		if code := coordinatorStop(data); code != 0 {
+			return code
+		}
+		return stopVerify(data)
 	}
 	if err != nil || data == nil {
 		return 0
