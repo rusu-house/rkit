@@ -52,6 +52,20 @@ func pluginHooks(t *testing.T) []pluginHook {
 	return hooks
 }
 
+func onlyHook(t *testing.T, event, matcher, name string) pluginHook {
+	t.Helper()
+	var found []pluginHook
+	for _, h := range pluginHooks(t) {
+		if h.event == event && h.matcher == matcher && strings.HasSuffix(h.command, " "+name) {
+			found = append(found, h)
+		}
+	}
+	if len(found) != 1 {
+		t.Fatalf("want one %s hook for %s %q, got %d", name, event, matcher, len(found))
+	}
+	return found[0]
+}
+
 func installed(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
@@ -206,6 +220,7 @@ func TestPluginReviewGateBlocksUnreviewedPR(t *testing.T) {
 	for _, args := range [][]string{
 		{"remote", "add", "origin", "https://github.com/example/project.git"},
 		{"update-ref", "refs/remotes/origin/main", "HEAD"},
+		{"symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"},
 		{"switch", "-qc", "feature"},
 	} {
 		if _, err := git(dir, args...); err != nil {
@@ -220,22 +235,14 @@ func TestPluginReviewGateBlocksUnreviewedPR(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	var gate []pluginHook
-	for _, h := range pluginHooks(t) {
-		if h.event == "PreToolUse" && h.matcher == "Bash" && strings.HasSuffix(h.command, " review-gate") {
-			gate = append(gate, h)
-		}
-	}
-	if len(gate) != 1 {
-		t.Fatalf("want one review-gate hook for Bash, got %d", len(gate))
-	}
+	gate := onlyHook(t, "PreToolUse", "Bash", "review-gate")
 	event := sampleEvent("PreToolUse", "Bash", dir)
 	event["tool_input"] = map[string]any{"command": "gh pr create --fill"}
-	got := runHook(t, home, dir, gate[0], event)
+	got := runHook(t, home, dir, gate, event)
 	if got.code != 2 || !strings.Contains(got.stderr, "review incomplete") {
 		t.Fatalf("%+v", got)
 	}
-	if got := runHook(t, home, dir, gate[0], event, "RKIT_REVIEW_GATE=0"); got.code != 0 {
+	if got := runHook(t, home, dir, gate, event, "RKIT_REVIEW_GATE=0"); got.code != 0 {
 		t.Fatalf("gate off: %+v", got)
 	}
 }
@@ -259,19 +266,11 @@ func TestPluginStopHoldsCoordinatorWithPendingRun(t *testing.T) {
 			t.Fatalf("%v: %s", err, out)
 		}
 	}
-	var stop []pluginHook
-	for _, h := range pluginHooks(t) {
-		if h.event == "Stop" && strings.HasSuffix(h.command, " stop-run-guard") {
-			stop = append(stop, h)
-		}
-	}
-	if len(stop) != 1 {
-		t.Fatalf("want one stop-run-guard hook, got %d", len(stop))
-	}
-	if got := runHook(t, home, dir, stop[0], event); got.code != 2 || !strings.Contains(got.stderr, "Workers pending") {
+	stop := onlyHook(t, "Stop", "", "stop-run-guard")
+	if got := runHook(t, home, dir, stop, event); got.code != 2 || !strings.Contains(got.stderr, "Workers pending") {
 		t.Fatalf("%+v", got)
 	}
-	if got := runHook(t, home, dir, stop[0], event); got.code != 0 {
+	if got := runHook(t, home, dir, stop, event); got.code != 0 {
 		t.Fatalf("second stop: %+v", got)
 	}
 }
