@@ -23,10 +23,11 @@ type result struct {
 var candidate string
 
 func TestMain(m *testing.M) {
-	// A test invoked from a Git hook must never stage changes in the caller's index.
+	// A test invoked from a Git hook must never stage changes in the caller's index,
+	// and tests must not read the caller's Git configuration or rkit state.
 	for _, kv := range os.Environ() {
 		key, _, _ := strings.Cut(kv, "=")
-		if strings.HasPrefix(key, "GIT_") || (strings.HasPrefix(key, "RKIT_") && key != "RKIT_REFERENCE") {
+		if strings.HasPrefix(key, "GIT_") || (strings.HasPrefix(key, "RKIT_") && key != "RKIT_REFERENCE") || key == "XDG_CONFIG_HOME" || key == "XDG_STATE_HOME" {
 			os.Unsetenv(key)
 		}
 	}

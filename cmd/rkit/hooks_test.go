@@ -145,7 +145,7 @@ func TestPluginHooksRunInstalledBinary(t *testing.T) {
 		t.Fatal("hooks.json defines no hooks")
 	}
 	for _, h := range hooks {
-		name := h.event + "/" + h.matcher + "/" + filepath.Base(strings.Fields(h.command)[1])
+		name := h.event + "/" + h.matcher + "/" + strings.TrimPrefix(h.command, `"$HOME/.local/bin/rkit" `)
 		t.Run(name, func(t *testing.T) {
 			got := runHook(t, home, dir, h, sampleEvent(h.event, h.matcher, dir))
 			if got.code != 0 {
