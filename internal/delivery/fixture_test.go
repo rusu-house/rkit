@@ -13,6 +13,7 @@ import (
 
 func TestAdapterFixtureLifecycle(t *testing.T) {
 	home := isolatedHome(t)
+	t.Setenv("PATH", home)
 	t.Setenv("RKIT_FAKE_AGENT", "1")
 	opts := options{agent: "fake"}
 	if err := opts.install(); err != nil {

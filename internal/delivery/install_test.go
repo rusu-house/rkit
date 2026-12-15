@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"rkit/internal/core"
+	"strings"
 	"testing"
 )
 
@@ -66,6 +67,7 @@ func TestPreviousInstall(t *testing.T) {
 	}
 	previousTrust, previousState := read(trust), read(ledger)
 	migratePrevious(t, home)
+	t.Setenv("PATH", home)
 	ledger = filepath.Join(home, ".local/state/rkit/runs/repo/id/status.json")
 	if !bytes.Equal(previousState, read(ledger)) || !regular(filepath.Join(home, ".claude/.rkit-settings-baseline.json")) {
 		t.Fatal("migration did not preserve state and settings")
@@ -106,11 +108,12 @@ func TestPreviousInstall(t *testing.T) {
 }
 func TestPlanRefusesPersonalSkillBeforeWriting(t *testing.T) {
 	home := isolatedHome(t)
+	t.Setenv("PATH", home)
 	if err := os.MkdirAll(filepath.Join(home, ".agents/skills/retro"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := (options{agent: "all"}).install(); err == nil {
-		t.Fatal("claimed an unmarked directory")
+	if err := (options{agent: "all"}).install(); err == nil || !strings.Contains(err.Error(), "Personal skill already exists") {
+		t.Fatalf("did not refuse the personal skill: %v", err)
 	}
 	for _, p := range []string{".claude/settings.json", ".codex/hooks.json", core.InstalledBin(""), ".local/share/rkit/claude/settings.json"} {
 		if exists(filepath.Join(home, p)) {

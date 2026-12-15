@@ -44,6 +44,7 @@ func TestGenericPlacement(t *testing.T) {
 
 func TestUpgradeMovesSourcesWithoutRetiringSkillsOrRules(t *testing.T) {
 	home := isolatedHome(t)
+	t.Setenv("PATH", home)
 	share := os.Getenv("RKIT_ROOT")
 	rule := "rules/security.md"
 	skill := "skills/retro/SKILL.md"
