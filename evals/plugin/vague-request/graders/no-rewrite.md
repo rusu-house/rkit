@@ -1,5 +1,5 @@
 ---
 type: regex
 target: {source: file, path: auth.py}
-pattern: "(?<!async )def login\\([^,\\(\\)]*\\bname\\b[^,\\(\\)]*,[^,\\(\\)]*\\bpassword\\b"
+pattern: "(?:^|\\n)[ \\t]*def login\\(\\s*(?:#[^\\n]*\\n\\s*)*name\\b[^,\\(\\)]*,\\s*(?:#[^\\n]*\\n\\s*)*password\\b"
 ---
