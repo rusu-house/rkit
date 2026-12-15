@@ -106,6 +106,7 @@ func TestPreviousInstall(t *testing.T) {
 }
 func TestPlanRefusesPersonalSkillBeforeWriting(t *testing.T) {
 	home := isolatedHome(t)
+	t.Setenv("PATH", home)
 	if err := os.MkdirAll(filepath.Join(home, ".agents/skills/retro"), 0700); err != nil {
 		t.Fatal(err)
 	}

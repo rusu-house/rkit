@@ -10,6 +10,7 @@ import (
 
 func TestCodexHerdrApproval(t *testing.T) {
 	home := isolatedHome(t)
+	t.Setenv("PATH", home)
 	dir := filepath.Join(home, ".codex")
 	guide := filepath.Join(dir, "AGENTS.md")
 	const personal = "# Local instructions\n"
