@@ -14,19 +14,31 @@ import (
 type result struct {
 	value, headline string
 	missing         []string
+	fields          obj
 }
 
 func readResult(report string) result {
-	var lines []string
-	for _, line := range strings.Split(report, "\n") {
-		label := strings.TrimLeftFunc(line, func(c rune) bool { return unicode.IsSpace(c) || strings.ContainsRune("#*_>`-", c) })
-		if label != "" {
-			lines = append(lines, label)
+	label := func(line string) string {
+		return strings.TrimLeftFunc(line, func(c rune) bool { return unicode.IsSpace(c) || strings.ContainsRune("#*_>`-", c) })
+	}
+	raw, hidden := strings.Split(report, "\n"), strings.Split(core.Sanitize(report, -1), "\n")
+	var lines, shown []string
+	for i := range min(len(raw), len(hidden)) {
+		if text := label(raw[i]); text != "" {
+			lines = append(lines, text)
+			shown = append(shown, label(hidden[i]))
 		}
 	}
 	out := result{value: "unstated"}
 	if len(lines) == 0 {
 		return out
+	}
+	out.fields = obj{"verified": strings.Contains(report, "確かめたこと")}
+	for i, line := range lines {
+		if strings.Contains(line, "未検証") {
+			out.fields["unverified"] = core.Sanitize(strings.Join(shown[i:min(i+2, len(shown))], " "), 160)
+			break
+		}
 	}
 	for _, name := range []string{"DONE", "PARTIAL", "BLOCKED"} {
 		tail, ok := strings.CutPrefix(lines[0], name)
@@ -34,9 +46,9 @@ func readResult(report string) result {
 			continue
 		}
 		out.value = strings.ToLower(name)
-		head := strings.TrimFunc(tail, func(c rune) bool { return unicode.IsSpace(c) || strings.ContainsRune(":：*_`.-", c) })
-		if head == "" && len(lines) > 1 {
-			head = lines[1]
+		head := strings.TrimFunc(strings.TrimPrefix(shown[0], name), func(c rune) bool { return unicode.IsSpace(c) || strings.ContainsRune(":：*_`.-", c) })
+		if head == "" && len(shown) > 1 {
+			head = shown[1]
 		}
 		out.headline = core.Sanitize(head, 160)
 		if name == "DONE" {
@@ -101,7 +113,7 @@ func evidencePath(dir string, s obj, report string) string {
 	token := str(request["token"])
 	if request["delivery"] == "inbox" && request["outcome"] == "received" && requestToken.MatchString(token) {
 		brief := str(request["brief"])
-		contents := fmt.Sprintf("# Follow-up exchange\n\n## Request\n\n%s\n\n## Response\n\n%s\n", core.Sanitize(brief, len(brief)), core.Sanitize(report, len(report)))
+		contents := fmt.Sprintf("# Follow-up exchange\n\n## Request\n\n%s\n\n## Response\n\n%s\n", core.Sanitize(brief, -1), core.Sanitize(report, -1))
 		if saved := exchange(dir, token, contents); saved != "" {
 			path = saved
 		}

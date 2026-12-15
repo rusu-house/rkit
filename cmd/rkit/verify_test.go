@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -458,4 +460,89 @@ func TestProjectVerification(t *testing.T) {
 	write(file, enforce)
 	dir = call(0, "new", "no project checks")
 	call(0, "done", dir, "ok")
+}
+
+func TestReportFields(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("RKIT_STATE_DIR", state)
+	t.Setenv("HERDR_ENV", "0")
+	call := func(args ...string) string {
+		t.Helper()
+		got := invoke(t, state, candidate, "", args...)
+		if got.code != 0 {
+			t.Fatal(args, got)
+		}
+		return got.stdout
+	}
+	start := func(name string) string {
+		t.Helper()
+		dir := filepath.Join(state, "runs", "repo", name)
+		call("run-state", "init", dir, "--run-id", name, "--kind", "implement", "--objective", "change", "--cwd", state)
+		call("run-state", "update", dir, "--state", "running", "--actor", "hook", "--summary", "started", "--expected-revision", "0", "--increment-attempt", "--worker-json", `{"name":"implementer","role":"implementer"}`)
+		return dir
+	}
+	guard := func(dir string, code int, event map[string]any) {
+		t.Helper()
+		data, err := json.Marshal(event)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("RKIT_RUN_DIR", dir)
+		t.Setenv("RKIT_ROLE", "implementer")
+		if got := invoke(t, state, candidate, string(data), "stop-run-guard"); got.code != code {
+			t.Fatal(event, got)
+		}
+		t.Setenv("RKIT_RUN_DIR", "")
+		t.Setenv("RKIT_ROLE", "")
+	}
+	stop := func(name, report string) string {
+		t.Helper()
+		dir := start(name)
+		guard(dir, 0, map[string]any{"session_id": "s", "last_assistant_message": report})
+		data, err := os.ReadFile(filepath.Join(dir, "events.jsonl"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	var records []map[string]any
+	log := stop("bare", "PARTIAL: --password ab --api-key\nTried: x\nOptions: y")
+	if !strings.Contains(log, "password [REDACTED] --api-key") {
+		t.Fatal(log)
+	}
+	for _, line := range strings.Split(strings.TrimSpace(log), "\n") {
+		var e map[string]any
+		if json.Unmarshal([]byte(line), &e) == nil && e["outcome_fields"] != nil {
+			records = append(records, e)
+		}
+	}
+	if len(records) != 1 || !reflect.DeepEqual(records[0]["outcome_fields"], map[string]any{"verified": false}) {
+		t.Fatal(log)
+	}
+	silent := start("silent")
+	guard(silent, 2, map[string]any{"session_id": "s"})
+	guard(silent, 0, map[string]any{"session_id": "s", "stop_hook_active": true})
+	stop("checked", "DONE\n確かめたこと: make check")
+	stop("noted", "DONE\n未検証: Windows での動作")
+	if log := stop("stated", "DONE\r\n## 確かめたこと\r\n- make check --password\r\n【未検証】SAMPLE_ONLY\r\n- --password SAMPLE_ONLY での動作"); strings.Contains(log, "SAMPLE_ONLY") {
+		t.Fatal(log)
+	}
+	var stats struct {
+		Fields map[string]struct {
+			Reports    int
+			Verified   int      `json:"missing_verified"`
+			Unverified int      `json:"missing_unverified"`
+			Ratio      float64  `json:"missing_ratio"`
+			Notes      []string `json:"unverified"`
+		} `json:"report_fields"`
+	}
+	out := call("session", "stats", "--days", "1")
+	if err := json.Unmarshal([]byte(out), &stats); err != nil {
+		t.Fatal(err)
+	}
+	got := stats.Fields["implementer"]
+	noted := slices.Index(got.Notes, "未検証: Windows での動作")
+	if got.Reports != 4 || got.Verified != 2 || got.Unverified != 2 || got.Ratio != 0.75 || len(got.Notes) != 2 || noted < 0 || !strings.Contains(got.Notes[1-noted], "での動作") || strings.Contains(out, "SAMPLE_ONLY") {
+		t.Fatalf("%+v", stats)
+	}
 }

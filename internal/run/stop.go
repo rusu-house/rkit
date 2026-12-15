@@ -120,7 +120,7 @@ func (h workerHook) finishWork(s obj, report, path string) (stopResult, error) {
 	record := contract && (!blocked || report != "")
 	keep := blocked && (!record || stated.value == "unstated" && !restated)
 	if record {
-		s["outcome"] = obj{"value": stated.value, "complete": stated.complete(), "key": key}
+		s["outcome"] = obj{"value": stated.value, "complete": stated.complete(), "key": key, "fields": stated.fields}
 	}
 	if settled && keep {
 		if err := save(h.dir, s); err != nil {

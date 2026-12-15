@@ -2,6 +2,7 @@ package run
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"math"
@@ -85,6 +86,32 @@ type tally struct {
 	outcomes                                                          map[string]int
 	stalls                                                            map[string]*elapsed
 	durations                                                         map[[2]string]*elapsed
+	fields                                                            map[string][]reportField
+}
+
+type reportField struct {
+	at         time.Time
+	verified   bool
+	unverified string
+}
+
+func reportFields(list []reportField) obj {
+	sort.Slice(list, func(i, j int) bool { return list[i].at.After(list[j].at) })
+	missing, noVerified, noUnverified, notes := 0, 0, 0, []string{}
+	for _, f := range list {
+		if !f.verified {
+			noVerified++
+		}
+		if f.unverified == "" {
+			noUnverified++
+		} else if len(notes) < 10 {
+			notes = append(notes, f.unverified)
+		}
+		if !f.verified || f.unverified == "" {
+			missing++
+		}
+	}
+	return obj{"reports": len(list), "missing_verified": noVerified, "missing_unverified": noUnverified, "missing_ratio": math.Round(100*float64(missing)/float64(len(list))) / 100, "unverified": notes}
 }
 
 func (t *tally) inside(v any) bool { return t.since.IsZero() || !ParseTime(v).Before(t.since) }
@@ -144,7 +171,7 @@ func (t *tally) count(r, s obj, log []obj, now time.Time) {
 		}
 		later := log[i+1:]
 		if entry["type"] == "run.transition" && entry["state"] == "blocked" && strings.HasPrefix(str(entry["actor"]), "worker:") {
-			t.workerStop(entry, later)
+			t.workerStop(entry, later, cmp.Or(str(object(s["worker"])["role"]), "worker"))
 		}
 		if entry["type"] == "watch.stalled" {
 			key := [2]string{str(entry["kind"]), str(entry["since"])}
@@ -179,7 +206,7 @@ func (t *tally) count(r, s obj, log []obj, now time.Time) {
 		t.durations[key].add(created, completed)
 	}
 }
-func (t *tally) workerStop(entry obj, later []obj) {
+func (t *tally) workerStop(entry obj, later []obj, role string) {
 	outcome, ok := entry["outcome"].(string)
 	summary := str(entry["summary"])
 	if ok || strings.HasPrefix(summary, "worker reported") || strings.HasPrefix(summary, "worker stopped without") {
@@ -195,6 +222,9 @@ func (t *tally) workerStop(entry obj, later []obj) {
 	}
 	if ok {
 		t.outcomes[outcome]++
+		if fields := object(entry["outcome_fields"]); fields != nil {
+			t.fields[role] = append(t.fields[role], reportField{ParseTime(entry["at"]), fields["verified"] == true, str(fields["unverified"])})
+		}
 		if outcome == "partial" || outcome == "blocked" {
 			t.stuck++
 			if entry["outcome_complete"] == true && entry["outcome_prompted"] != true {
@@ -238,7 +268,7 @@ func mergeGaps(list []gap) obj {
 func stats(o options) (obj, error) {
 	root, now := o.get("--root", core.StateRoot()), time.Now()
 	var days any
-	t := tally{outcomes: map[string]int{}, stalls: map[string]*elapsed{}, durations: map[[2]string]*elapsed{}}
+	t := tally{outcomes: map[string]int{}, stalls: map[string]*elapsed{}, durations: map[[2]string]*elapsed{}, fields: map[string][]reportField{}}
 	if o.has("--days") {
 		n := o.number("--days", 0)
 		days = n
@@ -314,6 +344,13 @@ func stats(o options) (obj, error) {
 	}
 	if t.checks != nil {
 		result["verification"] = t.checks
+	}
+	if len(t.fields) > 0 {
+		fields := obj{}
+		for role, list := range t.fields {
+			fields[role] = reportFields(list)
+		}
+		result["report_fields"] = fields
 	}
 	return result, nil
 }
