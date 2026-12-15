@@ -529,7 +529,7 @@ func TestReportFields(t *testing.T) {
 	}
 	controls := start("controls")
 	for _, code := range []int{2, 0} {
-		guard(controls, code, map[string]any{"session_id": "s", "last_assistant_message": "\x00\x01"})
+		guard(controls, code, map[string]any{"session_id": "s", "last_assistant_message": "\x00\x01\x7f\u009b"})
 	}
 	var stats struct {
 		Fields map[string]struct {

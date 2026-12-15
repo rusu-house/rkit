@@ -23,7 +23,7 @@ const (
 	bearer     = `bearer` + space + `+`
 )
 
-var keys = regexp.MustCompile(`(?i)(?:` + auth + "|" + named + `)(?P<word>` + nonSpace + `)|` + bearer + `(?P<token>[A-Za-z0-9._-]+)|` + flag + `(?P<flag>[^` + spaceChars + `:=]` + nonSpace + `*)`)
+var keys = regexp.MustCompile(`(?i)(?:` + auth + "|" + named + `)(` + nonSpace + `)|` + bearer + `([A-Za-z0-9._-])|` + flag + `([^` + spaceChars + `:=])`)
 
 var tokens = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://([^` + spaceChars + `/?#@]*:[^` + spaceChars + `/?#@]*)@`),
@@ -37,29 +37,20 @@ var tokens = []*regexp.Regexp{
 // from the rune after each key so that the trailing value stays masked.
 func Redact(text string) string {
 	var spans [][2]int
-	word := keys.SubexpIndex("word")
 	from, next := 0, -1
 	for at := 0; at < len(text); {
 		m := keys.FindStringSubmatchIndex(text[at:])
 		if m == nil {
 			break
 		}
-		for group := 1; group < len(m)/2; group++ {
-			if m[2*group] < 0 {
-				continue
+		start := at + max(m[2], m[4], m[6])
+		if start < from || start > next {
+			from, next = start, len(text)
+			if i := strings.IndexFunc(text[start:], unicode.IsSpace); i >= 0 {
+				next = start + i
 			}
-			start, end := at+m[2*group], at+m[2*group+1]
-			if group == word {
-				if start < from || start > next {
-					from, next = start, len(text)
-					if i := strings.IndexFunc(text[start:], unicode.IsSpace); i >= 0 {
-						next = start + i
-					}
-				}
-				end = next
-			}
-			spans = append(spans, [2]int{start, end})
 		}
+		spans = append(spans, [2]int{start, next})
 		_, size := utf8.DecodeRuneInString(text[at+m[0]:])
 		at += m[0] + size
 	}
@@ -67,6 +58,9 @@ func Redact(text string) string {
 		for _, m := range pattern.FindAllStringSubmatchIndex(text, -1) {
 			spans = append(spans, [2]int{m[2], m[3]})
 		}
+	}
+	if len(spans) == 0 {
+		return text
 	}
 	slices.SortFunc(spans, func(a, b [2]int) int { return a[0] - b[0] })
 	var out strings.Builder
@@ -84,7 +78,7 @@ func Redact(text string) string {
 
 func Sanitize(text string, limit int) string {
 	text = strings.Map(func(r rune) rune {
-		if r < ' ' && r != '\n' && r != '\t' {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
 			return ' '
 		}
 		return r
