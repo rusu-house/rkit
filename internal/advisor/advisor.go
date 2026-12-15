@@ -102,7 +102,7 @@ func Run(name string, argv []string) int {
 		return 2
 	}
 	if relay {
-		fmt.Fprintln(os.Stderr, "The hook relayed your question without running the command. Treat the reply as advice.\n\n"+result)
+		fmt.Fprintln(os.Stderr, "フックはコマンドを実行せずに、質問を相談役に転送した。回答は助言として扱う。\n\n"+result)
 		return 2
 	}
 	fmt.Println(result)

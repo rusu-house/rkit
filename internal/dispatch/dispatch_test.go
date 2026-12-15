@@ -90,7 +90,7 @@ func TestDispatchRecoversAfterLateReceiptWithoutSendingTwice(t *testing.T) {
 		t.Fatalf("after timeout: %v", s)
 	}
 	id := str(w["assignment_id"])
-	if id == "" || !strings.Contains(readFile(t, filepath.Join(os.Getenv("HOME"), "prompt")), "Assignment "+id+". Read "+dir+"/run.json") {
+	if id == "" || !strings.Contains(readFile(t, filepath.Join(os.Getenv("HOME"), "prompt")), "割り当て "+id+"。Read "+dir+"/run.json") {
 		t.Fatal("prompt lacks assignment identity")
 	}
 	s["worker_session"] = object{"assignment_id": id, "session_id": "bound"}

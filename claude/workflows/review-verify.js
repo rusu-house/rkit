@@ -1,6 +1,6 @@
 export const meta = {
   name: 'review-verify',
-  description: 'Review the current diff across dimensions, then adversarially verify each significant finding',
+  description: '今の差分を複数の観点でレビューし、重要な指摘はそれぞれ反例を探して確かめる',
   whenToUse: 'コミットや PR 作成前の最終確認、コードレビューの依頼に使う。args で差分の範囲を指定できる（例: "origin/main..HEAD"。省略時は未コミットの変更）。',
   phases: [
     { title: 'Review', detail: 'バグ、セキュリティ、簡素化の観点で並行してレビュー' },

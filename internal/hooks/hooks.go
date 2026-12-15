@@ -173,7 +173,7 @@ func explain(event object) {
 	}
 	fired("pr-explain-nudge", "pr-created", urls[0], mode)
 	if mode == "on" {
-		msg := "PR " + urls[0] + " was created. While this session still holds the design intent, use the pr skill to publish a short explainer page as an Artifact and link it from the PR body. Report the URL in one line."
+		msg := "PR " + urls[0] + " が作成された。このセッションが設計の意図を覚えているうちに、pr スキルで短い解説ページを Artifact として公開し、PR の本文からリンクする。URL は 1 行で報告する。"
 		data, _ := core.EncodeJSON(object{"hookSpecificOutput": object{"hookEventName": "PostToolUse", "additionalContext": msg}}, false)
 		os.Stdout.Write(data)
 	}

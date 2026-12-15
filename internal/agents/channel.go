@@ -177,7 +177,7 @@ func rpc(req message) (bool, message) {
 			"protocolVersion": version,
 			"capabilities":    message{"experimental": message{"claude/channel": message{}}},
 			"serverInfo":      message{"name": "rkit-inbox", "version": "1.0.0"},
-			"instructions":    "This local Channel wakes a worker to check its rkit inbox.",
+			"instructions":    "このローカルの Channel は、ワーカーを起こして rkit の受信箱を確かめさせる。",
 		}
 	case "ping":
 		response["result"] = message{}

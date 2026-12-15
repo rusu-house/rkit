@@ -148,7 +148,7 @@ func probe(binary, model string) error {
 	if model != "" {
 		args = append(args, "-m", model)
 	}
-	args = append(args, "[HERDR-WORKER] Harness hook readiness probe. Do not delegate, inspect files or call other tools. Execute exactly the shell command `printf RKIT_PROBE` once, wait for its output, then reply READY.")
+	args = append(args, "[HERDR-WORKER] ハーネスのフックの動作確認。委譲、ファイルの確認、ほかのツールの呼び出しはしない。シェルのコマンド `printf RKIT_PROBE` をそのとおりに 1 回だけ実行し、出力を待ってから READY と返す。")
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "codex", args...)

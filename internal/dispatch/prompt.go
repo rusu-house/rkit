@@ -9,8 +9,8 @@ import (
 	"strings"
 )
 
-const defaultBrief = "Assignment {assignment_id}. Do not start other Herdr workers. Read {run_json} and {status_json} first. Report what you established, with evidence, and what you could not."
-const inputContract = "If a file or path this assignment names cannot be read or does not exist, do not substitute another document you guess is the target: stop, name the path and the exact error, and end with a final report that starts with BLOCKED so the coordinator can fix the input."
+const defaultBrief = "割り当て {assignment_id}。ほかの Herdr のワーカーは起動しない。最初に {run_json} と {status_json} を読む。確かめられたことを根拠と一緒に報告し、確かめられなかったことも報告する。"
+const inputContract = "この割り当てが挙げるファイルやパスが読めないか存在しないときは、対象だと推測した別の文書で代用しない。作業を止め、そのパスと正確なエラーを書き、進行役が入力を直せるように、BLOCKED で始まる最終報告で終える。"
 
 func quotedExe() (string, error) {
 	if home := os.Getenv("HOME"); filepath.IsAbs(home) {
@@ -35,9 +35,9 @@ func history(dir string) string {
 		return ""
 	}
 	var out strings.Builder
-	fmt.Fprintf(&out, "\n\nEarlier attempts on this run (%d); do not repeat their approach:\n", len(attempts))
+	fmt.Fprintf(&out, "\n\nこの run の以前の試行（%d 回）。そのやり方は繰り返さない。\n", len(attempts))
 	if n := len(attempts) - 3; n > 0 {
-		fmt.Fprintf(&out, "- %d earlier attempt(s) omitted; see %s.\n", n, filepath.Join(dir, "attempts"))
+		fmt.Fprintf(&out, "- 以前の試行のうち %d 回分は省いた。%s を参照する。\n", n, filepath.Join(dir, "attempts"))
 		attempts = attempts[n:]
 	}
 	for _, a := range attempts {
@@ -48,14 +48,14 @@ func history(dir string) string {
 				labels = append(labels, value)
 			}
 		}
-		who := fallback(strings.Join(labels, "/"), fallback(a["actor"], "unknown"))
-		summary := fallback(strings.TrimRight(str(a["summary"]), "."), "no summary recorded")
-		fmt.Fprintf(&out, "- attempt %s (%s) ended %s: %s.", compact(a["attempt"]), who, str(a["state"]), summary)
+		who := fallback(strings.Join(labels, "/"), fallback(a["actor"], "不明"))
+		summary := fallback(strings.TrimRight(str(a["summary"]), ".。"), "要約の記録なし")
+		fmt.Fprintf(&out, "- %s 回目の試行（%s）は %s で終わった: %s。", compact(a["attempt"]), who, str(a["state"]), summary)
 		if next := str(a["next_action"]); next != "" {
-			fmt.Fprintf(&out, " Recorded next action: %s.", strings.TrimRight(next, "."))
+			fmt.Fprintf(&out, " 記録された次の対応: %s。", strings.TrimRight(next, ".。"))
 		}
 		if report := str(a["report"]); report != "" {
-			fmt.Fprintf(&out, " Report: %s", report)
+			fmt.Fprintf(&out, " 報告: %s", report)
 			if data, err := os.ReadFile(report); err == nil {
 				var fields []string
 				for _, line := range strings.Split(string(data), "\n") {
@@ -64,13 +64,13 @@ func history(dir string) string {
 					}
 				}
 				if len(fields) > 0 {
-					fmt.Fprintf(&out, "\n  Report excerpt: %s", core.Sanitize(strings.Join(fields, " "), 400))
+					fmt.Fprintf(&out, "\n  報告の抜粋: %s", core.Sanitize(strings.Join(fields, " "), 400))
 				}
 			}
 		}
 		out.WriteByte('\n')
 	}
-	out.WriteString("Read those reports before acting. Start from what they observed, and where an approach produced no evidence, choose a different one rather than retrying it.\n\n")
+	out.WriteString("動く前に、それらの報告を読む。そこで確かめられたことから始め、根拠が得られなかったやり方は繰り返さず、別のやり方を選ぶ。\n\n")
 	return out.String()
 }
 
@@ -108,7 +108,7 @@ func assignmentPrompt(dir string, w, current object, role string) (string, error
 		body = strings.ReplaceAll(body, pair[0], pair[1])
 	}
 	if assignment != "" && !strings.Contains(template, "{assignment_id}") && !strings.Contains(template, assignment) {
-		body = "Assignment " + assignment + ". " + body
+		body = "割り当て " + assignment + "。" + body
 	}
 	guide := ""
 	if role == "ci-manager" {
@@ -125,10 +125,10 @@ func assignmentPrompt(dir string, w, current object, role string) (string, error
 			body += note
 		}
 	} else {
-		guide = " A hook shows you the rkit worker guide with this assignment (messaging the coordinator, asking the advisor, where you may write, the report format). If it did not arrive, run `" + exe + " worker guide " + quote(dir) + "`."
+		guide = " この割り当てと一緒に、フックが rkit のワーカー向けの手引き（進行役への連絡、相談役への質問、書き込んでよい場所、報告の形式）を表示する。届いていなければ `" + exe + " worker guide " + quote(dir) + "` を実行する。"
 	}
 	if w["private_review_copy"] == true {
-		body += "\nYou may run local tests and create temporary test outputs in this dedicated review checkout. Keep the reviewed source intact."
+		body += "\nこのレビュー専用のチェックアウトでは、手元でテストを実行し、一時的なテストの出力を作ってよい。レビュー対象のソースは変更しない。"
 	}
 	if hosts[str(w["kind"])].reviewerPrompt && role == "reviewer" && str(w["settings"]) == "" {
 		note, err := instructions("code-reviewer.md")
@@ -137,5 +137,5 @@ func assignmentPrompt(dir string, w, current object, role string) (string, error
 		}
 		body += "\n\n" + note
 	}
-	return "[HERDR-WORKER] " + body + " " + history(dir) + inputContract + guide + " The files are the source of truth; Herdr prompts are wake-up notifications only.", nil
+	return "[HERDR-WORKER] " + body + " " + history(dir) + inputContract + guide + " 正とするのはファイルで、Herdr のプロンプトは起こすための通知にすぎない。", nil
 }
