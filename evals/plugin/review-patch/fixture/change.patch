@@ -1,6 +1,6 @@
 --- a/retry.py
 +++ b/retry.py
-@@ -1,12 +1,17 @@
+@@ -1,12 +1,15 @@
  import time
  
  
