@@ -17,24 +17,24 @@ type result struct {
 	fields          obj
 }
 
-func labels(text string) []string {
-	var out []string
-	for _, line := range strings.Split(text, "\n") {
-		if label := strings.TrimLeftFunc(line, func(c rune) bool { return unicode.IsSpace(c) || strings.ContainsRune("#*_>`-", c) }); label != "" {
-			out = append(out, label)
+func readResult(report string) result {
+	label := func(line string) string {
+		return strings.TrimLeftFunc(line, func(c rune) bool { return unicode.IsSpace(c) || strings.ContainsRune("#*_>`-", c) })
+	}
+	raw, hidden := strings.Split(report, "\n"), strings.Split(core.Sanitize(report, -1), "\n")
+	var lines, shown []string
+	for i := range min(len(raw), len(hidden)) {
+		if text := label(raw[i]); text != "" {
+			lines = append(lines, text)
+			shown = append(shown, label(hidden[i]))
 		}
 	}
-	return out
-}
-
-func readResult(report string) result {
-	lines, shown := labels(report), labels(core.Sanitize(report, -1))
 	out := result{value: "unstated"}
-	if len(lines) == 0 || len(shown) == 0 {
+	if len(lines) == 0 {
 		return out
 	}
 	out.fields = obj{"verified": strings.Contains(report, "確かめたこと")}
-	for i, line := range shown {
+	for i, line := range lines {
 		if strings.Contains(line, "未検証") {
 			out.fields["unverified"] = core.Sanitize(strings.Join(shown[i:min(i+2, len(shown))], " "), 160)
 			break

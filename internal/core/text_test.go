@@ -34,4 +34,8 @@ func TestSanitizeSummary(t *testing.T) {
 	if got := Sanitize(input, -1); got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
+	lines := "run --password\n\nDEMO_D\r\n--token\n---\nAuthorization:\nBasic\nDEMO_E\n\"secret\":\n\"DEMO_F\"\n"
+	if got := Sanitize(lines, -1); strings.Count(got, "\n") != strings.Count(lines, "\n") || strings.Contains(got, "DEMO_") {
+		t.Fatalf("line breaks or values changed: %q", got)
+	}
 }
