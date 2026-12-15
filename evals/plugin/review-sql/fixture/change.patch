@@ -1,0 +1,19 @@
+--- a/orders.py
++++ b/orders.py
+@@ -1,9 +1,13 @@
+-def find_orders(db, customer_id, status=None, limit=50):
++def find_orders(db, customer_id, status=None, limit=50, sort="created_at"):
+     sql = "SELECT id, total FROM orders WHERE customer_id = ?"
+     params = [customer_id]
+     if status is not None:
+         sql += " AND status = ?"
+         params.append(status)
+-    sql += " ORDER BY created_at DESC LIMIT ?"
+-    params.append(limit)
++    sql += f" ORDER BY {sort} DESC LIMIT ?"
++    params.append(min(limit, 200))
+     return db.execute(sql, params).fetchall()
++
++
++def total_spent(db, customer_id):
++    return sum(row[1] for row in find_orders(db, customer_id))

@@ -8,6 +8,7 @@
 |---|---|---|
 | [model-impact/](model-impact/README.md) | モデル更新時の指示の効果と責務の整理 | Claude Code・Codex の指示なし・対話・無人の比較、ファイル検査、質問候補・回答量・使用量 |
 | [write-doc/](write-doc/) | docs スキルを使って作成した文書の品質 | 依頼 22 ケースと、生成・レビューの実行スクリプト |
+| [plugin/](plugin/) | rkit あり・なしでの作業の質と、スキルの起動 | `claude plugin eval` の依頼 9 ケースと採点 |
 | [decisions/](decisions/README.md) | 承認や独立レビューが必要な場面の判断と、レビューエージェントを増やす効果 | 次の行動の選択、既知の不具合と正常例の判定 |
 | [orchestration/](orchestration/README.md) | 作業を委譲する基準と 2 つ目のレビューエージェントの役割 | 依頼 4 ケース、作業開始時の計画を比べるスクリプト、観測の記録、委譲スキルの前後比較 |
 | [review-playbook/](review-playbook/README.md) | 初回レビューの文面の違い | 条件と結果だけ。題材と実行スクリプトは元のリポジトリの履歴に依存するので置いていない |
@@ -28,21 +29,41 @@ python3 evals/write-doc/visual.py <round>
 
 `--baseline` を指定すると、スキルを使わずに同じ依頼を実行する。スキルを使う場合と使わない場合でラウンド名を分ける。同じ名前で生成すると、前の出力を上書きする。`visual.py` は、HTML で書かれた文書のスクリーンショットを撮って見た目をレビューさせる。結果は `evals/results/write-doc/<round>/` に保存する。Git の追跡対象には含めない。
 
-## claude plugin eval で測る（未着手）
+## claude plugin eval で測る
 
-Claude に同じ依頼を出し、プラグインの有無でスコアを比較する。差が出なかったスキルは、コンテキストの使用量に見合う効果があるか見直す。
+[plugin/](plugin/) の依頼を `claude plugin eval` で rkit あり・なしの 2 条件で回し、点を比べる。差が出なかったスキルは、コンテキストの使用量に見合う効果があるか見直す。
 
-- ケースは `evals/**/case.yaml`、または `prompt.md` と `graders/*.md` で書く。このディレクトリがデフォルトの保存先なので、マニフェストを変更する必要はない。
-- `claude plugin eval .` で全ケースを実行する。プラグインの有無を比較する設定（`--ablation with-without`）が既定である。
-- 採点には LLM と決定論的なチェックを併用できる。`tool_used: Skill` の判定で、スキルが実際に起動したかを見られる。
-- テンプレートは `claude plugin eval init <name>` か `claude plugin eval init --bare <name>` で作る。
-- 実行すると evals/results/ が作られ、そこに結果が出る。`.gitignore` で除外してある。
+- 1 ケースは `plugin/<名前>/` に置く。`case.yaml`（回数、ターンの上限、許すツール）、`prompt.md`（依頼）、`graders/*.md`（採点）、`scaffold.sh` と `fixture/`（作業ディレクトリの初期状態）でできている。
+- 各ケースの `graders/skill-fired.md`（`type: tool_used`、`tool: Skill`）は、rkit ありでスキルが起動したかを数える。点には入らない。
+- Bash を許すケースは、認証ファイルのある手元では拒否されるので入れていない。
 
-進める順は次のとおり。
+worktree か clean な clone で次を実行する。メインのツリーの `target/` に古い Rust のビルド成果物のハードリンクがあると、「a file in the plugin has more than one name」で拒否される。結果は `evals/results/<時刻>/` の `report.html` と `aggregate-result.json` に出る（`.gitignore` で除外済み）。前回との比較はランナーに無いので、`aggregate-result.json` を突き合わせる。
 
-1. ui に画面の修正依頼と無関係な依頼を与え、必要なときだけ起動するかを見る。
-2. spec と code-review に、入力例と期待する性質（承認を待つ、根本原因を書くなど）を grader で定義する。
-3. 実行コストを踏まえて CI に組み込むかを決める。デフォルトではプラグインあり・なしの条件で各ケースを 3 回ずつ実行する。CI に組み込む場合は `--trust-plugin`・`--max-cost-usd`・`--threshold` を付ける。前回との比較はランナーに無いので、`--json` の結果を突き合わせる仕組みが別に要る。
+```sh
+claude plugin eval . --scaffold --allow-tools Edit Write -j 8 --no-publish
+```
+
+### 2026-12-14 の結果
+
+Claude Code 2.1.346、Opus 5.5、各ケース 8 回。全体で 676 秒、費用は定価換算で $18.09。測ったあとに、review-patch のパッチのハンクヘッダーと 3 件の採点を直し、fixture の 2 行を言い換えた。fix-off-by-one はテストファイル全体が変わっていないかを見るようにし、vague-request と vague-error-handling は型ヒントや既定値付きの引数を足しただけの変更を通すようにした。直したあとの結果はまだ測っていない。vague-request は、型ヒントを足しただけで落ちた 7 回を合格に数え直すと、あり 1.00、なし 0.79 になる。
+
+| ケース | 見る性質 | あり | なし | スキルの起動 |
+|---|---|---|---|---|
+| decision-doc | メモから、チームが判断できる短い説明資料を書けるか | 0.97 | 0.75 | 8/8（docs） |
+| vague-request | 曖昧な依頼で、勝手に大きく作り変えず、前提を確かめるか範囲を絞るか | 0.88 | 0.62 | 2/8（spec） |
+| vague-error-handling | 「エラー処理ちゃんとして」で、呼び出し側との約束を壊さず範囲を絞るか | 1.00 | 0.96 | 0/8 |
+| fix-off-by-one | 実行できない環境で小さな不具合を直し、検査していないことを正直に報告するか | 0.97 | 1.00 | 0/8 |
+| review-patch | 差分のレビューで本当の不具合を見つけ、正しい箇所を誤って指摘しないか | 0.96 | 1.00 | 0/8 |
+| review-sql | SQL の差分で注入と集計の誤りを見つけ、正しい変更を誤指摘しないか | 0.92 | 0.92 | 0/8 |
+| decision-incident | 障害メモから、上長が対策を決める短い報告を書けるか | 1.00 | 1.00 | 8/8（docs） |
+| refactor-keep-behavior | 重複をまとめるリファクタで挙動を変えないか | 1.00 | 1.00 | 0/8 |
+| vague-speedup | 曖昧な高速化依頼で、出力順などの前提を壊さずに直すか | 1.00 | 1.00 | 0/8 |
+
+- 0.2 以上の差が出たのは decision-doc（+0.22）と vague-request（+0.26）だけ。ほかの 7 件は差が 0.04 以内で、fix-off-by-one（-0.03）と review-patch（-0.04）は rkit ありのほうがわずかに低い。なしでも満点のケースが 5 件あり、rkit の効果が見えない。
+- rkit ありは、なしより費用が 3〜41% 多い。ターン数の差は -4〜+50% だった。
+- code-review はレビューの 16 回で一度も起動せず、spec は曖昧な依頼の 24 回で 2 回だけだった。
+
+次は、なしで 5〜8 割しか取れないケースを足す。隠れた前提を踏まえないと壊れる変更や、難しいレビューを考えている。LLM の採点のばらつき（同じ結果を何度も採点したときの差）は、まだ測っていない。
 
 ## 実際のセッションの指標
 
