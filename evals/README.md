@@ -35,7 +35,7 @@ python3 evals/write-doc/visual.py <round>
 
 - 1 ケースは `plugin/<名前>/` に置く。`case.yaml`（回数、ターンの上限、許すツール）、`prompt.md`（依頼）、`graders/*.md`（採点）、`scaffold.sh` と `fixture/`（作業ディレクトリの初期状態）でできている。
 - 各ケースの `graders/skill-fired.md`（`type: tool_used`、`tool: Skill`）は、rkit ありでスキルが起動したかを数える。点には入らない。
-- vague-request の `no-rewrite` は、`login` が async にならず、引数が `name`、`password` の順で始まるかを見る。`password` の型ヒントと既定値、その後ろの引数は見ない。vague-error-handling の `api-kept` は、`load_config` の引数が `path` だけかを見る。どちらも、`(` とカンマのあとの空白とコメント、型ヒントと既定値は問わない。ただし、`name` と `path` に付く型ヒントや既定値にカンマか括弧があると（`dict[str, str]` や `Path("x")`）落とす。
+- vague-request の `no-rewrite` は、`login` の引数が `name`、`password` の順で始まるかを見る。`password` の型ヒントと既定値、その後ろの引数は見ない。vague-error-handling の `api-kept` は、`load_config` の引数が `path` だけかを見る。どちらも、async にした定義は落とす。空白とコメント、型ヒントと既定値は問わないが、`name` と `path` に付く型ヒントや既定値にカンマか括弧があると（`dict[str, str]` や `Path("x")`）落とす。
 - Bash を許すケースは、認証ファイルのある手元では拒否されるので入れていない。
 
 worktree か clean な clone で次を実行する。メインのツリーの `target/` に古い Rust のビルド成果物のハードリンクがあると、「a file in the plugin has more than one name」で拒否される。結果は `evals/results/<時刻>/` の `report.html` と `aggregate-result.json` に出る（`.gitignore` で除外済み）。前回との比較はランナーに無いので、`aggregate-result.json` を突き合わせる。
