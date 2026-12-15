@@ -1,6 +1,7 @@
 package run
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -89,8 +90,11 @@ func (h workerHook) finishWork(s obj, report, path string) (stopResult, error) {
 	}
 	key := OutcomeKey(s)
 	early := contract && report != "" && stated.value == "unstated" && s["state"] == "running"
-	if n := continued(s, key); early && n < continueLimit {
-		s["stop_continued"] = obj{"key": key, "count": n + 1}
+	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(strings.TrimSpace(report))))
+	last := object(s["stop_continued"])
+	repeated := last["key"] == key && last["report"] == digest
+	if n := continued(s, key); early && n < continueLimit && !repeated {
+		s["stop_continued"] = obj{"key": key, "count": n + 1, "report": digest}
 		s["outcome_prompted"] = key
 		fired("worker-stop", "early-stop", filepath.Base(h.dir), "on")
 		if err := save(h.dir, s); err != nil {

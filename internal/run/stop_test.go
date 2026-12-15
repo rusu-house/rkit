@@ -1,6 +1,7 @@
 package run
 
 import (
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -33,8 +34,9 @@ func boundWorker(t *testing.T, role, message string) (workerHook, string) {
 }
 
 func TestEarlyStopContinuesUpToLimit(t *testing.T) {
-	h, dir := boundWorker(t, "implementer", "テストを 3 件直した。次は README の手順を更新する。")
+	h, dir := boundWorker(t, "implementer", "")
 	for i := 1; i <= continueLimit; i++ {
+		h.data["last_assistant_message"] = fmt.Sprintf("テストを %d 件直した。次は README の手順を更新する。", i)
 		if code := h.stop(); code != 2 {
 			t.Fatalf("stop %d: exit %d, want 2", i, code)
 		}
@@ -43,6 +45,7 @@ func TestEarlyStopContinuesUpToLimit(t *testing.T) {
 			t.Fatalf("stop %d: %v %v", i, s, err)
 		}
 	}
+	h.data["last_assistant_message"] = "テストを 4 件直した。次は README の手順を更新する。"
 	if code := h.stop(); code != 0 {
 		t.Fatalf("stop after the limit: exit %d, want 0", code)
 	}
@@ -52,10 +55,11 @@ func TestEarlyStopContinuesUpToLimit(t *testing.T) {
 }
 
 func TestEarlyStopHandsOffAtLimitWithoutHookFlag(t *testing.T) {
-	h, dir := boundWorker(t, "implementer", "テストを 3 件直した。次は README の手順を更新する。")
+	h, dir := boundWorker(t, "implementer", "")
 	h.data["stop_hook_active"] = false
 	var codes []int
-	for range continueLimit + 1 {
+	for i := range continueLimit + 1 {
+		h.data["last_assistant_message"] = fmt.Sprintf("テストを %d 件直した。次は README の手順を更新する。", i+1)
 		codes = append(codes, h.stop())
 	}
 	if want := []int{2, 2, 2, 0}; !slices.Equal(codes, want) {
@@ -63,6 +67,18 @@ func TestEarlyStopHandsOffAtLimitWithoutHookFlag(t *testing.T) {
 	}
 	if s, err := status(dir); err != nil || s["state"] != "blocked" {
 		t.Fatalf("not handed off after the limit: %v %v", s, err)
+	}
+}
+
+func TestRepeatedReportIsHandedOff(t *testing.T) {
+	h, dir := boundWorker(t, "implementer", "権限により書き込みを拒否された。人の承認を待っている。")
+	h.data["stop_hook_active"] = false
+	codes := []int{h.stop(), h.stop()}
+	if want := []int{2, 0}; !slices.Equal(codes, want) {
+		t.Fatalf("exit codes %v, want %v", codes, want)
+	}
+	if s, err := status(dir); err != nil || s["state"] != "blocked" || continued(s, OutcomeKey(s)) != 1 {
+		t.Fatalf("%v %v", s, err)
 	}
 }
 
