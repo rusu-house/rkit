@@ -23,7 +23,7 @@ const (
 	bearer     = `bearer` + space + `+`
 )
 
-var keys = regexp.MustCompile(`(?i)(?:` + auth + "|" + named + `)(` + nonSpace + `)|` + bearer + `([A-Za-z0-9._-])|` + flag + `([^` + spaceChars + `:=])`)
+var keys = regexp.MustCompile(`(?i)(?:` + auth + "|" + named + `)` + nonSpace + `|` + bearer + `[A-Za-z0-9._-]|` + flag + `[^` + spaceChars + `:=]`)
 
 var tokens = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://([^` + spaceChars + `/?#@]*:[^` + spaceChars + `/?#@]*)@`),
@@ -39,11 +39,12 @@ func Redact(text string) string {
 	var spans [][2]int
 	from, next := 0, -1
 	for at := 0; at < len(text); {
-		m := keys.FindStringSubmatchIndex(text[at:])
+		m := keys.FindStringIndex(text[at:])
 		if m == nil {
 			break
 		}
-		start := at + max(m[2], m[4], m[6])
+		_, last := utf8.DecodeLastRuneInString(text[at : at+m[1]])
+		start := at + m[1] - last
 		if start < from || start > next {
 			from, next = start, len(text)
 			if i := strings.IndexFunc(text[start:], unicode.IsSpace); i >= 0 {
