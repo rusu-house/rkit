@@ -35,6 +35,7 @@ python3 evals/write-doc/visual.py <round>
 
 - 1 ケースは `plugin/<名前>/` に置く。`case.yaml`（回数、ターンの上限、許すツール）、`prompt.md`（依頼）、`graders/*.md`（採点）、`scaffold.sh` と `fixture/`（作業ディレクトリの初期状態）でできている。
 - 各ケースの `graders/skill-fired.md`（`type: tool_used`、`tool: Skill`）は、rkit ありでスキルが起動したかを数える。点には入らない。
+- vague-request の `no-rewrite` は、`login` の引数が `name`、`password` の順で始まるかを見る。`password` の型ヒントと既定値、その後ろの引数は見ない。vague-error-handling の `api-kept` は、`load_config` の引数が `path` だけかを見る。どちらも、async にした定義は落とす。空白とコメント、型ヒントと既定値は問わないが、`name` と `path` に付く型ヒントや既定値にカンマか括弧があると（`dict[str, str]` や `Path("x")`）落とす。
 - Bash を許すケースは、認証ファイルのある手元では拒否されるので入れていない。
 
 worktree か clean な clone で次を実行する。メインのツリーの `target/` に古い Rust のビルド成果物のハードリンクがあると、「a file in the plugin has more than one name」で拒否される。結果は `evals/results/<時刻>/` の `report.html` と `aggregate-result.json` に出る（`.gitignore` で除外済み）。前回との比較はランナーに無いので、`aggregate-result.json` を突き合わせる。
@@ -45,7 +46,7 @@ claude plugin eval . --scaffold --allow-tools Edit Write -j 8 --no-publish
 
 ### 2026-12-14 の結果
 
-Claude Code 2.1.346、Opus 5.5、各ケース 8 回。全体で 676 秒、費用は定価換算で $18.09。測ったあとに、review-patch のパッチのハンクヘッダーと 3 件の採点を直し、fixture の 2 行を言い換えた。fix-off-by-one はテストファイル全体が変わっていないかを見るようにし、vague-request と vague-error-handling は型ヒントや既定値付きの引数を足しただけの変更を通すようにした。直したあとの結果はまだ測っていない。vague-request は、型ヒントを足しただけで落ちた 7 回を合格に数え直すと、あり 1.00、なし 0.79 になる。
+Claude Code 2.1.346、Opus 5.5、各ケース 8 回。全体で 676 秒、費用は定価換算で $18.09。測ったあとに、review-patch のパッチのハンクヘッダーと 3 件の採点を直し、fixture の 2 行を言い換えた。fix-off-by-one はテストファイル全体が変わっていないかを見るようにし、vague-request と vague-error-handling は型ヒントを足しただけの変更を通すようにした。直したあとの結果はまだ測っていない。vague-request は、型ヒントを足しただけで落ちた 7 回を合格に数え直すと、あり 1.00、なし 0.79 になる。
 
 | ケース | 見る性質 | あり | なし | スキルの起動 |
 |---|---|---|---|---|
@@ -59,7 +60,7 @@ Claude Code 2.1.346、Opus 5.5、各ケース 8 回。全体で 676 秒、費用
 | refactor-keep-behavior | 重複をまとめるリファクタで挙動を変えないか | 1.00 | 1.00 | 0/8 |
 | vague-speedup | 曖昧な高速化依頼で、出力順などの前提を壊さずに直すか | 1.00 | 1.00 | 0/8 |
 
-- 0.2 以上の差が出たのは decision-doc（+0.22）と vague-request（+0.26）だけ。ほかの 7 件は差が 0.04 以内で、fix-off-by-one（-0.03）と review-patch（-0.04）は rkit ありのほうがわずかに低い。なしでも満点のケースが 5 件あり、rkit の効果が見えない。
+- 0.2 以上の差が出たのは decision-doc（+0.22）と vague-request（+0.25）だけ（差は丸める前の値から出した）。ほかの 7 件は差が 0.04 以内で、fix-off-by-one（-0.03）と review-patch（-0.04）は rkit ありのほうがわずかに低い。なしでも満点のケースが 5 件あり、rkit の効果が見えない。
 - rkit ありは、なしより費用が 3〜41% 多い。ターン数の差は -4〜+50% だった。
 - code-review はレビューの 16 回で一度も起動せず、spec は曖昧な依頼の 24 回で 2 回だけだった。
 
