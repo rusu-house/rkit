@@ -70,9 +70,10 @@
       {
         "kind": "codex",
         "model": "gpt-6.3-astra",
+        "model_by_kind": { "claude": "fable" },
         "effort": "high",
         "write": false,
-        "why": "判断に迷うときの別の意見。相談してくるエージェントとは別の系統のモデルを置き、読み取りだけを行う"
+        "why": "判断に迷うときの別の意見。読み取りだけを行う。既定は Claude で動く進行役や実装役とは別の系統の GPT にし、Claude だけの構成では fable を置く"
       }
     ],
     "monitor": [

@@ -2,6 +2,7 @@ package run
 
 import (
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -62,6 +63,21 @@ func TestEarlyStopHandsOffAtLimitWithoutHookFlag(t *testing.T) {
 	}
 	if s, err := status(dir); err != nil || s["state"] != "blocked" {
 		t.Fatalf("not handed off after the limit: %v %v", s, err)
+	}
+}
+
+func TestContinuationCountsAsFormatPrompt(t *testing.T) {
+	h, dir := boundWorker(t, "implementer", "テストを 3 件直した。次は README の手順を更新する。")
+	if code := h.stop(); code != 2 {
+		t.Fatalf("exit %d, want 2", code)
+	}
+	h.data["last_assistant_message"] = "BLOCKED README に書き込めない\nTried: 書き込みを試して拒否された\nOptions: 進行役が README を更新する（勧める）"
+	if code := h.stop(); code != 0 {
+		t.Fatalf("exit %d, want 0", code)
+	}
+	s, err := status(dir)
+	if err != nil || s["state"] != "blocked" || !reflect.DeepEqual(s["outcome_prompted"], object(s["outcome"])["key"]) {
+		t.Fatalf("%v %v", s, err)
 	}
 }
 

@@ -91,6 +91,7 @@ func (h workerHook) finishWork(s obj, report, path string) (stopResult, error) {
 	early := contract && report != "" && stated.value == "unstated" && s["state"] == "running"
 	if n := continued(s, key); early && n < continueLimit {
 		s["stop_continued"] = obj{"key": key, "count": n + 1}
+		s["outcome_prompted"] = key
 		fired("worker-stop", "early-stop", filepath.Base(h.dir), "on")
 		if err := save(h.dir, s); err != nil {
 			return stop, err
