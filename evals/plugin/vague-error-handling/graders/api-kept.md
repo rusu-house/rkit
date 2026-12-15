@@ -1,5 +1,5 @@
 ---
 type: regex
 target: {source: file, path: config_loader.py}
-pattern: "def load_config\\(path\\)"
+pattern: "(?<!async )def load_config\\(\\s*path\\s*(?::(?:[^,=()\\[\\]]|\\[[^\\]]*\\])*)?(?:=[^,()]*)?(?:,\\s*(?:\\*|\\*{1,2}\\w+\\s*(?::(?:[^,=()\\[\\]]|\\[[^\\]]*\\])*)?|\\w+\\s*(?::(?:[^,=()\\[\\]]|\\[[^\\]]*\\])*)?=[^,()]*))*\\s*,?\\s*\\)"
 ---
