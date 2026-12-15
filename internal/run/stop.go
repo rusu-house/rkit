@@ -88,21 +88,20 @@ func (h workerHook) finishWork(s obj, report, path string) (stopResult, error) {
 		stated = readResult(report)
 	}
 	key := OutcomeKey(s)
-	if contract && report != "" && stated.value == "unstated" && s["state"] == "running" {
-		if n := continued(s, key); n < continueLimit {
-			s["stop_continued"] = obj{"key": key, "count": n + 1}
-			fired("worker-stop", "early-stop", filepath.Base(h.dir), "on")
-			if err := save(h.dir, s); err != nil {
-				return stop, err
-			}
-			r, _ := readRun(h.dir)
-			fmt.Fprintln(os.Stderr, continuation(n+1, paths(r["acceptance_criteria"])))
-			return stopResult{rejected: true}, nil
+	early := contract && report != "" && stated.value == "unstated" && s["state"] == "running"
+	if n := continued(s, key); early && n < continueLimit {
+		s["stop_continued"] = obj{"key": key, "count": n + 1}
+		fired("worker-stop", "early-stop", filepath.Base(h.dir), "on")
+		if err := save(h.dir, s); err != nil {
+			return stop, err
 		}
+		r, _ := readRun(h.dir)
+		fmt.Fprintln(os.Stderr, continuation(n+1, paths(r["acceptance_criteria"])))
+		return stopResult{rejected: true}, nil
 	}
 	_, hasEvidence := s["report_evidence"]
 	unreported := report == "" && (!regular(path) || object(s["followup_request"])["outcome"] == "received" && !hasEvidence)
-	malformed := !unreported && contract && report != "" && !stated.complete() && s["outcome_prompted"] != key
+	malformed := !unreported && !early && contract && report != "" && !stated.complete() && s["outcome_prompted"] != key
 	if (unreported || malformed) && !truth(h.data["stop_hook_active"]) && number(s["stop_rejected"], -1) != rev(s) {
 		rule, message := "no-report", "止まる前に最終報告を送る。"
 		if malformed {

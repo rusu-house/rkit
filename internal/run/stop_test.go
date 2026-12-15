@@ -2,6 +2,7 @@ package run
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -49,6 +50,21 @@ func TestEarlyStopContinuesUpToLimit(t *testing.T) {
 	}
 }
 
+func TestEarlyStopHandsOffAtLimitWithoutHookFlag(t *testing.T) {
+	h, dir := boundWorker(t, "implementer", "テストを 3 件直した。次は README の手順を更新する。")
+	h.data["stop_hook_active"] = false
+	var codes []int
+	for range continueLimit + 1 {
+		codes = append(codes, h.stop())
+	}
+	if want := []int{2, 2, 2, 0}; !slices.Equal(codes, want) {
+		t.Fatalf("exit codes %v, want %v", codes, want)
+	}
+	if s, err := status(dir); err != nil || s["state"] != "blocked" {
+		t.Fatalf("not handed off after the limit: %v %v", s, err)
+	}
+}
+
 func TestFinalReportStopsWithoutContinuation(t *testing.T) {
 	h, dir := boundWorker(t, "implementer", "DONE 受け入れ基準を満たした\ngo test ./... は終了コード 0")
 	if code := h.stop(); code != 0 {
@@ -61,7 +77,8 @@ func TestFinalReportStopsWithoutContinuation(t *testing.T) {
 
 func TestContinuationNamesCriteria(t *testing.T) {
 	first := continuation(1, []string{"go test ./...", "README の手順を更新する"})
-	if !strings.Contains(first, "1) go test ./...") || !strings.Contains(first, "2) README の手順を更新する") || strings.Contains(first, "最後") {
+	if !strings.Contains(first, "1) go test ./...") || !strings.Contains(first, "2) README の手順を更新する") || strings.Contains(first, "最後") ||
+		!strings.Contains(first, "作業を続けずに、その理由を書いた最終報告を BLOCKED か PARTIAL で始めて送り直す") {
 		t.Fatal(first)
 	}
 	if last := continuation(continueLimit, nil); !strings.Contains(last, "これが最後") || !strings.Contains(last, "DONE") {

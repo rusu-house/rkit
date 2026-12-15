@@ -8,6 +8,6 @@
     "migrator": "codex",
     "reviewers": ["codex"],
     "ci-manager": "codex",
-    "advisor": {"agent": "codex", "model": "gpt-6.2-astra", "effort": "high"}
+    "advisor": {"agent": "codex", "model": "gpt-6.3-astra", "effort": "high"}
   }
 }

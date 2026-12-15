@@ -19,8 +19,11 @@ func TestGuideAsksForSplitParts(t *testing.T) {
 		if strings.Contains(text, "進行役が割り当てられるようにする") != (want != "") || !strings.Contains(text, want) {
 			t.Fatalf("%s:\n%s", role, text)
 		}
-		if !strings.Contains(text, "手番の終え方") {
+		if !strings.Contains(text, "手番の終え方") || strings.Contains(text, "%!") {
 			t.Fatalf("%s: turn ending missing\n%s", role, text)
+		}
+		if strings.Contains(text, "相談役") == (role == "ci-manager") {
+			t.Fatalf("%s: advisor mention does not match the role\n%s", role, text)
 		}
 	}
 }
