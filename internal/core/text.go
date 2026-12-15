@@ -78,12 +78,17 @@ func Redact(text string) string {
 
 func Sanitize(text string, limit int) string {
 	text = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+		if r < ' ' && r != '\n' && r != '\t' {
 			return ' '
 		}
 		return r
 	}, text)
-	text = Redact(text)
+	text = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+			return ' '
+		}
+		return r
+	}, Redact(text))
 	for i := range text {
 		if limit == 0 {
 			return text[:i]

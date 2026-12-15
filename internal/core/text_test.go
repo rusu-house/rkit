@@ -38,6 +38,15 @@ func TestSanitizeSummary(t *testing.T) {
 	if got := Sanitize(lines, -1); strings.Count(got, "\n") != strings.Count(lines, "\n") || strings.Contains(got, "DEMO_") {
 		t.Fatalf("line breaks or values changed: %q", got)
 	}
+	for input, want := range map[string]string{
+		"password=abc\x7fHIDDEN ok\x7f":     "password=[REDACTED] ok ",
+		"password=abc\u009bHIDDEN ok\u009b": "password=[REDACTED] ok ",
+		"password\x01=\x01HIDDEN ok\t\n":    "password = [REDACTED] ok\t\n",
+	} {
+		if got := Sanitize(input, -1); got != want {
+			t.Errorf("Sanitize(%q) = %q, want %q", input, got, want)
+		}
+	}
 }
 
 func TestRedactChainedKeys(t *testing.T) {
