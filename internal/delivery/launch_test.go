@@ -64,10 +64,10 @@ func TestAdapterProfiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("RKIT_ROOT", root)
-	for _, tc := range []struct{ name, install, lead, implement, review string }{
-		{"codex", "codex", "codex", "codex", "codex"},
-		{"claude", "claude", "claude", "claude", "claude"},
-		{"mixed", "claude codex", "claude", "codex", "codex claude"},
+	for _, tc := range []struct{ name, install, lead, implement, review, advise, adviser string }{
+		{"codex", "codex", "codex", "codex", "codex", "codex", "gpt-6.3-astra"},
+		{"claude", "claude", "claude", "claude", "claude", "claude", "fable"},
+		{"mixed", "claude codex", "claude", "codex", "codex claude", "codex", "gpt-6.3-astra"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("RKIT_CONFIG", filepath.Join(root, "examples", tc.name+".json"))
@@ -94,6 +94,8 @@ func TestAdapterProfiles(t *testing.T) {
 					want = tc.implement
 				case "review":
 					want = tc.review
+				case "advise":
+					want = tc.advise
 				}
 				var got []string
 				for _, seat := range seats {
@@ -101,6 +103,9 @@ func TestAdapterProfiles(t *testing.T) {
 				}
 				if strings.Join(got, " ") != want {
 					t.Errorf("%s: got %v, want %s", profile, got, want)
+				}
+				if profile == "advise" && (len(seats) != 1 || str(seats[0]["model"]) != tc.adviser || str(seats[0]["effort"]) != "high") {
+					t.Errorf("advise: got %v, want %s high", seats, tc.adviser)
 				}
 			}
 		})

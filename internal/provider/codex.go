@@ -31,12 +31,16 @@ func (q Question) codex() (string, string, error) {
 	if err := os.Remove(reply); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", "", err
 	}
-	session, input := q.Session, q.Message
+	session := q.Session
 	argv := []string{"exec"}
 	if session != "" {
 		argv = append(argv, "resume")
-	} else {
-		input = q.Prompt + "\n\n" + input
+	} else if q.Prompt != "" {
+		instructions, err := core.EncodeJSON(q.Prompt, false)
+		if err != nil {
+			return "", "", err
+		}
+		argv = append(argv, "-c", "developer_instructions="+strings.TrimSpace(string(instructions)))
 	}
 	root, _ := core.EncodeJSON(q.Cwd, false)
 	path := strings.TrimSpace(string(root))
@@ -51,7 +55,7 @@ func (q Question) codex() (string, string, error) {
 	if session != "" {
 		argv = append(argv, session)
 	}
-	out, err := q.invoke(append(argv, "-"), input)
+	out, err := q.invoke(append(argv, "-"), q.Message)
 	if err != nil {
 		return "", "", err
 	}

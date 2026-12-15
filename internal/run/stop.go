@@ -1,6 +1,7 @@
 package run
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -88,11 +89,26 @@ func (h workerHook) finishWork(s obj, report, path string) (stopResult, error) {
 		stated = readResult(report)
 	}
 	key := OutcomeKey(s)
+	early := contract && report != "" && stated.value == "unstated" && s["state"] == "running"
+	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(strings.TrimSpace(report))))
+	last := object(s["stop_continued"])
+	repeated := last["key"] == key && last["report"] == digest
+	if n := continued(s, key); early && n < continueLimit && !repeated {
+		s["stop_continued"] = obj{"key": key, "count": n + 1, "report": digest}
+		s["outcome_prompted"] = key
+		fired("worker-stop", "early-stop", filepath.Base(h.dir), "on")
+		if err := save(h.dir, s); err != nil {
+			return stop, err
+		}
+		r, _ := readRun(h.dir)
+		fmt.Fprintln(os.Stderr, continuation(n+1, paths(r["acceptance_criteria"])))
+		return stopResult{rejected: true}, nil
+	}
 	_, hasEvidence := s["report_evidence"]
 	unreported := report == "" && (!regular(path) || object(s["followup_request"])["outcome"] == "received" && !hasEvidence)
-	malformed := !unreported && contract && report != "" && !stated.complete() && s["outcome_prompted"] != key
+	malformed := !unreported && !early && contract && report != "" && !stated.complete() && s["outcome_prompted"] != key
 	if (unreported || malformed) && !truth(h.data["stop_hook_active"]) && number(s["stop_rejected"], -1) != rev(s) {
-		rule, message := "no-report", "Submit a final report before stopping."
+		rule, message := "no-report", "止まる前に最終報告を送る。"
 		if malformed {
 			rule, message = "report-format", stated.prompt()
 			s["outcome_prompted"] = key

@@ -74,9 +74,39 @@ func readResult(report string) result {
 func (r result) complete() bool { return r.value != "unstated" && len(r.missing) == 0 }
 func (r result) prompt() string {
 	if r.value == "unstated" {
-		return "The final report does not say how the work ended. Resend it. " + reportFormat
+		return "最終報告に、作業がどう終わったかが書かれていない。報告を送り直す。" + reportFormat
 	}
-	return fmt.Sprintf("Before you stop as %s: if you have not tried a different approach or asked the advisor, do that now and continue. Otherwise resend the report with a line starting with %s. %s", strings.ToUpper(r.value), strings.Join(r.missing, " and one starting with "), reportFormat)
+	return fmt.Sprintf("%s で止まる前に: 別のやり方を試していないか、相談役に聞いていないなら、それをしてから続ける。試したうえで止まるなら、%s で始まる行を加えて報告を送り直す。%s", strings.ToUpper(r.value), strings.Join(r.missing, " で始まる行と "), reportFormat)
+}
+
+const continueLimit = 3
+
+func continued(s obj, key string) int {
+	c := object(s["stop_continued"])
+	if c["key"] != key {
+		return 0
+	}
+	return int(number(c["count"], 0))
+}
+
+func continuation(n int, criteria []string) string {
+	var b strings.Builder
+	b.WriteString("ツールを呼ばないメッセージで手番が終わった。このメッセージは途中の報告として扱い、完了とはみなさない。")
+	if len(criteria) > 0 {
+		b.WriteString("run.json の受け入れ基準:")
+		for i, c := range criteria[:min(len(criteria), 5)] {
+			fmt.Fprintf(&b, " %d) %s", i+1, core.Sanitize(c, 200))
+		}
+		if len(criteria) > 5 {
+			fmt.Fprintf(&b, " ほか %d 件", len(criteria)-5)
+		}
+		b.WriteString("。")
+	}
+	b.WriteString("満たしていない基準が残っていて、何にも止められていなければ、そのまま続ける。権限による拒否や人の判断待ちのように、自分では解けない理由で止まっているなら、作業を続けずに、その理由を書いた最終報告を BLOCKED か PARTIAL で始めて送り直す。すべて満たしたら最終報告を送る。")
+	if n >= continueLimit {
+		b.WriteString("自動で続きを促すのはこれが最後なので、次にツールを呼ばずに手番を終えるときは最終報告の形で送る。")
+	}
+	return b.String() + reportFormat
 }
 func (r result) handoff() (string, string) {
 	switch r.value {

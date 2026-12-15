@@ -16,12 +16,12 @@
 |---|---|---|---|
 | `plan` | claude / opus / xhigh | 不可 | 仕様の足りない作業の範囲を決める。このレーンは推測せず質問する |
 | `integrate` | claude / opus / xhigh | 不可 | ワーカーの報告をまとめ、受け入れを判断する |
-| `investigate` | claude / opus / xhigh | 不可 | 範囲を限った読み取り専用の調査（リグレッション、ログ、差分） |
-| `implement` | claude / opus / high | 可 | 仕様が決まった変更を作る |
-| `migrate` | claude / opus / high | 可 | 出力を次の入力に渡す、端末操作の多い一連の作業 |
-| `review` | **2 人一組**: claude/opus + codex/sol | 不可 | 1 つの差分を 2 つのモデルで見る |
+| `investigate` | claude / opus / medium | 不可 | 範囲を限った読み取り専用の調査（リグレッション、ログ、差分） |
+| `implement` | claude / opus / medium | 可 | 仕様が決まった変更を作る |
+| `migrate` | claude / opus / medium | 可 | 出力を次の入力に渡す、端末操作の多い一連の作業 |
+| `review` | **2 人一組**: claude/opus + codex/gpt-6.3-astra | 不可 | 1 つの差分を 2 つのモデルで見る |
 | `monitor` | claude / haiku / effort の指定なし | 不可 | 失敗した CI ジョブの、範囲を限った読み取り専用の診断（CI の経路） |
-| `advise` | claude / fable / high | 不可 | 相談役の枠。ペインには起動せず、`rkit advisor ask` で呼ぶ |
+| `advise` | codex / gpt-6.3-astra / high | 不可 | 相談役の枠。ペインには起動せず、`rkit advisor ask` で呼ぶ。Claude だけの構成では claude / fable / high |
 
 表はレジストリの既定値である。ゲートの対象になるレビューは `review` から始め、選ばれたレビューエージェントとその報告が同じ差分に紐づいたままになるようにする。
 

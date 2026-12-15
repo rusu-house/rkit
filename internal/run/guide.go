@@ -11,7 +11,13 @@ import (
 	"time"
 )
 
-const reportFormat = "Start your final message with DONE, PARTIAL or BLOCKED on the first line. DONE means the acceptance criteria in run.json are met. PARTIAL and BLOCKED need a line starting with Tried: (what you attempted) and one starting with Options: (ways forward, naming the one you recommend)."
+const reportFormat = "最終メッセージの 1 行目を DONE、PARTIAL、BLOCKED のどれかで始める。DONE は run.json の受け入れ基準を満たしたことを表す。PARTIAL と BLOCKED は、残りの作業が自分では解けない理由（権限や書き込み範囲、読めない入力、進行役や人の判断、外部の障害）で止まっているときに使い、Tried:（試したこと）で始まる行と Options:（進め方の案。勧める案を名指しする）で始まる行を入れる。"
+const turnEnding = `手番の終え方: ツールを呼ばないメッセージを送ると手番が終わり、続きを頼まれるまで作業は止まる。割り当てが残っているあいだは、次の 4 つの形で手番を終えない。
+  1. やったことを長くまとめ、次にやることを予告して、ツールを呼ばずに終える。予告したことが始まらない。
+  2. ほかの進め方がよければ言ってほしい、と続けてよいかを尋ねる。その返事は来ない。
+  3. どれも残りの作業を止めていないのに、決めてほしいことを並べる。
+  4. 手番が長くなった、区切りがついた、という理由で報告に切り替える。
+途中経過や、決まっていない点への勧めは書いてよい。ただし次のツール呼び出しと同じメッセージに書き、返事に依存しない作業を続ける。進め方を変えるよう促す文や、待つと申し出る文を書きかけたら、消して次の作業をする。選んだやり方で行き詰まったら、%s。止まってよいのは、進行役の返事がないと何も進められないときと、止めているものが意図して守られているとき（権限やサンドボックスによる拒否など）だけ。危険な操作や取り消せない操作の確認は、この指示より優先する。`
 const guideUsage = "Usage: rkit worker guide DIR"
 
 func env(key, fallback string) string {
@@ -75,48 +81,48 @@ func scopeLines(scope obj) []string {
 	}
 	write := strings.Join(paths(scope["write"]), ", ")
 	if write == "" {
-		write = "nowhere. Put everything in your final message."
+		write = "なし。成果はすべて最終メッセージに書く。"
 	}
-	lines := []string{"Where you work:", "  write: " + write}
+	lines := []string{"作業できる範囲:", "  書き込み: " + write}
 	var refused []string
 	if guarded := paths(scope["guarded"]); len(guarded) > 0 {
-		refused = append(refused, "writes to "+strings.Join(guarded, ", "))
+		refused = append(refused, strings.Join(guarded, ", ")+" への書き込み")
 	}
 	for _, item := range [][3]string{
-		{"secrets", "refused", "credentials and .env files"},
-		{"secrets", "credentials", "credentials, and .env files inside the trees you were given"},
-		{"network", "closed", "network from commands"},
-		{"network", "registries", "network from commands, except to the hosts opened for them"},
-		{"publish", "refused", "gh and git push"},
+		{"secrets", "refused", "認証情報と .env ファイル"},
+		{"secrets", "credentials", "認証情報と、渡されたツリーの中の .env ファイル"},
+		{"network", "closed", "コマンドからのネットワーク"},
+		{"network", "registries", "コマンドからのネットワーク（開けてあるホストへの接続を除く）"},
+		{"publish", "refused", "gh と git push"},
 	} {
 		if scope[item[0]] == item[1] {
 			refused = append(refused, item[2])
 		}
 	}
 	if len(refused) > 0 {
-		lines = append(lines, "  refused: "+strings.Join(refused, "; "))
+		lines = append(lines, "  拒否される操作: "+strings.Join(refused, "、"))
 	}
 	read := object(scope["read"])
 	if read["web"] == true {
-		open := []string{"web search and fetch"}
+		open := []string{"Web の検索と取得"}
 		servers := paths(read["mcp"])
 		if slices.Equal(servers, []string{"*"}) {
-			open = append(open, "the read tools of every MCP server")
+			open = append(open, "すべての MCP サーバーの読み取りツール")
 		} else if len(servers) > 0 {
-			open = append(open, "the read tools of these MCP servers: "+strings.Join(servers, ", "))
+			open = append(open, "次の MCP サーバーの読み取りツール（"+strings.Join(servers, ", ")+"）")
 		}
 		if repo := str(read["github"]); repo != "" {
-			open = append(open, "pull requests, issues and CI runs of "+repo+" through the rkit gh_read tool")
+			open = append(open, "rkit の gh_read ツールで読める "+repo+" の PR、Issue、CI の実行")
 		}
-		lines = append(lines, "  open for reading: "+strings.Join(open, "; ")+". Use them to check facts, such as what was actually agreed. Tools that send or change something are refused.")
+		lines = append(lines, "  読み取りに使えるもの: "+strings.Join(open, "、")+"。実際に何が合意されたかといった事実の確認に使う。何かを送ったり変えたりするツールは拒否される。")
 	}
 	if hosts := paths(scope["packages"]); len(hosts) > 0 {
-		lines = append(lines, "  open for commands: "+strings.Join(hosts, ", ")+". What your package managers fetch from there goes into caches of your own.")
+		lines = append(lines, "  コマンドから接続できるホスト: "+strings.Join(hosts, ", ")+"。パッケージマネージャーがそこから取得したものは、自分専用のキャッシュに入る。")
 	}
 	if scope["containers"] == true {
-		lines = append(lines, "  containers: the rkit container_run tool runs a command on an archive you pack, in a container with no network. Tests that open local ports pass there.")
+		lines = append(lines, "  コンテナ: rkit の container_run ツールは、自分でまとめたアーカイブに対し、ネットワークのないコンテナの中でコマンドを実行する。ローカルのポートを開くテストはそこで通る。")
 	}
-	return append(lines, "  Inside these limits nothing is forbidden by name: run tests, linters, scripts and in-process subagents. Do not start other Herdr workers.")
+	return append(lines, "  この範囲の中では、名指しで禁じている操作はない。テスト、リンター、スクリプト、同じプロセスの中のサブエージェントを使ってよい。ほかの Herdr のワーカーは起動しない。")
 }
 func clockLine(dir string) string {
 	s, _ := status(dir)
@@ -129,55 +135,60 @@ func clockLine(dir string) string {
 		return ""
 	}
 	minutes := int(time.Since(start) / time.Minute)
-	spent := "under a minute"
+	spent := "1 分未満"
 	if minutes >= 60 {
-		spent = fmt.Sprintf("%d h %d min", minutes/60, minutes%60)
+		spent = fmt.Sprintf("%d 時間 %d 分", minutes/60, minutes%60)
 	} else if minutes > 0 {
-		spent = fmt.Sprintf("%d min", minutes)
+		spent = fmt.Sprintf("%d 分", minutes)
 	}
-	return "Time: " + spent + " since you took the assignment at " + at + ". No deadline or token cap is set for this run: spend what the acceptance criteria need, unless your brief asks for speed."
+	return "経過時間: 割り当てを受けた " + at + " から " + spent + "。この run には期限もトークンの上限もない。依頼文が速さを求めていなければ、受け入れ基準に必要なだけ時間を使う。"
 }
 func renderGuide(dir, role string) string {
 	exe, run := quote(executable()), quote(Resolve(dir))
 	watcher := role == "ci-manager"
-	messaging := "Messaging the coordinator and asking the advisor are not delegation. Use them whenever they help."
+	messaging := "進行役への連絡と相談役への質問は、委譲に当たらない。役に立つときはいつでも使う。"
 	if watcher {
-		messaging = "Messaging the coordinator is not delegation. Use it whenever it helps."
+		messaging = "進行役への連絡は、委譲に当たらない。役に立つときはいつでも使う。"
 	}
-	lines := []string{"rkit worker guide (role: " + role + ")", "Work session: " + run + ". Hooks record status.json and progress.md; you do not update them.", messaging, "Coordinator: " + exe + " inbox " + run + " <command>, each as one plain foreground command. The hook answers it without running the shell.",
-		"  send --kind question --key UNIQUE --body '...'", "  list", "  pull", "  ack --message ID --token TOKEN", "  reply --message ID --key UNIQUE --body '...'", "  --kind is one of: question, request, note",
-		"  A message body holds up to 4096 bytes. The coordinator reads a message when it next checks its inbox, so keep working on what does not depend on the answer and look for a reply with list."}
+	lines := []string{"rkit のワーカー向けの手引き（役割: " + role + "）", "作業の記録: " + run + "。status.json と progress.md はフックが記録するので、自分では更新しない。", messaging, "進行役への連絡: " + exe + " inbox " + run + " <command> を、1 つずつ単独のフォアグラウンドのコマンドとして実行する。シェルは動かず、フックが応答する。",
+		"  send --kind question --key UNIQUE --body '...'", "  list", "  pull", "  ack --message ID --token TOKEN", "  reply --message ID --key UNIQUE --body '...'", "  --kind には question、request、note のどれかを指定する",
+		"  本文は 4096 バイトまで。進行役は次に受信箱を確かめたときにメッセージを読むので、答えに依存しない作業を続け、返事は list で確かめる。"}
 	scope, _ := core.Object(filepath.Join(dir, ".role-scope.json"))
 	if watcher {
-		lines = append(lines, "Where you work: only the commands your brief names.")
+		lines = append(lines, "作業できる範囲: 依頼文が挙げるコマンドだけ。")
 	} else {
-		lines = append(lines, "Advisor: "+exe+" advisor ask --question '...' as one plain foreground command, when a judgment call stalls you.")
+		lines = append(lines, "相談役: 判断に迷って進めないときは、"+exe+" advisor ask --question '...' を単独のフォアグラウンドのコマンドとして実行する。")
 		lines = append(lines, scopeLines(scope)...)
-		lines = append(lines, "Ask the coordinator for decisions outside your assignment. Respect permission refusals.")
+		lines = append(lines, "割り当ての外の判断は進行役に聞く。権限による拒否は迂回しない。")
 	}
-	report := "Report: " + reportFormat + " It is saved as report.md."
+	report := "報告: " + reportFormat + " 報告は report.md に保存される。"
 	if slices.Contains(paths(scope["write"]), filepath.Join(Resolve(dir), "artifacts")) {
-		report += " Put large evidence under " + run + "/artifacts."
+		report += " 大きな証拠は " + run + "/artifacts の下に置く。"
 	}
 	if !watcher {
-		report += " " + "If your brief asks you to save a file where you cannot write, put its full text in the report instead: the coordinator saves it, so that alone does not make the report PARTIAL."
+		report += " " + "依頼文が書き込めない場所へのファイルの保存を求めているときは、その全文を報告に書く。進行役が保存するので、それだけでは PARTIAL にならない。"
 	}
 	lines = append(lines, report)
 	switch role {
 	case "implementer", "migrator":
-		lines = append(lines, "Report body: one line per acceptance criterion in run.json, giving the command, what you expected, what happened, the exit code and the commit it ran on. For a criterion you could not run, write `not run` and why. The coordinator hands this to the reviewers.",
-			"If part of the work needs writes outside your write scope, finish and check the rest, report PARTIAL, and under Options list each remaining part with the paths it touches and the check that shows it is done, so the coordinator can assign it.")
+		lines = append(lines, "報告の本文: run.json の受け入れ基準ごとに 1 行で、コマンド、期待した結果、実際の結果、終了コード、実行したコミットを書く。実行できなかった基準には `not run` と理由を書く。進行役はこれをレビューエージェントに渡す。",
+			"作業の一部に書き込み範囲の外への書き込みが必要なら、残りを終えて確かめてから PARTIAL で報告する。Options の下に、残った部分ごとに触るパスと完了を示す検査を挙げ、進行役が割り当てられるようにする。")
 	case "investigator":
-		lines = append(lines, "Report body: answer each question in the objective with evidence (file:line, or the command and its output). For anything you could not establish, say why and how it changes the conclusion.",
-			"If a question needs sources you cannot read from here, answer the rest, report PARTIAL, and under Options list each open question with where to look, so the coordinator can assign it.")
+		lines = append(lines, "報告の本文: 目的にある問いのそれぞれに、根拠（file:line、またはコマンドとその出力）を添えて答える。確かめられなかったことは、その理由と、結論がどう変わるかを書く。",
+			"ここから読めない資料が必要な問いがあれば、残りに答えてから PARTIAL で報告する。Options の下に、答えの出ていない問いごとに調べる場所を挙げ、進行役が割り当てられるようにする。")
 	case "planner":
-		lines = append(lines, "Report body: for each acceptance criterion, how it will be verified and who does it. Then the assumptions the plan rests on and every decision a human has to make.")
+		lines = append(lines, "報告の本文: 受け入れ基準ごとに、どう確かめるかと誰が確かめるかを書く。続けて、計画が前提にしていることと、人が決める必要のある判断をすべて書く。")
 	}
+	stuck := "割り当ての範囲の中でやり方を変えるか、相談役に聞いて続ける"
+	if watcher {
+		stuck = "依頼文が挙げるコマンドの範囲でやり方を変えるか、進行役に聞いて続ける"
+	}
+	lines = append(lines, fmt.Sprintf(turnEnding, stuck))
 	if !watcher {
 		if timing := clockLine(dir); timing != "" {
 			lines = append(lines, timing)
 		}
-		lines = append(lines, "Show this again: "+exe+" worker guide "+run)
+		lines = append(lines, "この手引きをもう一度表示する: "+exe+" worker guide "+run)
 	}
 	return strings.Join(lines, "\n")
 }
