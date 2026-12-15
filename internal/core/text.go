@@ -2,13 +2,14 @@ package core
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 )
 
 // Rust's regex engine uses Unicode White_Space for \s. Go's \s only
-// covers ASCII. Use the same delimiters here and in the overlap scan.
+// covers ASCII. Use the same delimiters here and in the value scan.
 const (
 	spaceChars = `\p{Z}\t-\r\x{85}`
 	space      = `[` + spaceChars + `]`
@@ -17,111 +18,63 @@ const (
 	flags      = `token|password|passwd|secret[_-]?key|api[_-]?key|access[_-]?key`
 	names      = flags + `|pwd|secret`
 	envKeys    = `(?-i:[A-Z0-9]_(?:PASS(?:PHRASE)?|KEY|PAT))`
-	named      = `(?:` + names + `)` + space + `*[:=]` + space + `*(?:bearer` + space + `+)?`
+	named      = `(?:` + names + `|` + envKeys + `)` + space + `*[:=]` + space + `*(?:bearer` + space + `+)?`
 	flag       = `(?:^|` + space + `)--(?:` + flags + `)` + space + `+(?:bearer` + space + `+)?`
 	bearer     = `bearer` + space + `+`
-	token      = `[A-Za-z0-9._-]+`
 )
 
-var prefixes = regexp.MustCompile(`(?i)(` + auth + "|" + named + `)` + nonSpace + `|(` + bearer + `)` + token + `|(` + flag + `)[^` + spaceChars + `:=]`)
+var keys = regexp.MustCompile(`(?i)(?:` + auth + "|" + named + `)` + nonSpace + `|` + bearer + `[A-Za-z0-9._-]|` + flag + `[^` + spaceChars + `:=]`)
 
-type maskRule struct {
-	pattern *regexp.Regexp
-	replace string
+var tokens = []*regexp.Regexp{
+	regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://([^` + spaceChars + `/?#@]*:[^` + spaceChars + `/?#@]*)@`),
+	regexp.MustCompile(`(eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)`),
+	regexp.MustCompile(`\b((?:gh[oprsu]_|github_pat_|sk-)[A-Za-z0-9_-]{12,})\b`),
+	regexp.MustCompile(`(AKIA[0-9A-Z]{16})`),
+	regexp.MustCompile(`(?i)"[^"\\\n]*(?:authorization|` + names + `|` + envKeys + `)"` + space + `*:` + space + `*"((?:[^"\\\n]|\\.)+)"`),
 }
 
-func mask(pattern, replace string) maskRule { return maskRule{regexp.MustCompile(pattern), replace} }
-func jsonMask(keys string) maskRule {
-	return mask(`(?i)("[^"\\\n]*(?:authorization|`+keys+`)"`+space+`*:`+space+`*")(?:[^"\\\n]|\\.)+"`, "${1}[REDACTED]\"")
-}
-
-var credentials = []maskRule{
-	mask(`(?i)\b([a-z][a-z0-9+.-]*://)[^`+spaceChars+`/?#@]*:[^`+spaceChars+`/?#@]*@`, "${1}[REDACTED]@"),
-	mask("(?i)("+auth+`)`+nonSpace+`+`, "${1}[REDACTED]"),
-	mask("(?i)("+named+`)`+nonSpace+`+`, "${1}[REDACTED]"),
-	mask("(?i)("+bearer+")"+token, "${1}[REDACTED]"),
-	mask("(?i)("+flag+`)[^`+spaceChars+`:=]`+nonSpace+`*`, "${1}[REDACTED]"),
-	mask(`eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+`, "[REDACTED]"),
-	mask(`\b(?:gh[oprsu]_|github_pat_|sk-)[A-Za-z0-9_-]{12,}\b`, "[REDACTED]"),
-	mask(`AKIA[0-9A-Z]{16}`, "[REDACTED]"),
-	jsonMask(names),
-	mask("(?i)("+envKeys+space+`*[:=]`+space+`*(?:bearer`+space+`+)?)`+nonSpace+`+`, "${1}[REDACTED]"),
-	jsonMask(names + "|" + envKeys),
-}
-
-// A value may consume the next key (e.g. "pwd=password: value"). Find
-// overlapping keys before replacements so that the trailing value stays masked.
-type keyMatch struct{ start, rank, key, stop, end int }
-
-func chained(text string) string {
-	var found []keyMatch
-	end := 0
-	for offset := 0; offset < len(text); {
-		m := prefixes.FindStringSubmatchIndex(text[offset:])
+// A value may consume the next key (e.g. "pwd=password: value"). Search again
+// from the rune after each key so that the trailing value stays masked.
+func Redact(text string) string {
+	var spans [][2]int
+	from, next := 0, -1
+	for at := 0; at < len(text); {
+		m := keys.FindStringIndex(text[at:])
 		if m == nil {
 			break
 		}
-		rank := 0
-		for m[2+2*rank] < 0 {
-			rank++
-		}
-		start, key := offset+m[0], offset+m[3+2*rank]
-		if key >= end {
-			end = len(text)
-			if i := strings.IndexFunc(text[key:], unicode.IsSpace); i >= 0 {
-				end = key + i
+		_, last := utf8.DecodeLastRuneInString(text[at : at+m[1]])
+		start := at + m[1] - last
+		if start < from || start > next {
+			from, next = start, len(text)
+			if i := strings.IndexFunc(text[start:], unicode.IsSpace); i >= 0 {
+				next = start + i
 			}
 		}
-		stop := end
-		if rank == 1 {
-			stop = offset + m[1]
-		}
-		found = append(found, keyMatch{start, rank, key, stop, end})
-		_, size := utf8.DecodeRuneInString(text[start:])
-		offset = start + size
+		spans = append(spans, [2]int{start, next})
+		_, size := utf8.DecodeRuneInString(text[at+m[0]:])
+		at += m[0] + size
 	}
-	var result strings.Builder
-	var consumed [3]int
-	copied := 0
-	for i, f := range found {
-		hide := f.start < consumed[f.rank] && f.key > consumed[f.rank]
-		if hide {
-			listed := consumed
-			for _, next := range found[i+1:] {
-				if next.start >= f.end {
-					break
-				}
-				if next.start >= listed[next.rank] {
-					if next.key > f.key {
-						hide = false
-						break
-					}
-					for j := next.rank; j < len(listed); j++ {
-						listed[j] = max(listed[j], next.stop)
-					}
-				}
-			}
-		}
-		if hide && f.key >= copied {
-			result.WriteString(text[copied:f.key])
-			result.WriteString("[REDACTED]")
-			copied = f.end
-			f.rank, f.stop = 0, f.end
-		}
-		for j := f.rank; j < len(consumed); j++ {
-			consumed[j] = max(consumed[j], f.stop)
+	for _, pattern := range tokens {
+		for _, m := range pattern.FindAllStringSubmatchIndex(text, -1) {
+			spans = append(spans, [2]int{m[2], m[3]})
 		}
 	}
-	result.WriteString(text[copied:])
-	return result.String()
-}
-
-func Redact(text string) string {
-	text = chained(text)
-	for _, r := range credentials {
-		text = r.pattern.ReplaceAllString(text, r.replace)
+	if len(spans) == 0 {
+		return text
 	}
-	return text
+	slices.SortFunc(spans, func(a, b [2]int) int { return a[0] - b[0] })
+	var out strings.Builder
+	shown := 0
+	for i, span := range spans {
+		if i == 0 || span[0] > shown {
+			out.WriteString(text[shown:span[0]])
+			out.WriteString("[REDACTED]")
+		}
+		shown = max(shown, span[1])
+	}
+	out.WriteString(text[shown:])
+	return out.String()
 }
 
 func Sanitize(text string, limit int) string {
@@ -131,7 +84,12 @@ func Sanitize(text string, limit int) string {
 		}
 		return r
 	}, text)
-	text = Redact(text)
+	text = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+			return ' '
+		}
+		return r
+	}, Redact(text))
 	for i := range text {
 		if limit == 0 {
 			return text[:i]

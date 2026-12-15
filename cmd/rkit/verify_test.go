@@ -527,6 +527,10 @@ func TestReportFields(t *testing.T) {
 	if log := stop("stated", "DONE\r\n## 確かめたこと\r\n- make check --password\r\n【未検証】SAMPLE_ONLY\r\n- --password SAMPLE_ONLY での動作"); strings.Contains(log, "SAMPLE_ONLY") {
 		t.Fatal(log)
 	}
+	controls := start("controls")
+	for _, code := range []int{2, 0} {
+		guard(controls, code, map[string]any{"session_id": "s", "last_assistant_message": "\x00\x01\x7f\u009b"})
+	}
 	var stats struct {
 		Fields map[string]struct {
 			Reports    int

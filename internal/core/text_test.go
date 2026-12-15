@@ -38,4 +38,35 @@ func TestSanitizeSummary(t *testing.T) {
 	if got := Sanitize(lines, -1); strings.Count(got, "\n") != strings.Count(lines, "\n") || strings.Contains(got, "DEMO_") {
 		t.Fatalf("line breaks or values changed: %q", got)
 	}
+	for input, want := range map[string]string{
+		"password=abc\x7fHIDDEN ok\x7f":     "password=[REDACTED] ok ",
+		"password=abc\u009bHIDDEN ok\u009b": "password=[REDACTED] ok ",
+		"password\x01=\x01HIDDEN ok\t\n":    "password = [REDACTED] ok\t\n",
+	} {
+		if got := Sanitize(input, -1); got != want {
+			t.Errorf("Sanitize(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
+func TestRedactChainedKeys(t *testing.T) {
+	for input, want := range map[string]string{
+		"pwd=password: HIDDEN ok":              "pwd=[REDACTED] [REDACTED] ok",
+		"token:  --token HIDDEN ok":            "token:  [REDACTED] [REDACTED] ok",
+		"token:\nDB_PASS: HIDDEN ok":           "token:\n[REDACTED] [REDACTED] ok",
+		"DB_PASS: DB_KEY: HIDDEN ok":           "DB_PASS: [REDACTED] [REDACTED] ok",
+		"Authorization: DB_PASS: HIDDEN ok":    "Authorization: [REDACTED] [REDACTED] ok",
+		"Bearer DB_PASS: HIDDEN ok":            "Bearer [REDACTED] [REDACTED] ok",
+		"Bearer Bearer abc+def/ghi= ok":        "Bearer [REDACTED] [REDACTED] ok",
+		"token: Bearer Bearer abc+def/ghi= ok": "token: Bearer [REDACTED] [REDACTED] ok",
+		"token=Bearer abc+def/ghi= ok":         "token=Bearer [REDACTED] ok",
+		"Bearer abc+def/ghi= ok":               "Bearer [REDACTED] ok",
+		"Bearer トークンで認証する":                     "Bearer トークンで認証する",
+		`--token "secret": "HIDDEN" ok`:        `--token [REDACTED] "[REDACTED]" ok`,
+		"password=DB_PASS=HIDDEN ok":           "password=[REDACTED] ok",
+	} {
+		if got := Redact(input); got != want {
+			t.Errorf("Redact(%q) = %q, want %q", input, got, want)
+		}
+	}
 }

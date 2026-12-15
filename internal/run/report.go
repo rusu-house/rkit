@@ -24,9 +24,9 @@ func readResult(report string) result {
 	raw, hidden := strings.Split(report, "\n"), strings.Split(core.Sanitize(report, -1), "\n")
 	var lines, shown []string
 	for i := range min(len(raw), len(hidden)) {
-		if text := label(raw[i]); text != "" {
-			lines = append(lines, text)
-			shown = append(shown, label(hidden[i]))
+		if text := label(hidden[i]); text != "" {
+			lines = append(lines, label(raw[i]))
+			shown = append(shown, text)
 		}
 	}
 	out := result{value: "unstated"}
