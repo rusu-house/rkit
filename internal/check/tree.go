@@ -39,6 +39,7 @@ func testScript(root, path, mode string) bool {
 	return err == nil && string(prefix[:]) == "#!"
 }
 
+// Keep enforcing the line limit on reference sources during migration.
 func (r *runner) treeShape() (outcome, error) {
 	staged, err := records(r.root, "ls-files", "-s")
 	if err != nil {

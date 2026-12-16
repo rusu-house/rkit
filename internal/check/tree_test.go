@@ -3,6 +3,7 @@ package check
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -90,6 +91,14 @@ func TestIgnoreRules(t *testing.T) {
 		result, err := r.gitignore()
 		if err != nil || result != tc.want || !strings.Contains(out.String(), tc.reason) {
 			t.Errorf("%q: %v %v %s", tc.rules, result, err, &out)
+		}
+		if ref := os.Getenv("RKIT_XTASK_REFERENCE"); ref != "" {
+			cmd := exec.Command(ref, "gitignore")
+			cmd.Env = append(os.Environ(), "CARGO_MANIFEST_DIR="+filepath.Join(root, "crates", "xtask"))
+			rust, err := cmd.CombinedOutput()
+			if (err == nil) != (result == pass) || string(rust) != out.String() {
+				t.Errorf("%q Rust (%v) %s, Go %s", tc.rules, err, rust, &out)
+			}
 		}
 	}
 }

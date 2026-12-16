@@ -65,6 +65,16 @@ func scan(t *testing.T, root string, want int) string {
 	if code != want {
 		t.Fatalf("exit %d, want %d\n%s\n%s", code, want, &out, &stderr)
 	}
+	if ref := os.Getenv("RKIT_XTASK_REFERENCE"); ref != "" {
+		cmd := exec.Command(ref, "internal-refs")
+		cmd.Env = append(os.Environ(), "CARGO_MANIFEST_DIR="+filepath.Join(root, "crates", "xtask"))
+		var rustOut, rustErr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &rustOut, &rustErr
+		err := cmd.Run()
+		if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != code || out.String() != rustOut.String() || stderr.String() != rustErr.String() {
+			t.Fatalf("Rust (%v)\n%s\n%s\nGo (%d)\n%s\n%s", err, &rustOut, &rustErr, code, &out, &stderr)
+		}
+	}
 	return out.String() + stderr.String()
 }
 
@@ -91,14 +101,16 @@ func TestInternalRefs(t *testing.T) {
 	if strings.Contains(scan(t, root, 1), "unreadable") {
 		t.Error("pattern leaked")
 	}
+	write(t, src, "ok\n\\<hidden\\>\n")
+	scan(t, root, 1)
 	write(t, src, "(?i)kiwi\tfruit\nteam-.*-bot\tteam\n(?i)\\bc0[0-9a-z]{8,}\tchannel\n")
 	id := "C0" + strings.Repeat("a", 38)
 	path := filepath.Join(root, "日本語\tfile.txt")
-	write(t, path, "kiwi\r\nteam-"+id+"-bot\n"+id+"\n")
+	write(t, path, "kıwı\r\nteam-"+id+"-bot\n"+id+"\n")
 	if _, err := git(root, nil, "add", "--", "."); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := git(root, nil, "commit", "-q", "-m", "KIWI"); err != nil {
+	if _, err := git(root, nil, "commit", "-q", "-m", "KİWİ"); err != nil {
 		t.Fatal(err)
 	}
 	shown := scan(t, root, 1)
