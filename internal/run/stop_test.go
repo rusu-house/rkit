@@ -14,6 +14,7 @@ func boundWorker(t *testing.T, role, message string) (workerHook, string) {
 	for _, key := range []string{"HERDR_ENV", "RKIT_WORKER_ID", "HERDR_PANE_ID", "RKIT_ASSIGNMENT_ID", "RKIT_ATTEMPT"} {
 		t.Setenv(key, "")
 	}
+	t.Setenv("RKIT_STATE_DIR", t.TempDir())
 	dir := filepath.Join(t.TempDir(), "ledger", "run")
 	if ok, err := Init(dir, options{"--run-id": {"run"}, "--acceptance": {"go test ./...", "README の手順を更新する"}}); !ok || err != nil {
 		t.Fatal(err)
