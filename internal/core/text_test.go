@@ -42,6 +42,10 @@ func TestSanitizeSummary(t *testing.T) {
 		"password=abc\x7fHIDDEN ok\x7f":     "password=[REDACTED] ok ",
 		"password=abc\u009bHIDDEN ok\u009b": "password=[REDACTED] ok ",
 		"password\x01=\x01HIDDEN ok\t\n":    "password = [REDACTED] ok\t\n",
+		"password\x7f=HIDDEN ok":            "password =[REDACTED] ok",
+		"token: DB_PASS:\u009b HIDDEN ok":   "token: [REDACTED] [REDACTED] ok",
+		"--token\x7fHIDDEN ok":              "--token [REDACTED] ok",
+		"Bearer\u0080HIDDEN ok":             "Bearer [REDACTED] ok",
 	} {
 		if got := Sanitize(input, -1); got != want {
 			t.Errorf("Sanitize(%q) = %q, want %q", input, got, want)
