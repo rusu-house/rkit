@@ -59,7 +59,7 @@ func DeliveryChecks(cwd string, flags []string) ([]DeliveryCheck, error) {
 		}
 	}
 	if len(checks) == 0 {
-		return nil, errors.New("No checks configured. Choose checks that cover what the repository's CI runs and pass each with --check 'COMMAND'. To keep one for this clone, use git config rkit.check 'COMMAND'. To require one for everyone, add it to " + verificationFile + " on the default branch.")
+		return nil, errors.New("No checks configured. Choose the tests, build, and lint this change needs and pass each with --check 'COMMAND'. To keep one for this clone, use git config rkit.check 'COMMAND'. To require one for everyone, add it to " + verificationFile + " on the default branch.")
 	}
 	return checks, nil
 }
