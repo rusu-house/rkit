@@ -61,7 +61,7 @@ func ForShip(cwd, branch, base, head, repo, context string, human object) (strin
 	if err := nativeCoordinator(); err != nil {
 		return "", err
 	}
-	q := request{diff: diff{cwd: cwd, branch: branch, base: "origin/main", fork: base, target: base, head: head}, root: Ledger(repo), native: true, external: true, session: origin.CallerSession()}
+	q := request{diff: diff{cwd: cwd, branch: branch, base: "origin/main", fork: base, target: base, head: head}, root: Ledger(repo), native: true, external: true, session: origin.CallerSession(), human: human}
 	var err error
 	if context != "" {
 		q.context, err = readText(context)
@@ -69,73 +69,24 @@ func ForShip(cwd, branch, base, head, repo, context string, human object) (strin
 			return "", err
 		}
 	}
-	q.human = human
-	q.team, err = selectTeam(q.diff, q.human)
-	if err != nil {
-		return "", err
-	}
-	if len(q.team) == 0 {
-		return "", errors.New("No configured reviewers")
-	}
 	r, done := countedFrom(q.root, cwd, branch, head, base)
 	pending := r.dir != "" && read(r.dir, "status.json")["state"] != "completed"
 	exact := r.dir != "" && !pending && reviewedHead(r.dir, r.trigger) == head
-	seats := len(core.Array(r.trigger["reviewer_slots"]))
-	// A smaller diff must not remove the reviewer who requested a fix.
-	if (pending || exact) && seats > len(q.team) {
-		q.team, err = config.DefaultReviewTeam(false)
-		if err != nil {
-			return "", err
-		}
-	}
-	q.forkChecks, err = forkChecks(q.root, cwd, base, head, r.dir, q.team)
-	if errors.Is(err, errReviewer) && len(q.team) == 1 {
-		q.team, err = config.DefaultReviewTeam(false)
-		if err != nil {
-			return "", err
-		}
-		q.forkChecks, err = forkChecks(q.root, cwd, base, head, r.dir, q.team)
-	}
-	for range q.team {
-		q.focus = append(q.focus, "read")
-	}
-	if err != nil {
+	if err := q.shipTeam(r, pending || exact); err != nil {
 		return "", err
 	}
-	if q.forkChecks != "" {
-		q.context += "\nVerify each inherited must-fix on this branch. Only pass if every listed issue is fixed:\n" + q.forkChecks
-	}
-	if pending {
-		// If a fix outgrows single review, finish the original recheck first.
-		// The full team must then review the latest commit before publication.
-		growing := seats == 1 && len(q.team) > 1
-		prior := q
-		if growing {
-			prior.team, err = config.DefaultReviewTeam(true)
-			if err != nil {
-				return "", err
-			}
-		}
-		if !prior.matches(r) {
-			return "", fmt.Errorf("Review settings, base or context changed. Resolve the outstanding review first: %s", r.dir)
-		}
-		if err = prior.resume(r); err != nil {
+	switch {
+	case pending:
+		again, err := q.resumeShip(r, repo)
+		if err != nil {
 			return "", err
 		}
-		if r.covered() != head {
-			if err = r.rereview(args.Args{}); err != nil {
-				return "", err
-			}
-		}
-		if growing {
-			if _, err = q.completeShip(r, repo); err != nil {
-				return "", err
-			}
+		if again {
 			return ForShip(cwd, branch, base, head, repo, context, human)
 		}
-	} else if exact && q.matches(r) {
+	case exact && q.matches(r):
 		fmt.Fprintln(os.Stderr, "Reusing review:", r.dir)
-	} else {
+	default:
 		if done >= reviewLimit {
 			return "", r.limit(done)
 		}
@@ -149,6 +100,73 @@ func ForShip(cwd, branch, base, head, repo, context string, human object) (strin
 		r = load(filepath.Join(q.root, id))
 	}
 	return q.completeShip(r, repo)
+}
+
+func (q *request) shipTeam(r reviewRun, current bool) error {
+	var err error
+	q.team, err = selectTeam(q.diff, q.human)
+	if err != nil {
+		return err
+	}
+	if len(q.team) == 0 {
+		return errors.New("No configured reviewers")
+	}
+	// A smaller diff must not remove the reviewer who requested a fix.
+	if current && len(core.Array(r.trigger["reviewer_slots"])) > len(q.team) {
+		q.team, err = config.DefaultReviewTeam(false)
+		if err != nil {
+			return err
+		}
+	}
+	q.forkChecks, err = forkChecks(q.root, q.cwd, q.fork, q.head, r.dir, q.team)
+	if errors.Is(err, errReviewer) && len(q.team) == 1 {
+		q.team, err = config.DefaultReviewTeam(false)
+		if err != nil {
+			return err
+		}
+		q.forkChecks, err = forkChecks(q.root, q.cwd, q.fork, q.head, r.dir, q.team)
+	}
+	if err != nil {
+		return err
+	}
+	for range q.team {
+		q.focus = append(q.focus, "read")
+	}
+	if q.forkChecks != "" {
+		q.context += "\nVerify each inherited must-fix on this branch. Only pass if every listed issue is fixed:\n" + q.forkChecks
+	}
+	return nil
+}
+
+// If a fix outgrows single review, finish the original recheck first. The full
+// team must then review the latest commit, so report true to ask for it.
+func (q request) resumeShip(r reviewRun, repo string) (bool, error) {
+	growing := len(core.Array(r.trigger["reviewer_slots"])) == 1 && len(q.team) > 1
+	prior := q
+	if growing {
+		var err error
+		prior.team, err = config.DefaultReviewTeam(true)
+		if err != nil {
+			return false, err
+		}
+	}
+	if !prior.matches(r) {
+		return false, fmt.Errorf("Review settings, base or context changed. Resolve the outstanding review first: %s", r.dir)
+	}
+	if err := prior.resume(r); err != nil {
+		return false, err
+	}
+	if r.covered() != q.head {
+		if err := r.rereview(args.Args{}); err != nil {
+			return false, err
+		}
+	}
+	if growing {
+		if _, err := q.completeShip(r, repo); err != nil {
+			return false, err
+		}
+	}
+	return growing, nil
 }
 
 func (q request) completeShip(r reviewRun, repo string) (string, error) {
