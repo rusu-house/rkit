@@ -50,7 +50,7 @@ func Run(name string, argv []string) int {
 	case "plan":
 		return workerPlan(argv[1:])
 	case "exec":
-		return nativeExec(argv[1:])
+		return execWorker(argv[1:])
 	case "wait":
 		return wait(argv[1:])
 	}

@@ -8,7 +8,7 @@ import (
 
 // Per-turn events include cache reads in the input count. Single result
 // events report cache reads and writes separately. Never infer a price.
-func nativeUsage(kind string, data []byte, incomplete bool) object {
+func parseUsage(kind string, data []byte, incomplete bool) object {
 	unknown := object{"tokens": nil, "cost_usd": nil}
 	host, err := workers.Require(kind)
 	if incomplete || err != nil || host.usageEvent == "" {

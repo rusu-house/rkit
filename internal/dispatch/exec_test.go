@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-const fakeNative = `#!/bin/sh
+const fakeCLI = `#!/bin/sh
 set -eu
 case "$*" in *" mcp list --json") echo '[]'; exit 0 ;; esac
 test -z "${HERDR_ENV:-}${HERDR_PANE_ID:-}${CODEX_THREAD_ID:-}${CLAUDE_CODE_SESSION_ID:-}"
@@ -34,7 +34,7 @@ case "$0" in
 esac
 `
 
-func nativeFixture(t *testing.T) func(string) string {
+func execFixture(t *testing.T) func(string) string {
 	t.Helper()
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -54,7 +54,7 @@ func nativeFixture(t *testing.T) func(string) string {
 	t.Setenv("HERDR_PANE_ID", "pane")
 	t.Setenv("CODEX_THREAD_ID", "parent")
 	for _, name := range []string{"codex", "claude"} {
-		if err = os.WriteFile(filepath.Join(root, name), []byte(fakeNative), 0700); err != nil {
+		if err = os.WriteFile(filepath.Join(root, name), []byte(fakeCLI), 0700); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -87,13 +87,13 @@ func nativeFixture(t *testing.T) func(string) string {
 	}
 }
 
-func TestNativeHandoff(t *testing.T) {
-	newTask := nativeFixture(t)
+func TestExecHandoff(t *testing.T) {
+	newTask := execFixture(t)
 	a, b, c := newTask("first"), newTask("second"), newTask("handoff-task")
-	if nativeExec([]string{a, a, "--role", "investigator"}) != 2 {
+	if execWorker([]string{a, a, "--role", "investigator"}) != 2 {
 		t.Fatal("duplicate accepted")
 	}
-	if nativeExec([]string{a, b, "--parallel", "2", "--role", "investigator", "--kind", "codex"}) != 0 {
+	if execWorker([]string{a, b, "--parallel", "2", "--role", "investigator", "--kind", "codex"}) != 0 {
 		t.Fatal("parallel investigation")
 	}
 	first, _ := run.Status(a)
@@ -106,7 +106,7 @@ func TestNativeHandoff(t *testing.T) {
 		t.Fatal(first, second)
 	}
 	argv := []string{c, "--from", a, "--role", "implementer", "--kind", "claude"}
-	if nativeExec(argv) != 0 {
+	if execWorker(argv) != 0 {
 		t.Fatal("handoff failed")
 	}
 	s, _ := run.Status(c)
@@ -117,29 +117,29 @@ func TestNativeHandoff(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(a, "report.md"), []byte("tampered"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if nativeExec(argv) != 2 {
+	if execWorker(argv) != 2 {
 		t.Fatal("corrupt report accepted")
 	}
 	if _, err := copyGit(".", "-c", "user.name=test", "-c", "user.email=test@example.org", "commit", "--allow-empty", "-m", "later"); err != nil {
 		t.Fatal(err)
 	}
 	argv[2] = b
-	if nativeExec(argv) != 2 {
+	if execWorker(argv) != 2 {
 		t.Fatal("stale commit accepted")
 	}
-	if err := run.FinishNative(c, "old assignment", "late", nil); err == nil || readFile(t, filepath.Join(c, "report.md")) != "done" {
+	if err := run.FinishExec(c, "old assignment", "late", nil); err == nil || readFile(t, filepath.Join(c, "report.md")) != "done" {
 		t.Fatal("stale result")
 	}
 }
 
-func TestNativeFailures(t *testing.T) {
-	newTask := nativeFixture(t)
+func TestExecFailures(t *testing.T) {
+	newTask := execFixture(t)
 	a, b := newTask("invalid-task"), newTask("valid")
-	if nativeExec([]string{a, b, "--role", "implementer", "--kind", "claude", "--parallel", "2"}) != 1 || core.IsFile(filepath.Join(a, "report.md")) || !core.IsFile(filepath.Join(b, "report.md")) {
+	if execWorker([]string{a, b, "--role", "implementer", "--kind", "claude", "--parallel", "2"}) != 1 || core.IsFile(filepath.Join(a, "report.md")) || !core.IsFile(filepath.Join(b, "report.md")) {
 		t.Fatal("partial failure")
 	}
 	c := newTask("timeout-task")
-	if nativeExec([]string{c, "--role", "investigator", "--kind", "codex", "--timeout", "1"}) != 1 {
+	if execWorker([]string{c, "--role", "investigator", "--kind", "codex", "--timeout", "1"}) != 1 {
 		t.Fatal("timeout")
 	}
 	s, _ := run.Status(c)

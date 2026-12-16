@@ -93,8 +93,8 @@ func metrics(dir string, o options) (object, error) {
 	return m, nil
 }
 
-// NativeMetrics returns numeric observations only, never CLI output.
-func NativeMetrics(dir string) map[string]any {
+// ExecUsage returns numeric observations only, never CLI output.
+func ExecUsage(dir string) map[string]any {
 	m := measure(nil, nil, events(dir))
 	return object{"native_duration_ms": m["native_duration_ms"], "native_calls": m["native_calls"], "native_tokens": m["native_tokens"], "native_cost_usd": m["native_cost_usd"]}
 }
@@ -107,7 +107,7 @@ func measure(r, s object, log []object) object {
 			m["elapsed_seconds"] = end.Sub(start).Seconds()
 		}
 	}
-	var native nativeUsage
+	var native usageTotal
 	checks := checkHistory{first: map[string]object{}, retried: map[string]bool{}}
 	recovery := map[string]int{}
 	for _, e := range log {
@@ -158,15 +158,15 @@ func reportedTotals(m, totals object) {
 	}
 }
 
-// nativeUsage reports a total only when every call supplied a usable value.
-type nativeUsage struct {
+// usageTotal reports a total only when every call supplied a usable value.
+type usageTotal struct {
 	calls                                int
 	duration, tokens                     int64
 	cost                                 float64
 	partialTime, partialTokens, unpriced bool
 }
 
-func (u *nativeUsage) add(e object) {
+func (u *usageTotal) add(e object) {
 	u.calls++
 	sum := func(total *int64, field string) bool {
 		n := core.Int(e[field], -1)
@@ -183,7 +183,7 @@ func (u *nativeUsage) add(e object) {
 	u.unpriced = !ok || u.unpriced
 }
 
-func (u nativeUsage) report(m object) {
+func (u usageTotal) report(m object) {
 	m["native_calls"], m["native_duration_ms"], m["native_tokens"], m["native_cost_usd"] = u.calls, nil, nil, nil
 	if u.calls == 0 {
 		return

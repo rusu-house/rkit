@@ -70,45 +70,7 @@ func resume(argv []string, interactive bool) (int, error) {
 			return 2, usage
 		}
 	}
-	root := filepath.Join(core.StateRoot(), "runs")
-	if _, err := os.Stat(root); os.IsNotExist(err) {
-		if interactive {
-			fmt.Println("No unfinished sessions.")
-		}
-		return 0, nil
-	}
-	if r.startup {
-		r.project()
-	} else if !r.list {
-		dispatch.SpawnReaper()
-	}
-	var rows []active
-	for _, repo := range r.directories(root) {
-		for _, dir := range r.directories(repo) {
-			id := filepath.Base(dir)
-			if strings.HasPrefix(id, "goal-") {
-				owner := r.session
-				if !r.startup {
-					owner = origin.CallerSession()
-				}
-				if (owner != "" || r.startup) && r.pendingGoal(dir, owner) != nil {
-					r.failed++
-				}
-			}
-			if r.startup && !strings.HasPrefix(id, "github-pr-") {
-				continue
-			}
-			if !r.hasStatus(dir) {
-				continue
-			}
-			row, err := r.gather(dir)
-			if err != nil {
-				r.failed++
-			} else if row != nil {
-				rows = append(rows, *row)
-			}
-		}
-	}
+	rows := r.unfinished(filepath.Join(core.StateRoot(), "runs"))
 	if len(rows) > 0 {
 		render(rows, r.project(), r.startup)
 	} else if interactive && r.failed == 0 {
@@ -122,6 +84,40 @@ func resume(argv []string, interactive bool) (int, error) {
 		fmt.Fprintln(os.Stderr, err)
 	}
 	return 0, nil
+}
+
+func (r *recovery) unfinished(root string) []active {
+	if _, err := os.Stat(root); os.IsNotExist(err) {
+		return nil
+	}
+	if r.startup {
+		r.project()
+	} else if !r.list {
+		dispatch.SpawnReaper()
+	}
+	owner := r.session
+	if !r.startup {
+		owner = origin.CallerSession()
+	}
+	var rows []active
+	for _, repo := range r.directories(root) {
+		for _, dir := range r.directories(repo) {
+			id := filepath.Base(dir)
+			if strings.HasPrefix(id, "goal-") && (owner != "" || r.startup) && r.pendingGoal(dir, owner) != nil {
+				r.failed++
+			}
+			if r.startup && !strings.HasPrefix(id, "github-pr-") || !r.hasStatus(dir) {
+				continue
+			}
+			row, err := r.gather(dir)
+			if err != nil {
+				r.failed++
+			} else if row != nil {
+				rows = append(rows, *row)
+			}
+		}
+	}
+	return rows
 }
 
 func (r *recovery) directories(root string) []string {
@@ -187,12 +183,12 @@ func (r *recovery) gather(dir string) (*active, error) {
 	if err != nil {
 		return nil, err
 	}
-	cwd := core.Str(record["cwd"])
+	cwd, ci := core.Str(record["cwd"]), record["kind"] == "github-ci"
 	if r.startup {
 		owner := core.Str(core.At(record, "coordinator", "session_id"))
 		// An upstream ledger can hold a fork's PR. Outside the origin key
 		// require both a matching owner and a common Git directory.
-		if record["kind"] != "github-ci" || owner != "" && owner != r.session || owner == "" && !r.project().origin(dir) {
+		if !ci || owner != "" && owner != r.session || owner == "" && !r.project().origin(dir) {
 			return nil, nil
 		}
 	}
@@ -200,19 +196,7 @@ func (r *recovery) gather(dir string) (*active, error) {
 	if r.startup && !local {
 		return nil, nil
 	}
-	var s object
-	if local {
-		if record["kind"] == "github-ci" {
-			if info, e := os.Stat(pendingPath(dir)); e == nil && info.Mode().IsRegular() {
-				if err := spawn("pr-monitor", "follow-push", dir); err != nil {
-					return nil, err
-				}
-			}
-		}
-		s, err = run.Reconcile(dir)
-	} else {
-		s, err = run.Status(dir)
-	}
+	s, err := currentStatus(dir, local, ci)
 	if err != nil || run.Terminal(s["state"]) {
 		return nil, err
 	}
@@ -227,7 +211,7 @@ func (r *recovery) gather(dir string) (*active, error) {
 			}
 			row.stale = expires.Before(r.now)
 		}
-		if local && record["kind"] == "github-ci" && watching(s["state"]) {
+		if local && ci && watching(s["state"]) {
 			row.result, err = reconcileCI(dir, s, record, r.pane)
 			if err != nil {
 				return nil, err
@@ -241,16 +225,33 @@ func (r *recovery) gather(dir string) (*active, error) {
 			}
 		}
 	}
+	row.idle = idle(row.status, r.now)
+	return row, nil
+}
+
+func currentStatus(dir string, local, ci bool) (object, error) {
+	if !local {
+		return run.Status(dir)
+	}
+	if info, err := os.Stat(pendingPath(dir)); ci && err == nil && info.Mode().IsRegular() {
+		if err := spawn("pr-monitor", "follow-push", dir); err != nil {
+			return nil, err
+		}
+	}
+	return run.Reconcile(dir)
+}
+
+func idle(status object, now time.Time) time.Duration {
 	var last time.Time
 	for _, key := range []string{"updated_at", "heartbeat_at", "created_at"} {
-		if seen := parseTime(core.Str(row.status[key])); seen.After(last) {
+		if seen := parseTime(core.Str(status[key])); seen.After(last) {
 			last = seen
 		}
 	}
-	if !last.IsZero() {
-		row.idle = r.now.Sub(last)
+	if last.IsZero() {
+		return 0
 	}
-	return row, nil
+	return now.Sub(last)
 }
 
 func parseTime(text string) time.Time {

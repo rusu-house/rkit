@@ -14,13 +14,13 @@ import (
 )
 
 // Each invocation starts without any in-memory coordinator state.
-func TestNativeRecoveryProcess(t *testing.T) {
+func TestExecRecoveryProcess(t *testing.T) {
 	if os.Getenv("RKIT_TEST_RECOVERY") != "1" {
 		return
 	}
 	for i, arg := range os.Args {
 		if arg == "--" {
-			os.Exit(nativeExec(os.Args[i+1:]))
+			os.Exit(execWorker(os.Args[i+1:]))
 		}
 	}
 	t.Fatal("missing recovery args")
@@ -34,7 +34,7 @@ func recoveryCmd(t *testing.T, args ...string) *exec.Cmd {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	t.Cleanup(cancel)
-	c := exec.CommandContext(ctx, bin, append([]string{"-test.run=^TestNativeRecoveryProcess$", "--"}, args...)...)
+	c := exec.CommandContext(ctx, bin, append([]string{"-test.run=^TestExecRecoveryProcess$", "--"}, args...)...)
 	c.Env = append(os.Environ(), "RKIT_TEST_RECOVERY=1", "GORACE=atexit_sleep_ms=0")
 	return c
 }
@@ -51,8 +51,8 @@ func recoveryCall(t *testing.T, want int, args ...string) string {
 
 func recoveryFixture(t *testing.T) func(string) string {
 	t.Helper()
-	newTask := nativeFixture(t)
-	script := strings.Replace(fakeNative, "input=$(cat)", `input=$(cat)
+	newTask := execFixture(t)
+	script := strings.Replace(fakeCLI, "input=$(cat)", `input=$(cat)
 echo "${0##*/}" >> "$HOME/invocations"
 case "$input" in
  *rate-limited*)
@@ -222,7 +222,7 @@ func TestKilledCoordinator(t *testing.T) {
 	}
 }
 
-func TestPendingNativeReport(t *testing.T) {
+func TestPendingExecReport(t *testing.T) {
 	task := recoveryFixture(t)("report-written")
 	args := investigate(task)
 	recoveryCall(t, 0, args...)

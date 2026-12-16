@@ -14,7 +14,7 @@ func TestAdapterLaunch(t *testing.T) {
 	t.Setenv("RKIT_FAKE_AGENT", "1")
 	t.Setenv("HERDR_ENV", "1")
 	for _, id := range agent.Names() {
-		argv, _, _, err := (launcher{}).native(map[string]any{"agent": id})
+		argv, _, err := (launcher{}).command(map[string]any{"agent": id})
 		if err != nil || len(argv) == 0 || argv[0] != agent.Lookup(id).Program {
 			t.Fatalf("%s: %v %v", id, argv, err)
 		}
@@ -26,12 +26,12 @@ func TestAdapterLaunch(t *testing.T) {
 		{"claude", []string{"--model", "m"}, []string{"claude", "--model", "m", "--effort", "high", "--resume", "session"}},
 		{"codex", []string{"-mm", "--", "--model", "user value"}, []string{"codex", "--model", "m", "-c", "model_reasoning_effort=\"high\"", "--no-daemon", "--enable", "hooks", "-s", "workspace-write", "-a", "on-request", "resume", "session", "--", "--model", "user value"}},
 	} {
-		got, _, _, err := (launcher{rest: test.rest, resume: "session"}).native(map[string]any{"agent": test.id, "effort": "high"})
+		got, _, err := (launcher{rest: test.rest, resume: "session"}).command(map[string]any{"agent": test.id, "effort": "high"})
 		if err != nil || !slices.Equal(got, test.want) {
 			t.Errorf("%s: got %q %v", test.id, got, err)
 		}
 	}
-	if _, _, _, err := (launcher{}).native(map[string]any{"agent": "unregistered"}); err == nil {
+	if _, _, err := (launcher{}).command(map[string]any{"agent": "unregistered"}); err == nil {
 		t.Fatal("unknown program accepted")
 	}
 }
@@ -53,7 +53,7 @@ func TestAdapterProfiles(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			args, _, _, err := (launcher{}).native(config.Orchestrator(local))
+			args, _, err := (launcher{}).command(config.Orchestrator(local))
 			if err != nil || args[0] != tc.lead {
 				t.Fatalf("launch: %q %v", args, err)
 			}

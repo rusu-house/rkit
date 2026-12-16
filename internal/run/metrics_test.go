@@ -18,7 +18,7 @@ func TestMeasuredTotals(t *testing.T) {
 		t.Fatal("double counted verification")
 	}
 }
-func TestNativeTotals(t *testing.T) {
+func TestExecUsageTotals(t *testing.T) {
 	a := object{"type": "native.usage", "tokens": 11, "cost_usd": 0.5}
 	b := object{"type": "native.usage", "tokens": 3}
 	m := measure(nil, nil, []object{a, b})

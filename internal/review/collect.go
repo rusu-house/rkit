@@ -103,7 +103,7 @@ func (r reviewRun) collectNative(ctx context.Context, header string) error {
 	}
 	limited, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancel()
-	report, err := worker.RunNative(limited, core.Obj(r.trigger["worker_routing"]), r.dir, core.Str(r.spec["cwd"]), w, prompt)
+	report, err := worker.Exec(limited, core.Obj(r.trigger["worker_routing"]), r.dir, core.Str(r.spec["cwd"]), w, prompt, r.dir)
 	if err != nil {
 		return err
 	}

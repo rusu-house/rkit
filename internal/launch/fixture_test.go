@@ -21,11 +21,11 @@ func TestAdapterFixtureLaunch(t *testing.T) {
 		t.Fatalf("wrong route: %v %v", seats, err)
 	}
 	selected := map[string]any{"agent": seats[0]["kind"], "model": seats[0]["model"]}
-	args, _, _, err := (launcher{}).native(selected)
+	args, _, err := (launcher{}).command(selected)
 	if err != nil || !slices.Equal(args, []string{"fake-agent", "--model", "sample"}) {
 		t.Fatalf("bad launch: %q %v", args, err)
 	}
-	if _, _, _, err := (launcher{resume: "abc"}).native(selected); err == nil {
+	if _, _, err := (launcher{resume: "abc"}).command(selected); err == nil {
 		t.Fatal("unsupported resume accepted")
 	}
 }
