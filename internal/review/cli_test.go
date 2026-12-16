@@ -151,6 +151,7 @@ func (s sandbox) verifySecondFinding(t *testing.T, parent string) {
 }
 
 func TestReviewCLI(t *testing.T) {
+	t.Parallel()
 	s := newSandbox(t)
 	s.git(t, "init", "-q", "--template=", "-b", "main")
 	base := s.commit(t, "base")
@@ -324,6 +325,7 @@ printf 'checked reviewed worktree\n'
 }
 
 func TestExternalReview(t *testing.T) {
+	t.Parallel()
 	s := newSandbox(t)
 	if err := os.Remove(filepath.Join(s.bin, "herdr")); err != nil {
 		t.Fatal(err)
