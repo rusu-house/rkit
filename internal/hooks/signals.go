@@ -113,19 +113,16 @@ func reclassify(v object) string {
 	}
 	return ""
 }
-func counts(m map[string]int, sep string, limit int) string {
+func counts(m map[string]int) string {
 	keys := make([]string, 0, len(m))
 	for k := range m {
 		keys = append(keys, k)
 	}
 	sort.Slice(keys, func(i, j int) bool { a, b := keys[i], keys[j]; return m[a] > m[b] || m[a] == m[b] && a < b })
-	if limit > 0 && len(keys) > limit {
-		keys = keys[:limit]
-	}
 	for i, k := range keys {
 		keys[i] = fmt.Sprintf("%s %d", k, m[k])
 	}
-	return strings.Join(keys, sep)
+	return strings.Join(keys, ", ")
 }
 func reclassifyFile(args []string) (int, error) {
 	if slices.Contains(args, "--help") || slices.Contains(args, "-h") {
@@ -198,9 +195,9 @@ func reclassifyFile(args []string) (int, error) {
 	if days > 0 {
 		scope = fmt.Sprintf("直近 %d 日", days)
 	}
-	fmt.Printf("対象: %s（%s、読み取りのみ）\n記録済み %d 件のうち、現在のルールで検出するものは %d 件（除外 %d 件）\n記録時の内訳: %s\n", path, scope, total, kept, total-kept, counts(before, ", ", 0))
+	fmt.Printf("対象: %s（%s、読み取りのみ）\n記録済み %d 件のうち、現在のルールで検出するものは %d 件（除外 %d 件）\n記録時の内訳: %s\n", path, scope, total, kept, total-kept, counts(before))
 	if len(after) > 0 {
-		fmt.Println("再分類後の内訳:", counts(after, ", ", 0))
+		fmt.Println("再分類後の内訳:", counts(after))
 	}
 	return 0, nil
 }

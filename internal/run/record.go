@@ -28,16 +28,9 @@ func mode(r object) string {
 	}
 	return "execution"
 }
-func Spec(dir string) (object, error)   { return readRecord(filepath.Join(dir, "run.json")) }
-func Status(dir string) (object, error) { return readRecord(filepath.Join(dir, "status.json")) }
-func readRecord(path string) (object, error) {
-	record, err := core.Object(path)
-	if os.IsNotExist(err) {
-		return nil, fmt.Errorf("%s: No such file or directory (os error 2)", path)
-	}
-	return record, err
-}
-func save(dir string, s object) error { return core.AtomicJSON(filepath.Join(dir, "status.json"), s) }
+func Spec(dir string) (object, error)   { return core.Object(filepath.Join(dir, "run.json")) }
+func Status(dir string) (object, error) { return core.Object(filepath.Join(dir, "status.json")) }
+func save(dir string, s object) error   { return core.AtomicJSON(filepath.Join(dir, "status.json"), s) }
 func event(dir, kind, actor string, fields object) error {
 	return core.AppendEvent(dir, kind, actor, fields, 0666)
 }

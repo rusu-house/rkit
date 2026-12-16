@@ -75,6 +75,10 @@ func Within(root, path string) bool {
 
 // RealPath resolves links in the existing part of a path and keeps the rest.
 func RealPath(path string) string {
+	// Abs drops "link/.." as text, so follow the links of an existing path first.
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+	}
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return path

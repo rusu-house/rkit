@@ -101,17 +101,10 @@ func overlapping(pattern *regexp.Regexp, text string) [][]int {
 }
 
 func Sanitize(text string, limit int) string {
-	text = strings.Map(func(r rune) rune {
+	return Clip(strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) && r != '\n' && r != '\t' {
 			return ' '
 		}
 		return r
-	}, Redact(text))
-	for i := range text {
-		if limit == 0 {
-			return text[:i]
-		}
-		limit--
-	}
-	return text
+	}, Redact(text)), limit)
 }

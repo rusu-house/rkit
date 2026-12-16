@@ -102,7 +102,7 @@ cp -n examples/codex.json rkit.local.json
 
 更新の前に、実行中のエージェントと PR 監視を停止し、実行ファイル、設定、共有ファイル（`~/.local/share/rkit`）、作業記録（`~/.local/state/rkit`）をバックアップしてください。
 
-- **更新** — 配布版は `rkit update`、ソース版は `git pull --ff-only` の後に初回と同じオプションで `./install.sh` を実行します。`rkit --version` と `rkit session` で結果を確認します。
+- **更新** — 配布版は `rkit update`、ソース版は `git pull --ff-only` の後に初回と同じオプションで `./install.sh` を実行します。`rkit --version` と `rkit session` で結果を確認します。なくなった設定が残っていると `rkit` は起動しないので、表示された項目を設定から消してください。
 - **アンインストール** — `rkit uninstall` でエージェントとの連携を解除します。実行ファイル、設定、作業記録は残ります。Claude Code のプラグインも登録した場合は `claude plugin uninstall rkit@rkit` と `claude plugin marketplace remove rkit` を実行します。
 
 以前のバージョンに戻す場合は `rkit uninstall --agent=all` で連携を解除してから、実行ファイルと関連ファイルを復元し、同じ設定で再インストールします。更新後の作業記録を古いバックアップで上書きしないでください。

@@ -275,6 +275,7 @@ func TestCLIDiagnostics(t *testing.T) {
 		{"worker unknown", "Unknown subcommand: unknown"},
 		{"pr-monitor unknown", "Usage: rkit pr-monitor supervise DIR PANE | follow-push DIR"},
 		{"review fingerprint --bad", "Unknown option: --bad"},
+		{"review-gate fingerprint", "review-gate is a hook and takes no arguments. Use rkit review."},
 		{"signals-reclassify --days nope", "--days requires an integer, got nope"},
 	} {
 		got := invoke(t, dir, rkitBinary, "", strings.Fields(tc.args)...)
