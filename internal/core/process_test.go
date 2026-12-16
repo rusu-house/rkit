@@ -35,12 +35,15 @@ func TestKillTreeOnCancel(t *testing.T) {
 	if err != nil || group == cmd.Process.Pid {
 		t.Fatal("child shares the parent's group", group, err)
 	}
-	outsider := exec.Command("sleep", "60")
-	outsider.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pgid: group}
-	if err := outsider.Start(); err != nil {
-		t.Fatal(err)
+	for _, target := range []int{cmd.Process.Pid, group} {
+		outsider := exec.Command("sleep", "60")
+		outsider.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pgid: target}
+		if outsider.Start() == nil {
+			_ = outsider.Process.Kill()
+			_ = outsider.Wait()
+			t.Fatal("a process outside the tree joined group", target)
+		}
 	}
-	t.Cleanup(func() { _ = outsider.Process.Kill() })
 	for range 99 {
 		if _, err := reader.ReadString('\n'); err != nil {
 			t.Fatal(err)
@@ -58,9 +61,4 @@ func TestKillTreeOnCancel(t *testing.T) {
 		t.Fatal("child in another process group survived")
 	}
 	_ = cmd.Wait()
-	_ = outsider.Process.Signal(syscall.SIGTERM)
-	_ = outsider.Wait()
-	if status := outsider.ProcessState.Sys().(syscall.WaitStatus); status.Signal() != syscall.SIGTERM {
-		t.Fatal("a process outside the tree was killed:", outsider.ProcessState)
-	}
 }

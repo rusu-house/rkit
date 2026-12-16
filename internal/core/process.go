@@ -8,7 +8,7 @@ import (
 )
 
 func KillTreeOnCancel(cmd *exec.Cmd) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Cancel = func() error {
 		err := killTree(cmd.Process.Pid)
 		if err == syscall.ESRCH {
