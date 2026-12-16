@@ -16,7 +16,7 @@ def _pct(p):
 
 
 def _pt(d):
-    return f"{d * 100:+.0f}pt"
+    return f"{float(d) * 100:+.0f}pt"
 
 
 def _by_case(rows):
@@ -37,16 +37,20 @@ def build(out):
     from runner.execute import cases, module
     cond = json.loads((out / "conditions.json").read_text())
     arms = list(cond["arms"])
+    train_ids = {c["id"] for name in cond["evals"] for c in cases(name, "train")}
+    shown = [i for i in cond["only"] if i in train_ids]
+    hidden = len(cond["only"]) - len(shown)
     lines = [f"# 評価の結果 {out.name}", "",
              f"モデル {cond['model']}、各ケース {cond['reps']} 回。条件: "
              + "、".join(f"{a}（{v['plugin']}）" for a, v in cond["arms"].items()), ""]
     if cond["only"] or cond["tag"]:
-        lines += [f"ケースを絞った: id={','.join(cond['only']) or '-'} tag={cond['tag'] or '-'}", ""]
+        lines += [f"ケースを絞った: id={','.join(shown) or '-'}{f'（ほかに保留ケース {hidden} 件）' if hidden else ''} "
+                  f"tag={cond['tag'] or '-'}", ""]
     for name in cond["evals"]:
         results, errors = rows(out / name / "results.jsonl"), rows(out / name / "errors.jsonl")
         lines += [f"## {name}", ""] + _scores(arms, cond["splits"], results, errors)
         train = [r for r in results if r["split"] == "train"]
-        lines += _checks(arms, train) + _flips(arms, train) + _usage(arms, results)
+        lines += _checks(arms, train) + _flips(arms, train) + _usage(arms, results, errors)
         summarize = getattr(module(name), "summarize", None)
         by_id = {c["id"]: c for c in cases(name, "train")}
         for arm in arms if summarize else []:
@@ -119,17 +123,19 @@ def _flips(arms, train):
     return out
 
 
-def _usage(arms, results):
+def _usage(arms, results, errors):
+    """使用量と費用は、失敗して試し直した試行の分も含めて数える。試行の数と時間は結果の出た試行だけ。"""
     out = ["| 条件 | 試行 | 入力トークン | 出力トークン | 費用 | 時間の中央値 | 使用量が一部だけ | ターンの上限 |",
            "|---|---|---|---|---|---|---|---|"]
     for arm in arms:
         mine = [r for r in results if r["arm"] == arm]
         if not mine:
             continue
-        tokens = lambda k: sum(r["usage"].get(k, 0) for r in mine)
+        spent = mine + [e for e in errors if e["arm"] == arm and "usage" in e]
+        tokens = lambda k: sum(r["usage"].get(k, 0) for r in spent)
         inputs = tokens("input_tokens") + tokens("cache_read_input_tokens") + tokens("cache_creation_input_tokens")
-        costs = [r["cost_usd"] for r in mine if r["cost_usd"] is not None]
-        cost = f"${sum(costs):.2f}" + ("" if len(costs) == len(mine) else f"（{len(costs)}/{len(mine)} 回分）")
+        costs = [r["cost_usd"] for r in spent if r["cost_usd"] is not None]
+        cost = f"${sum(costs):.2f}" + ("" if len(costs) == len(spent) else f"（{len(costs)}/{len(spent)} 回分）")
         out.append(f"| {arm} | {len(mine)} | {inputs:,} | {tokens('output_tokens'):,} | {cost} | "
                    f"{statistics.median(r['latency_s'] for r in mine):.0f}s | "
                    f"{sum(r['usage_partial'] for r in mine)} | {sum(r['turn_cap_hit'] for r in mine)} |")

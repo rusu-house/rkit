@@ -1,6 +1,7 @@
 """合格率の信頼区間と、条件の差の判定。"""
 import math
 import random
+from fractions import Fraction
 
 Z = 1.96
 ITERATIONS = 2000
@@ -33,11 +34,12 @@ def paired_diff(base, other, seed=0):
     """{case: {rep: bool}} を 2 条件分受け取り、合格率の差（other - base）、95% 区間、ケース数を返す。
 
     両方の条件で採点できた回だけを対にし、ケースを単位にブートストラップする。
+    差と区間は分数で正確に求め、丸めの誤差で 0 の区間を改善や悪化と判定しないようにする。
     """
     pairs = paired(base, other)
     if not pairs:
         return None
-    diffs = [sum(o) / len(o) - sum(b) / len(b) for b, o in pairs.values()]
+    diffs = [Fraction(sum(o), len(o)) - Fraction(sum(b), len(b)) for b, o in pairs.values()]
     rng = random.Random(seed)
     means = sorted(sum(rng.choice(diffs) for _ in diffs) / len(diffs) for _ in range(ITERATIONS))
     return sum(diffs) / len(diffs), means[int(ITERATIONS * 0.025)], means[int(ITERATIONS * 0.975) - 1], len(pairs)

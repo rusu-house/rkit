@@ -157,6 +157,10 @@ def append(path, row):
         f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
+def grade(mod, case, observed):
+    return {k: bool(v) for k, v in mod.grade(case, observed).items()}
+
+
 def one(out, name, split, case, rep, arm, plugin, model, work_root, attempts=3):
     mod, key = module(name), {"eval": name, "arm": arm, "split": split, "case": case["id"], "rep": rep}
     label = f"{name} {arm} " + ("保留ケース" if split == "heldout" else f"{case['id']} rep{rep}")
@@ -166,7 +170,7 @@ def one(out, name, split, case, rep, arm, plugin, model, work_root, attempts=3):
         trial = Trial(tempfile.mkdtemp(prefix="run_", dir=work_root), plugin, arm, model)
         try:
             observed = mod.run(case, trial)
-            checks = {k: bool(v) for k, v in mod.grade(case, observed).items()}
+            checks = grade(mod, case, observed)
         except Plumbing as e:
             append(out / name / "errors.jsonl", {**key, "attempt": attempt, "kind": e.kind, "detail": e.detail,
                                                   **trial.record(), "work": str(trial.work)})
@@ -201,7 +205,7 @@ def regrade(out):
         recorded = rows(out / name / "results.jsonl")
         differ = []
         for r in recorded:
-            now = {k: bool(v) for k, v in mod.grade(by_id[r["case"]], r["observed"]).items()}
+            now = grade(mod, by_id[r["case"]], r["observed"])
             if now != r["checks"]:
                 differ.append((r, now))
         print(f"{name}: {len(recorded) - len(differ)}/{len(recorded)} 回で判定が一致")

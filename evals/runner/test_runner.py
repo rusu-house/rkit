@@ -302,6 +302,15 @@ class StatsTest(unittest.TestCase):
         self.assertEqual(stats.verdict(stats.paired_diff(base, better), [0, 0]),
                          "判定不能（比べられるケースが 9 件で、10 件に満たない）")
 
+    def test_rounding_does_not_turn_a_zero_bound_into_a_verdict(self):
+        counts = [(3, 0), (3, 2), (3, 0), (1, 2), (3, 3), (1, 0), (2, 3), (1, 1), (3, 0), (3, 3)]
+        base = {f"c{i}": {r: r < b for r in range(3)} for i, (b, _) in enumerate(counts)}
+        other = {f"c{i}": {r: r < o for r in range(3)} for i, (_, o) in enumerate(counts)}
+        diff = stats.paired_diff(base, other)
+        self.assertEqual(diff[2], 0)
+        self.assertEqual(stats.verdict(diff, [0, 0]), "差なし")
+        self.assertEqual(stats.verdict(stats.paired_diff(other, base), [0, 0]), "差なし")
+
     def test_one_case_flip_among_many_is_not_an_improvement(self):
         base = {f"c{i}": {0: True} for i in range(30)}
         base["c0"] = {0: False}
@@ -484,6 +493,21 @@ class ExecuteTest(unittest.TestCase):
         text = (out / "report.md").read_text()
         self.assertIn("tag=t", text)
         self.assertNotIn("− before", text)
+
+    def test_heldout_ids_given_to_only_stay_out_of_the_report(self):
+        self.quiet(execute.approve, ["fake"])
+        out, printed = self.quiet(execute.start, ["fake"], self.arms, dict(self.opts, only={"fixed", "h1"}, reps=1))
+        text = (out / "report.md").read_text()
+        self.assertIn("ケースを絞った: id=fixed（ほかに保留ケース 1 件）", text)
+        self.assertNotIn("h1", printed)
+
+    def test_usage_counts_failed_attempts(self):
+        ok = {"arm": "a", "usage": {"input_tokens": 10, "output_tokens": 1}, "cost_usd": 0.5, "latency_s": 2,
+              "usage_partial": False, "turn_cap_hit": False}
+        failed = {"arm": "a", "kind": "serving", "usage": {"input_tokens": 5, "output_tokens": 2}, "cost_usd": 0.25}
+        other = dict(failed, arm="b")
+        lines = report._usage(["a"], [ok], [failed, other, {"arm": "a", "kind": "eval_error"}])
+        self.assertIn("| a | 1 | 15 | 3 | $0.75 | 2", lines[2])
 
     def test_regrade_reports_changed_verdicts(self):
         self.quiet(execute.approve, ["fake"])
