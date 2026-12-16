@@ -3,6 +3,7 @@ package pr
 import (
 	"os"
 	"path/filepath"
+	"rkit/internal/core"
 	"strings"
 	"testing"
 )
@@ -108,7 +109,7 @@ func TestShipRefusesMovedMain(t *testing.T) {
 	run("init", "-q", "--bare", "--template=", remote)
 	run("config", "user.name", "test")
 	run("config", "user.email", "test@example.org")
-	run("config", "core.sshCommand", ssh)
+	run("config", "core.sshCommand", "'"+ssh+"'")
 	run("commit", "--allow-empty", "-qm", "base")
 	base := run("rev-parse", "HEAD")
 	run("commit", "--allow-empty", "-qm", "merged by another run")
@@ -125,7 +126,15 @@ func TestShipRefusesMovedMain(t *testing.T) {
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	s := shipment{landing: landing{cwd: root, common: run("rev-parse", "--absolute-git-dir"), head: run("rev-parse", "HEAD"), branch: "feature"}, base: base, repo: "example/project"}
-	if err := s.mergeNow(pull{number: "1"}); err == nil || !strings.Contains(err.Error(), "Branch or base changed") {
+	lock, err := core.Lock(filepath.Join(s.common, "rkit-merge.lock"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if merged, err := s.mergeNow(pull{number: "1"}); merged || err != nil {
+		t.Fatal("did not yield to another merge:", merged, err)
+	}
+	lock.Close()
+	if _, err := s.mergeNow(pull{number: "1"}); err == nil || !strings.Contains(err.Error(), "Branch or base changed") {
 		t.Fatal("expected a refusal because main moved:", err)
 	}
 	if _, err := os.Stat(calls); !os.IsNotExist(err) {

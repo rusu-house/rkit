@@ -317,7 +317,9 @@ func (s shipment) merge(p pull, until time.Time, allowEmpty bool) error {
 				consecutive = 0
 			}
 			if consecutive >= 2 && time.Now().Before(until) {
-				return s.mergeNow(p)
+				if merged, err := s.mergeNow(p); merged || err != nil {
+					return err
+				}
 			}
 		}
 		time.Sleep(min(10*time.Second, time.Until(until)))
@@ -326,29 +328,33 @@ func (s shipment) merge(p pull, until time.Time, allowEmpty bool) error {
 }
 
 // Merge one PR at a time. Another merge moves main, and this commit was only
-// checked and reviewed against the previous one.
-func (s shipment) mergeNow(p pull) error {
-	lock, err := core.Lock(filepath.Join(s.common, "rkit-merge.lock"), true)
+// checked and reviewed against the previous one. While another merge runs,
+// return false so that the caller reads approvals and checks again.
+func (s shipment) mergeNow(p pull) (bool, error) {
+	lock, err := core.Lock(filepath.Join(s.common, "rkit-merge.lock"), false)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return false, nil
+	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer lock.Close()
 	if err = s.fetchMain(); err != nil {
-		return err
+		return false, err
 	}
 	if err = s.current(); err != nil {
-		return err
+		return false, err
 	}
 	if _, err = shipGH("pr", "merge", p.number, "--repo", s.repo, "--merge", "--match-head-commit", s.head); err != nil {
-		return err
+		return false, err
 	}
 	final, err := p.reviews()
 	if err != nil {
-		return err
+		return false, err
 	}
 	if final["state"] != "MERGED" || final["head"] != s.head || final["base_name"] != "main" {
-		return errors.New("Merge not confirmed. Inspect " + p.url)
+		return false, errors.New("Merge not confirmed. Inspect " + p.url)
 	}
 	fmt.Println("Merged", s.head)
-	return nil
+	return true, nil
 }
