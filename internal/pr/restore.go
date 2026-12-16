@@ -212,7 +212,7 @@ func (r *recovery) gather(dir string) (*active, error) {
 			row.stale = expires.Before(r.now)
 		}
 		if local && ci && watching(s["state"]) {
-			row.result, err = reconcileCI(dir, s, record, r.pane)
+			row.result, err = reconcileCI(dir, s, r.pane)
 			if err != nil {
 				return nil, err
 			}
