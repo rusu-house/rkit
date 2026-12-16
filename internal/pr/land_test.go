@@ -2,6 +2,7 @@ package pr
 
 import (
 	"bytes"
+	"path/filepath"
 	"rkit/internal/core"
 	"slices"
 	"strings"
@@ -13,7 +14,7 @@ func TestCheckEnv(t *testing.T) {
 	t.Setenv("GH_TOKEN", "fixture")
 	t.Setenv("CODEX_HOME", "/old")
 	env := checkEnv(tmp)
-	for _, pair := range []string{"TMPDIR=" + tmp, "CLAUDE_CODE_TMPDIR=" + tmp, "CARGO_NET_OFFLINE=true", "GIT_TERMINAL_PROMPT=0"} {
+	for _, pair := range []string{"TMPDIR=" + tmp, "CLAUDE_CODE_TMPDIR=" + tmp, "GOCACHE=" + filepath.Join(tmp, "go-build"), "CARGO_NET_OFFLINE=true", "GIT_TERMINAL_PROMPT=0"} {
 		if !slices.Contains(env, pair) {
 			t.Errorf("missing %s", pair)
 		}

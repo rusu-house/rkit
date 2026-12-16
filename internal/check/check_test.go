@@ -214,15 +214,10 @@ func TestHistoryPaths(t *testing.T) {
 
 func TestHistorySignatures(t *testing.T) {
 	root := fixture(t)
-	gpg := filepath.Join(filepath.Dir(root), "gpg")
-	testkit.Command(t, gpg, `#!/bin/sh
-echo "[GNUPG:] SIG_CREATED " >&2
-case "$*" in *--verify*) echo "signature details" >&2 ;; *) echo "-----BEGIN PGP SIGNATURE-----" ;; esac
-`)
+	testkit.SignCommits(t, root)
 	for _, args := range [][]string{
-		{"config", "gpg.program", gpg}, {"config", "log.showSignature", "true"},
-		{"commit", "-q", "-S", "--allow-empty", "-m", "signed", "-m", "matchword"},
-		{"commit", "-q", "--allow-empty", "-m", "unsigned"},
+		{"commit", "-q", "--allow-empty", "-m", "signed", "-m", "matchword"},
+		{"commit", "-q", "--no-gpg-sign", "--allow-empty", "-m", "unsigned"},
 	} {
 		if _, err := git(root, nil, args...); err != nil {
 			t.Fatal(err)

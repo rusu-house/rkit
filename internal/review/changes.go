@@ -15,7 +15,7 @@ func changes(since, base, head string) []string {
 	if base == "" {
 		return []string{"diff", since + ".." + head}
 	}
-	return []string{"log", "-p", "--remerge-diff", "--format=", since + ".." + head, "^" + base}
+	return []string{"log", "-p", "--remerge-diff", "--no-show-signature", "--format=", since + ".." + head, "^" + base}
 }
 
 func diffCommand(since, base, head string) string {
