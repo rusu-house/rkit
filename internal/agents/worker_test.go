@@ -53,10 +53,20 @@ func TestClaudeCIWatcherCommands(t *testing.T) {
 	}
 }
 
+func fakeCodex(t *testing.T, body string) {
+	t.Helper()
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\n"+body), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+}
+
 func TestWorkerReviewIsolation(t *testing.T) {
 	dir := resolved(t.TempDir())
 	t.Setenv("HOME", dir)
 	t.Setenv("CODEX_HOME", filepath.Join(dir, "codex"))
+	fakeCodex(t, "echo '[]'\n")
 	scratch := resolved(t.TempDir())
 	t.Setenv("TMPDIR", scratch)
 	repo := filepath.Join(dir, "source")
@@ -108,6 +118,7 @@ func TestCodexProfile(t *testing.T) {
 	home := filepath.Join(dir, "custom")
 	t.Setenv("CODEX_HOME", home)
 	t.Setenv("EXAMPLE_PASSWORD", "hidden")
+	fakeCodex(t, "echo '[]'\n")
 	args, err := WorkerArgs(object{"kind": "codex", "write": true}, dir, dir, object{"cwd": dir})
 	if err != nil {
 		t.Fatal(err)
@@ -128,6 +139,55 @@ func TestCodexProfile(t *testing.T) {
 	s, err := core.Object(filepath.Join(dir, ".role-scope.json"))
 	if err != nil || s["network"] != "closed" || s["publish"] != "refused" {
 		t.Fatal(s, err)
+	}
+}
+
+func TestCodexClosesServers(t *testing.T) {
+	dir := resolved(t.TempDir())
+	t.Setenv("HOME", dir)
+	t.Setenv("CODEX_HOME", filepath.Join(dir, "codex"))
+	cfg := filepath.Join(dir, "rkit.json")
+	t.Setenv("RKIT_CONFIG", cfg)
+	fakeCodex(t, `printf '%s\n' "$(pwd -P)" "$@" > "$HOME/listed"
+test ! -e "$HOME/broken" || { echo 'token = "hidden-value"' >&2; exit 1; }
+test ! -e "$HOME/odd" || { echo '[{"name":"odd","transport":{"type":"websocket"}}]'; exit 0; }
+echo '[{"name":"slack","transport":{"type":"streamable_http"}},{"name":"docs","transport":{"type":"stdio"}},{"name":"a\"b","transport":{"type":"stdio"}}]'
+`)
+	launch := func(servers string) ([]string, error) {
+		if err := os.WriteFile(cfg, []byte(`{"read_mcp_servers":`+servers+`}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return WorkerArgs(object{"kind": "codex", "write": false}, dir, dir, object{"cwd": dir})
+	}
+	args, err := launch(`["docs"]`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(args, "features.apps=false") || args[len(args)-1] != `mcp_servers={ "slack" = { url = "http://127.0.0.1", enabled = false }, "a\"b" = { command = "false", enabled = false } }` {
+		t.Fatal(args)
+	}
+	listed, err := os.ReadFile(filepath.Join(dir, "listed"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := append(append([]string{dir}, args[:len(args)-2]...), "mcp", "list", "--json")
+	if got := strings.Split(strings.TrimSuffix(string(listed), "\n"), "\n"); !slices.Contains(got, "-p") || !slices.Equal(got, want) {
+		t.Fatalf("listed servers with %q, want %q", got, want)
+	}
+	if args, err := launch(`["*"]`); err != nil || strings.Contains(strings.Join(args, " "), "mcp_servers") {
+		t.Fatal(args, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "odd"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := launch(`["docs"]`); err == nil || !strings.Contains(err.Error(), `"odd"`) {
+		t.Fatalf("launched with a server it could not close: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "broken"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := launch(`["docs"]`); err == nil || strings.Contains(err.Error(), "hidden-value") {
+		t.Fatalf("launched without closing the servers, or repeated the config: %v", err)
 	}
 }
 

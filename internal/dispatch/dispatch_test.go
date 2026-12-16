@@ -34,6 +34,10 @@ case "$1 $2" in
 esac
 `
 
+const fakeCodex = `#!/bin/sh
+case "$*" in *" mcp list --json") echo '[]' ;; *) exit 2 ;; esac
+`
+
 func storeRecord(t *testing.T, dir, file string, v object) {
 	t.Helper()
 	if err := core.AtomicJSON(filepath.Join(dir, file), v); err != nil {
@@ -48,15 +52,17 @@ func dispatchFixture(t *testing.T) string {
 		t.Fatal(err)
 	}
 	for k, v := range map[string]string{
-		"HOME": root, "PATH": root, "HERDR_ENV": "0", "CODEX_HOME": filepath.Join(root, "codex"),
+		"HOME": root, "PATH": root, "HERDR_ENV": "0", "CODEX_HOME": filepath.Join(root, ".codex"),
 		"RKIT_ROOT": root, "RKIT_CONFIG": "", "XDG_CONFIG_HOME": root, "RKIT_STATE_DIR": root,
 		"RKIT_RECEIPT_SECONDS": "0", "RKIT_CALLER_SESSION": "", "RKIT_LAZY_TERMINAL": "",
 		"CLAUDE_CODE_SESSION_ID": "", "CODEX_THREAD_ID": "", "TERMINAL": "term", "ACTIVITY": "working", "BIND": "",
 	} {
 		t.Setenv(k, v)
 	}
-	if err := os.WriteFile(filepath.Join(root, "herdr"), []byte(fakeHerdr), 0700); err != nil {
-		t.Fatal(err)
+	for name, script := range map[string]string{"herdr": fakeHerdr, "codex": fakeCodex} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(script), 0700); err != nil {
+			t.Fatal(err)
+		}
 	}
 	dir := filepath.Join(root, "runs", "ledger", "test")
 	route := object{"kind": "codex", "role": "planner", "write": false, "brief": "Read {run_json}", "hooks_required": false}

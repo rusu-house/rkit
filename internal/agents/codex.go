@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"rkit/internal/adapter"
+	"rkit/internal/config"
 	"rkit/internal/core"
 	"slices"
 	"strings"
@@ -48,9 +49,9 @@ func codexArgs(route object) []string {
 	if ci {
 		args = append(args, "-s", "workspace-write")
 	}
-	args = append(args, "-a", "never", "--no-alt-screen", "-c", "check_for_update_on_startup=false", "--enable", "hooks")
+	args = append(args, "-a", "never", "--no-alt-screen", "-c", "check_for_update_on_startup=false", "-c", "features.apps=false", "--enable", "hooks")
 	if ci {
-		args = append(args, "-c", "sandbox_workspace_write.network_access=true", "-c", "sandbox_workspace_write.writable_roots=[]", "-c", "sandbox_workspace_write.exclude_slash_tmp=true", "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true", "-c", "features.apps=false")
+		args = append(args, "-c", "sandbox_workspace_write.network_access=true", "-c", "sandbox_workspace_write.writable_roots=[]", "-c", "sandbox_workspace_write.exclude_slash_tmp=true", "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true")
 	}
 	if m := str(route["model"]); m != "" {
 		args = append(args, "-m", m)
@@ -231,6 +232,54 @@ func (l launch) codexReview(args []string) ([]string, error) {
 	return args, nil
 }
 
+func closeServers(args, roots []string) ([]string, error) {
+	cfg, err := config.Load()
+	if err != nil {
+		return nil, err
+	}
+	open := names(cfg["read_mcp_servers"])
+	if slices.Contains(open, "*") {
+		return args, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, adapter.Lookup(adapter.Codex).Program, append(slices.Clone(args), "mcp", "list", "--json")...)
+	for _, root := range roots {
+		if isDir(root) {
+			cmd.Dir = root
+			break
+		}
+	}
+	b, err := cmd.Output()
+	value, decodeErr := core.DecodeJSON(b)
+	servers, ok := value.([]any)
+	if err == nil && (decodeErr != nil || !ok) {
+		err = errors.New("unexpected output")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("Cannot list the Codex MCP servers to close them to the worker (%v). Run codex mcp list to see why.", err)
+	}
+	placeholders := map[string]string{"stdio": `command = "false"`, "streamable_http": `url = "http://127.0.0.1"`}
+	var closed []string
+	for _, item := range servers {
+		server, _ := item.(object)
+		name := str(server["name"])
+		if slices.Contains(open, name) {
+			continue
+		}
+		transport, _ := server["transport"].(object)
+		placeholder, ok := placeholders[str(transport["type"])]
+		if !ok {
+			return nil, fmt.Errorf("Cannot close the Codex MCP server %s. Add it to read_mcp_servers or remove it.", quoted(name))
+		}
+		closed = append(closed, quoted(name)+" = { "+placeholder+", enabled = false }")
+	}
+	if len(closed) == 0 {
+		return args, nil
+	}
+	return append(args, "-c", "mcp_servers={ "+strings.Join(closed, ", ")+" }"), nil
+}
+
 func init() {
 	workers.Register(adapter.Codex, workerAdapter{
 		usageEvent: "turn.completed",
@@ -240,7 +289,13 @@ func init() {
 			// -a never. Pin the same policy in the batch configuration.
 			return append(a, "-c", "approval_policy=never", "exec", "--ephemeral", "--json", "-")
 		}, report: codexReport,
-		permissions: func(l launch, _ string) ([]string, error) { return l.codex() },
+		permissions: func(l launch, _ string) ([]string, error) {
+			args, err := l.codex()
+			if err != nil {
+				return nil, err
+			}
+			return closeServers(args, l.roots)
+		},
 		environment: func(_ bool) (map[string]string, error) {
 			env := map[string]string{}
 			if named := os.Getenv("CODEX_HOME"); named != "" {
