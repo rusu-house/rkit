@@ -1,6 +1,7 @@
 package hooks
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -55,7 +56,7 @@ func RunDoctor(_ string, argv []string) int {
 func ready(argv []string) int {
 	a, err := args.Parse(argv, "--model", "--local")
 	if err == nil {
-		err = checkModel(a)
+		err = cmp.Or(a.Exclusive("--local", "--model"), checkModel(a))
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -66,11 +67,10 @@ func ready(argv []string) int {
 
 // Codex would report a bad model argument as missing hooks, so reject it here.
 func checkModel(a args.Args) error {
-	model := a.Get("--model")
-	if len(a.Pos) > 0 || a.Has("--model") && model == "" || strings.HasPrefix(model, "-") {
+	if len(a.Pos) > 0 || strings.HasPrefix(a.Get("--model"), "-") {
 		return errors.New("Specify only --model MODEL")
 	}
-	return nil
+	return Doctor.CheckOnce(a)
 }
 
 func checkHooks(live bool, model string) int {
