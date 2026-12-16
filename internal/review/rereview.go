@@ -59,6 +59,11 @@ func (r reviewRun) rechecks(head string) ([]recheck, error) {
 				named[rv.ID] = true
 			}
 		}
+		for _, f := range l.Findings {
+			if core.Obj(f.Disposition)["kind"] == "fixed" && !l.confirmed(f) {
+				named[f.Reviewer] = true
+			}
+		}
 		if len(named) == 0 && len(l.Reviewers) > 0 {
 			covered := r.covered()
 			i := max(0, slices.IndexFunc(l.Reviewers, func(rv reviewer) bool { return since[rv.ID] == covered }))

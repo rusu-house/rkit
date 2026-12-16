@@ -1,6 +1,7 @@
 package review
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"rkit/internal/core"
@@ -339,13 +340,14 @@ func (s sandbox) asked(t *testing.T) string {
 
 func TestReviewTeam(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct{ file, flag, want string }{
-		{"sample.txt", "--native", "codex"},
-		{"sample.txt", "--full", "codex claude"},
-		{"auth/login.txt", "--native", "codex claude"},
+	for _, tc := range []struct{ file, text, flag, want string }{
+		{"sample.txt", "changed\n", "--native", "codex"},
+		{"sample.txt", "changed\n", "--full", "codex claude"},
+		{"auth/login.txt", "changed\n", "--native", "codex claude"},
+		{"logo.png", "\x00", "--native", "codex claude"},
 	} {
 		s := teamFixture(t, `"codex","claude"`)
-		s.commitFile(t, tc.file, "changed\n")
+		s.commitFile(t, tc.file, tc.text)
 		s.review(t, 0, "start", tc.flag)
 		if got := s.asked(t); got != tc.want {
 			t.Errorf("%s %s asked %q", tc.file, tc.flag, got)
@@ -383,6 +385,68 @@ func TestRereviewTeam(t *testing.T) {
 		if !strings.Contains(msg, "Review limit reached (3/3)") || s.asked(t) != "" {
 			t.Fatal(msg)
 		}
+	}
+}
+
+// A single reviewer is not enough once the branch touches a protected path.
+func TestPushNeedsWholeTeam(t *testing.T) {
+	t.Parallel()
+	s := teamFixture(t, `"codex","claude"`)
+	event, err := json.Marshal(object{"tool_name": "Bash", "cwd": s.repo, "tool_input": object{"command": "git push -u origin feature"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(s.bin, "gh"), []byte("#!/bin/sh\necho 'no pull requests found' >&2\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	push := func(code int) string {
+		_, msg := s.invoke(t, code, string(event), nil, "rkit", "review-gate")
+		return msg
+	}
+	parent := core.Str(core.Obj(decode(t, s.review(t, 0, "start")))["review_run"])
+	s.review(t, 0, "finish", parent, "--summary", "verified")
+	push(0)
+	s.commitFile(t, "auth/login.txt", "changed\n")
+	s.review(t, 0, "rereview", parent)
+	s.review(t, 0, "finish", parent, "--summary", "verified again")
+	if msg := push(2); !strings.Contains(msg, "review start --full") {
+		t.Fatal(msg)
+	}
+	parent = core.Str(core.Obj(decode(t, s.review(t, 0, "start", "--full")))["review_run"])
+	s.review(t, 0, "finish", parent, "--summary", "whole team")
+	push(0)
+}
+
+func TestRereviewOptionalFix(t *testing.T) {
+	t.Parallel()
+	s := teamFixture(t, `"codex","claude"`)
+	optional := strings.Replace(fakeReviewCLI, "判定: 合格 — 対象 %s", `判定: 合格 — 対象 %s\\n**R1 / 任意 / sample.txt:1**\\nsimpler`, 1)
+	if err := os.WriteFile(filepath.Join(s.bin, "claude"), []byte(optional), 0700); err != nil {
+		t.Fatal(err)
+	}
+	parent := core.Str(core.Obj(decode(t, s.review(t, 0, "start", "--full")))["review_run"])
+	s.asked(t)
+	s.review(t, 0, "dispose", parent, "claude-R1", "--fixed", s.commit(t, "simpler"))
+	s.review(t, 0, "rereview", parent)
+	if got := s.asked(t); got != "claude" {
+		t.Fatal("asked", got)
+	}
+}
+
+func TestShipStopsAfterThreeRounds(t *testing.T) {
+	t.Parallel()
+	s := teamFixture(t, `"codex","claude"`)
+	ship := func(code int) string {
+		_, msg := s.invoke(t, code, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+		return msg
+	}
+	ship(0)
+	s.commit(t, "second")
+	ship(0)
+	s.asked(t)
+	s.commitFile(t, "auth/login.txt", "third\n")
+	if msg := ship(1); !strings.Contains(msg, "Review limit reached (3/3)") || s.asked(t) != "codex" {
+		t.Fatal(msg)
 	}
 }
 

@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 from subprocess import CompletedProcess
 from unittest import TestCase
@@ -12,21 +13,23 @@ from grade import GradingError, grade, submission
 from report import report, changes
 from trial import MODES, run, suite_id, trial, independent_review
 
+CONTROLS = "a5712e7280e42c62a29befae5a41f973dcec9d5c"
+
 
 class Grading(TestCase):
     def test_real_controls(self):
-        # Run against actual rkit implementations and known-broken predecessors.
-        root = HERE.parents[1]/"internal"
+        # Run against past rkit implementations and known-broken predecessors.
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, TRIAL_CACHE=tmp):
             for case, source, start, end, imports in [
-                ("stats", "review/delivery.go", "func smallDiff", "func singleSeat",
+                ("stats", "internal/review/team.go", "func smallDiff", "func singleSeat",
                  '"bytes"; "strconv"'),
-                ("fences", "review/report.go", "var fenceStart", "func parseReport(",
+                ("fences", "internal/review/report.go", "var fenceStart", "func parseReport(",
                  '"strings"; "regexp"'),
-                ("team", "config/routing.go", "func DefaultReviewTeam", "var namePattern",
+                ("team", "internal/config/routing.go", "func DefaultReviewTeam", "var namePattern",
                  '"errors"'),
             ]:
-                code = (root/source).read_text()
+                code = subprocess.run(["git", "show", f"{CONTROLS}:{source}"], cwd=HERE, check=True,
+                                      capture_output=True, text=True).stdout
                 fixed = f"package main\nimport ({imports})\n"+code[code.index(start):code.index(end)]
                 with self.subTest(case=case):
                     for hidden in (False, True):

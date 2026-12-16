@@ -168,6 +168,8 @@ func reviews(ledgers []string, cwd, head, base string, exact bool) ([]Review, st
 				miss = name + " has no base_sha"
 			case !fullSHA.MatchString(from) || value(cwd, "rev-parse", "--verify", "--quiet", from+"^{commit}") != from:
 				miss = fmt.Sprintf("%s: base_sha %s must be a full lowercase commit SHA", name, from)
+			case shortTeam(cwd, trigger, head):
+				miss = name + " has too few reviewers for the protected files in this change. Run review start --full."
 			default:
 				found = append(found, Review{dir, from})
 				if !exact {
