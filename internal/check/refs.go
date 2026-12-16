@@ -13,8 +13,13 @@ import (
 	"rkit/internal/config"
 )
 
+type labeledPattern struct {
+	*regexp.Regexp
+	label string
+}
+
 type scanner struct {
-	rules    []pattern
+	rules    []labeledPattern
 	redact   bool
 	findings []string
 }
@@ -72,7 +77,7 @@ func (s *scanner) scan(text, location string) {
 	for i, line := range lines(text) {
 		masked := maskIDs(line)
 		for _, rule := range s.rules {
-			if rule.match(masked) {
+			if rule.MatchString(masked) {
 				finding := fmt.Sprintf("%s:%d: %s", location, i+1, rule.label)
 				if !s.redact {
 					finding += fmt.Sprintf(" — %.100s", strip(line))
@@ -120,7 +125,7 @@ func patternSource(root string) string {
 	return ""
 }
 
-func loadRules(path string) ([]pattern, error) {
+func loadRules(path string) ([]labeledPattern, error) {
 	if path == "" {
 		return nil, nil
 	}
@@ -128,25 +133,22 @@ func loadRules(path string) ([]pattern, error) {
 	if reason != "" {
 		return nil, fmt.Errorf("%s: %s", path, reason)
 	}
-	var rules []pattern
+	var rules []labeledPattern
 	for i, row := range lines(text) {
 		row = strip(row)
 		if row == "" || strings.HasPrefix(row, "#") {
 			continue
 		}
 		expr, label, _ := strings.Cut(row, "\t")
-		rule, reason := compile(strip(expr))
-		if reason != "" {
-			return nil, fmt.Errorf("%s:%d: pattern differs from Python re (%s)", path, i+1, reason)
-		}
-		if rule.re == nil {
+		re, err := regexp.Compile(strip(expr))
+		if err != nil {
+			// The compiler error would print the private pattern.
 			return nil, fmt.Errorf("%s:%d: invalid regular expression", path, i+1)
 		}
-		rule.label = strip(label)
-		if rule.label == "" {
-			rule.label = "private reference"
+		if label = strip(label); label == "" {
+			label = "private reference"
 		}
-		rules = append(rules, rule)
+		rules = append(rules, labeledPattern{re, label})
 	}
 	return rules, nil
 }
