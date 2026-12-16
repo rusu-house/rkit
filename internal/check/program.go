@@ -17,7 +17,7 @@ func (r *runner) commands() ([]string, error) {
 	cmd.Dir = r.root
 	data, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("Cannot start %s (%w). Build it with go run ./cmd/check tests.", path, err)
+		return nil, fmt.Errorf("Cannot start %s (%w). Build it with go run ./cmd/check build.", path, err)
 	}
 	return lines(string(data)), nil
 }
@@ -72,9 +72,6 @@ func (r *runner) format() (outcome, error) {
 }
 
 func (r *runner) tests() (outcome, error) {
-	if result, err := r.program("go", "build", "-o", binaryPath, "./cmd/rkit"); result != pass {
-		return result, err
-	}
 	if result, err := r.program("go", "test", "-count=1", "./..."); result != pass {
 		return result, err
 	}

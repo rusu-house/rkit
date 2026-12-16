@@ -35,7 +35,7 @@ func (r *runner) steps(span string) []step {
 		code("vet", "lint", "Go static analysis", program("go", "vet", "./...")),
 		code("tree-shape", "lint", "File length, symlinks, and test scripts", r.treeShape),
 		code("imports", "boundary", "Go package dependencies", r.imports),
-		code("tests", "wiring", "Build the CLI and run Go tests", r.tests),
+		code("build", "wiring", "Build the CLI", program("go", "build", "-o", binaryPath, "./cmd/rkit")),
 		code("python-tests", "wiring", "Grading and script tests without model calls", r.pythonTests),
 		code("hooks-sync", "inventory", "Hook ownership and command registration", r.hooksSync),
 		code("bin-paths", "inventory", "Installed binary paths", r.binPaths),
@@ -50,6 +50,7 @@ func (r *runner) steps(span string) []step {
 		code("skill-shape", "lint", "Skill structure and cross-references", r.skillShape),
 		code("doc-refs", "inventory", "Document links, headings, paths, and commands", r.docRefs),
 		task("gitleaks", "boundary", "boundary", "Secrets in RANGE", func() (outcome, error) { return r.gitleaks(span) }),
+		code("tests", "wiring", "Go tests", r.tests),
 		task("internal-refs", "boundary", "boundary", "Private references in RANGE and the worktree", func() (outcome, error) { return r.internalRefs(span) }),
 	}
 }
