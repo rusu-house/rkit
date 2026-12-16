@@ -174,7 +174,7 @@ func (s shipment) current() error {
 		return err
 	}
 	if s.approval != "" {
-		return review.CheckShip(s.approval, s.cwd, s.branch, s.base, s.head, s.repo)
+		return review.CheckShip(s.approval, s.cwd, s.branch, s.head)
 	}
 	return nil
 }

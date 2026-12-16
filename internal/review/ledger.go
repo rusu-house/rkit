@@ -160,14 +160,14 @@ func rounds(child string) []string {
 
 func (r reviewRun) build() *ledger {
 	head := ""
-	if r.trigger["native"] == true && read(r.dir, "status.json")["state"] == "completed" {
+	if r.trigger["native"] == true && r.completed() {
 		// A failed save after completion must still allow finish to be retried.
 		head = core.Str(core.Obj(read(r.dir, requestsFile)["finished"])["head"])
 	}
-	return r.project(r.buildFor(nil), head)
+	return r.project(r.recorded(), head)
 }
 
-// Keep the persisted ledger shared, but present only fixes on this review's branch.
+// project drops a recorded fix that is no longer on the branch.
 func (r reviewRun) project(raw *ledger, head string) *ledger {
 	if r.trigger["native"] != true {
 		return raw
@@ -182,20 +182,23 @@ func (r reviewRun) project(raw *ledger, head string) *ledger {
 		if head == "" {
 			head = r.tip()
 		}
-		fix := reachableFix(entry, core.Str(r.spec["cwd"]), core.Str(r.trigger["head"]), head)
-		copy := *f
-		copy.Disposition = nil
-		if fix != "" {
-			copy.Disposition = object{"kind": "fixed", "value": fix, "at": entry["at"]}
+		if !r.follows(core.Str(entry["value"]), head) {
+			copy := *f
+			copy.Disposition = nil
+			view.Findings[i] = &copy
 		}
-		view.Findings[i] = &copy
 	}
 	return &view
 }
 
-// Filter before applying findings and closures. A fix on a different fork
-// must not close an issue on this one, or introduce a new blocker here.
-func (r reviewRun) buildFor(include func(dir string, round int) bool) *ledger {
+// follows reports whether fix was committed after the review started.
+func (r reviewRun) follows(fix, head string) bool {
+	cwd, start := core.Str(r.spec["cwd"]), core.Str(r.trigger["head"])
+	return fix != start && ancestor(cwd, start, fix) && ancestor(cwd, fix, head)
+}
+
+// recorded reads every report with the fixes as they were recorded.
+func (r reviewRun) recorded() *ledger {
 	prev := read(r.dir, ledgerFile)
 	kept := map[string]any{}
 	for _, v := range core.Array(prev["findings"]) {
@@ -208,9 +211,6 @@ func (r reviewRun) buildFor(include func(dir string, round int) bool) *ledger {
 		rv := &l.Reviewers[i]
 		rv.Rounds = []round{}
 		for j, path := range rounds(rv.dir) {
-			if include != nil && !include(rv.dir, j+1) {
-				continue
-			}
 			text, _ := core.ReadText(filepath.Join(rv.dir, path))
 			rec := parseReport(text, rv.ID, j+1)
 			rv.Rounds = append(rv.Rounds, round{path, j + 1, rec.Target, rec.Verdict})
@@ -284,7 +284,7 @@ func (r reviewRun) update(change func(*ledger) error) (*ledger, error) {
 		return nil, err
 	}
 	defer lock.Close()
-	l := r.buildFor(nil)
+	l := r.recorded()
 	if err := change(l); err != nil {
 		return nil, err
 	}

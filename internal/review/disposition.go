@@ -88,16 +88,6 @@ func (l *ledger) dispose(ids []string, kind, value string) error {
 			continue
 		}
 		entry := object{"kind": kind, "value": core.Sanitize(value, 500), "at": core.Timestamp()}
-		// Recording a fix on a sibling branch must not discard earlier fixes.
-		if prev := core.Obj(f.Disposition); kind == "fixed" && prev["kind"] == "fixed" {
-			previous := core.Array(prev["previous_fixes"])
-			if old := core.Str(prev["value"]); old != value && commitID.MatchString(old) && !slices.Contains(previous, any(old)) {
-				previous = append(previous, old)
-			}
-			if len(previous) > 0 {
-				entry["previous_fixes"] = previous
-			}
-		}
 		f.Disposition = entry
 	}
 	return nil
@@ -116,33 +106,17 @@ func (r reviewRun) dispose(a args.Args) error {
 			if value == "" {
 				return errors.New("Specify a unique commit SHA for --fixed")
 			}
+			if !r.follows(value, r.tip()) {
+				return fmt.Errorf("Commit %s is not a later commit on %s", core.Clip(value, 12), r.branch())
+			}
 		}
 		l, err := r.update(func(l *ledger) error {
-			if kind == "fixed" && r.trigger["native"] == true {
-				for _, f := range l.Findings {
-					prev := core.Obj(f.Disposition)
-					if prev["kind"] == "fixed" && !fullSHA.MatchString(core.Str(prev["value"])) {
-						if sha := resolveFix(core.Str(r.spec["cwd"]), core.Str(prev["value"])); sha != "" {
-							prev["value"] = sha
-						}
-					}
-				}
-			}
 			return l.dispose(a.Pos[1:], kind, value)
 		})
 		if err != nil {
 			return err
 		}
-		// A receipt describes this write, not confirmations from another branch.
-		if kind == "fixed" && r.trigger["native"] == true {
-			l.Findings = slices.DeleteFunc(l.Findings, func(f *finding) bool { return !slices.Contains(a.Pos[1:], f.ID) })
-			for _, f := range l.Findings {
-				f.Closure = nil
-			}
-		} else {
-			l = r.project(l, "")
-		}
-		fmt.Println(l.table(""))
+		fmt.Println(r.project(l, "").table(""))
 		return nil
 	}
 	return errors.New("Specify one of --fixed COMMIT, --deferred REASON, or --issue URL")

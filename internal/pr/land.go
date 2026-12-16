@@ -202,12 +202,12 @@ func (l landing) verify(w workspace, base string, reviews []review.Review, entry
 }
 
 func (l landing) match(tree, base, sha string, reviews []review.Review) (review.Review, error) {
-	sent, err := reviewedDiff(tree, base, sha)
+	sent, err := review.Diff(tree, base, sha)
 	if err != nil {
 		return review.Review{}, err
 	}
 	for _, candidate := range reviews {
-		diff, err := reviewedDiff(l.cwd, candidate.Base, l.head)
+		diff, err := review.Diff(l.cwd, candidate.Base, l.head)
 		if err != nil {
 			return review.Review{}, err
 		}

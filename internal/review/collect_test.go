@@ -245,14 +245,18 @@ func TestShipOpenFinding(t *testing.T) {
 	if err := os.WriteFile(path, []byte(fakeReviewCLI), 0700); err != nil {
 		t.Fatal(err)
 	}
-	s.invoke(t, 0, "", nil, "rkit", "review", "start", "--full")
-	_, msg := s.invoke(t, 1, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
-	if !strings.Contains(msg, "Open must-fix") {
+	s.commit(t, "another change")
+	_, msg := s.invoke(t, 1, "", nil, "rkit", "review", "start", "--full")
+	if !strings.Contains(msg, "Finish the open review") {
+		t.Fatal(msg)
+	}
+	_, msg = s.invoke(t, 1, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+	if !strings.Contains(msg, "Unresolved must-fix") {
 		t.Fatal(msg)
 	}
 	s.git(t, "branch", "-m", "renamed")
 	_, msg = s.invoke(t, 1, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
-	if !strings.Contains(msg, "Open must-fix") {
+	if !strings.Contains(msg, "Unresolved must-fix") {
 		t.Fatal(msg)
 	}
 }
@@ -306,7 +310,6 @@ func TestShipForkedReview(t *testing.T) {
 func TestShipRenameFix(t *testing.T) {
 	t.Parallel()
 	s := shipFixture(t)
-	s.git(t, "branch", "without-fix")
 	shipVerdict(t, s, false)
 	out, _ := s.invoke(t, 1, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
 	parent := core.Str(core.Obj(decode(t, out))["review_run"])
@@ -317,52 +320,6 @@ func TestShipRenameFix(t *testing.T) {
 	s.invoke(t, 0, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
 	if read(parent, "status.json")["state"] != "completed" || len(load(parent).build().Reviewers[0].Rounds) != 2 {
 		t.Fatal("original finding not rechecked")
-	}
-	s.git(t, "switch", "without-fix")
-	_, msg := s.invoke(t, 1, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
-	if !strings.Contains(msg, "Unverified fixes") {
-		t.Fatal(msg)
-	}
-}
-
-func TestShipIndependentFixes(t *testing.T) {
-	t.Parallel()
-	s := shipFixture(t)
-	s.git(t, "branch", "release")
-	s.git(t, "branch", "unfixed")
-	s.git(t, "branch", "backport")
-	ship := func(code int) string {
-		out, _ := s.invoke(t, code, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
-		return out
-	}
-	shipVerdict(t, s, false)
-	parent := core.Str(core.Obj(decode(t, ship(1)))["review_run"])
-	shipVerdict(t, s, true)
-	for _, branch := range []string{"feature", "release", "backport"} {
-		s.git(t, "switch", branch)
-		fix := s.commit(t, "repair "+branch)
-		receipt := s.review(t, 0, "dispose", parent, "claude-R1", "--fixed", fix[:9])
-		if !strings.Contains(receipt, fix) || strings.Contains(receipt, "閉じた") {
-			t.Fatal(receipt)
-		}
-		ship(0)
-		if branch == "release" {
-			b, e := os.ReadFile(filepath.Join(s.root, "claude-prompt"))
-			if e != nil || !strings.Contains(string(b), "claude-R1") || !strings.Contains(string(b), fix) {
-				t.Fatal("review did not cover independent fix", e)
-			}
-		}
-	}
-	s.git(t, "switch", "release")
-	ship(0)
-	s.git(t, "switch", "unfixed")
-	ship(1)
-	s.git(t, "branch", "-m", "feature", "renamed")
-	before := s.review(t, 0, "stats")
-	s.git(t, "branch", "-D", "renamed")
-	after := s.review(t, 0, "stats")
-	if !strings.Contains(before, "fixed_confirmed") || before != after {
-		t.Fatal(before, after)
 	}
 }
 
@@ -397,68 +354,84 @@ func teamFixture(t *testing.T, order string) sandbox {
 	return s
 }
 
-func TestShipRetainsReviewTeam(t *testing.T) {
+func TestShipReviewTeam(t *testing.T) {
 	t.Parallel()
 	s := teamFixture(t, `"codex","claude"`)
-	ship := func(code int) string {
-		out, _ := s.invoke(t, code, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
-		return out
-	}
 	s.git(t, "switch", "-c", "small")
 	s.commit(t, "small")
-	ship(0)
+	s.invoke(t, 0, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
 	if _, err := os.Stat(filepath.Join(s.root, "claude-count")); !os.IsNotExist(err) {
 		t.Fatal("small change launched full team")
 	}
-	s.git(t, "switch", "feature")
-	s.commit(t, strings.Repeat("long change\n", 210)+"defect")
-	s.git(t, "branch", "release")
-	shipVerdict(t, s, false)
-	p := core.Str(core.Obj(decode(t, ship(1)))["review_run"])
-
-	shipVerdict(t, s, true)
-	s.git(t, "switch", "release")
-	fix := s.commit(t, "smaller, fixed")
-	s.review(t, 0, "dispose", p, "claude-R1", "--fixed", fix)
-	ship(0)
-	ship(0)
 }
 
-func TestShipOriginalBranchFix(t *testing.T) {
+// moveMain publishes another pull request and merges it into the branch.
+func (s sandbox) moveMain(t *testing.T, name, content string) {
+	t.Helper()
+	branch := s.git(t, "branch", "--show-current")
+	s.git(t, "switch", "-qC", "main", "refs/remotes/origin/main")
+	write(t, filepath.Join(s.repo, name), content)
+	s.git(t, "add", name)
+	s.git(t, "-c", "user.email=test@example.org", "-c", "user.name=Test", "commit", "-qm", "another pull request")
+	s.git(t, "update-ref", "refs/remotes/origin/main", "main")
+	s.git(t, "switch", "-q", branch)
+	s.git(t, "-c", "user.email=test@example.org", "-c", "user.name=Test", "merge", "-q", "-X", "ours", "--no-edit", "main")
+}
+
+func TestShipAfterMainMoves(t *testing.T) {
 	t.Parallel()
-	for _, fixed := range []bool{false, true} {
-		s := shipFixture(t)
-		ship := func(code int) string {
-			out, _ := s.invoke(t, code, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
-			return out
+	s := shipFixture(t)
+	shipVerdict(t, s, false)
+	out, _ := s.invoke(t, 1, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+	parent := core.Str(core.Obj(decode(t, out))["review_run"])
+	s.review(t, 0, "dispose", parent, "claude-R1", "--fixed", s.commit(t, "fixed"))
+	shipVerdict(t, s, true)
+	ship := func(rounds int) {
+		t.Helper()
+		out, _ := s.invoke(t, 0, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+		if !strings.Contains(out, parent) || len(load(parent).build().Reviewers[0].Rounds) != rounds {
+			t.Fatalf("want %d rounds: %s", rounds, out)
 		}
-		s.git(t, "branch", "release")
-		shipVerdict(t, s, false)
-		parent := core.Str(core.Obj(decode(t, ship(1)))["review_run"])
-		shipVerdict(t, s, true)
-		first := s.commit(t, "feature change")
-		if fixed {
-			s.review(t, 0, "dispose", parent, "claude-R1", "--fixed", first[:9])
+	}
+	s.moveMain(t, "other.txt", "other\n")
+	ship(2)
+	s.moveMain(t, "other.txt", "unrelated again\n")
+	ship(2)
+	s.moveMain(t, "sample.txt", "overlapping\n")
+	ship(3)
+}
+
+func TestDisposeForeignFix(t *testing.T) {
+	t.Parallel()
+	s := shipFixture(t)
+	s.git(t, "branch", "other")
+	shipVerdict(t, s, false)
+	out, _ := s.invoke(t, 1, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+	parent := core.Str(core.Obj(decode(t, out))["review_run"])
+	start := s.git(t, "rev-parse", "HEAD")
+	s.git(t, "switch", "-q", "other")
+	foreign := s.commit(t, "fixed elsewhere")
+	for _, sha := range []string{start, foreign} {
+		_, msg := s.invoke(t, 1, "", nil, "rkit", "review", "dispose", parent, "claude-R1", "--fixed", sha)
+		if !strings.Contains(msg, "not a later commit on feature") {
+			t.Fatal(msg)
 		}
-		s.git(t, "switch", "release")
-		second := s.commit(t, "release fix")
-		s.review(t, 0, "dispose", parent, "claude-R1", "--fixed", second[:9])
-		ship(0)
-		s.git(t, "switch", "feature")
-		if !fixed {
-			ship(1)
-			continue
-		}
-		ship(0)
-		b, e := os.ReadFile(filepath.Join(s.root, "claude-prompt"))
-		if e != nil {
-			t.Fatal(e)
-		}
-		for _, v := range []string{string(b), s.review(t, 0, "findings", parent, "--markdown")} {
-			if !strings.Contains(v, "直した（"+first+"）") || strings.Contains(v, second) {
-				t.Fatal("incorrect branch fix", v)
-			}
-		}
+	}
+}
+
+func TestShipAfterDroppedFix(t *testing.T) {
+	t.Parallel()
+	s := shipFixture(t)
+	first := s.git(t, "rev-parse", "HEAD")
+	shipVerdict(t, s, false)
+	out, _ := s.invoke(t, 1, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+	parent := core.Str(core.Obj(decode(t, out))["review_run"])
+	s.review(t, 0, "dispose", parent, "claude-R1", "--fixed", s.commit(t, "fixed"))
+	s.git(t, "reset", "-q", "--hard", first)
+	s.commit(t, "unrelated")
+	_, msg := s.invoke(t, 1, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+	if !strings.Contains(msg, "Unresolved must-fix") {
+		t.Fatal(msg)
 	}
 }
 

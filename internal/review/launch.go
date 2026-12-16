@@ -48,7 +48,7 @@ func (q request) trigger() object {
 	for i, route := range q.team {
 		kinds[i] = core.Str(route["kind"])
 	}
-	return object{"fork_checks": q.forkChecks, "context_sha256": q.contextHash(), "type": "local.review", "private_checkout": true, "branch": q.branch, "base": q.base, "base_sha": q.fork, "head": q.head, "reviewers": kinds, "playbook": "first-review", "target": q.target, "human_review": q.human, "native": q.native}
+	return object{"context_sha256": q.contextHash(), "type": "local.review", "private_checkout": true, "branch": q.branch, "base": q.base, "base_sha": q.fork, "head": q.head, "reviewers": kinds, "playbook": "first-review", "target": q.target, "human_review": q.human, "native": q.native}
 }
 func (q request) init(id, parent, objective, acceptance string, trigger object) error {
 	data, err := core.EncodeJSON(trigger, false)

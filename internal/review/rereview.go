@@ -20,7 +20,7 @@ type recheck struct {
 }
 
 func (r reviewRun) rechecks(head string) ([]recheck, error) {
-	l := r.project(r.buildFor(nil), head)
+	l := r.project(r.recorded(), head)
 	named := map[string]bool{}
 	for _, reason := range l.blockers() {
 		if reason.Code == "open-must-fix" {
@@ -49,7 +49,7 @@ func (r reviewRun) rechecks(head string) ([]recheck, error) {
 				break
 			}
 		}
-		if since == head && !named[rv.ID] {
+		if (since == head || r.covers(head)) && !named[rv.ID] {
 			continue
 		}
 		wanted = append(wanted, recheck{rv, len(rv.Rounds) + 1, since, head, diffCommand(since, head), l.table(rv.ID)})

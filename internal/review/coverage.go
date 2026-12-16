@@ -1,6 +1,7 @@
 package review
 
 import (
+	"bytes"
 	"fmt"
 	"path/filepath"
 	"rkit/internal/core"
@@ -98,7 +99,7 @@ func (r reviewRun) covered() string {
 	tip := r.tip()
 	requests := core.Array(read(r.dir, requestsFile)["requests"])
 	var common []string
-	for _, rv := range r.buildFor(nil).Reviewers {
+	for _, rv := range r.recorded().Reviewers {
 		if rv.dir == "" {
 			return start
 		}
@@ -123,6 +124,27 @@ func (r reviewRun) covered() string {
 	}
 	return core.Str(r.trigger["base_sha"])
 }
+
+// covers reports whether the reviewed commits still describe head. Merging the
+// base changes the commit but not the diff, so it needs no new review.
+func (r reviewRun) covers(head string) bool {
+	cwd, done := core.Str(r.spec["cwd"]), r.covered()
+	if done == head {
+		return true
+	}
+	if !ancestor(cwd, done, head) {
+		return false
+	}
+	base := core.Str(r.trigger["base"])
+	reviewed, err := Diff(cwd, value(cwd, "merge-base", base, done), done)
+	if err != nil || len(reviewed) == 0 {
+		return false
+	}
+	current, err := Diff(cwd, value(cwd, "merge-base", base, head), head)
+	return err == nil && bytes.Equal(reviewed, current)
+}
+
+func (r reviewRun) completed() bool { return read(r.dir, "status.json")["state"] == "completed" }
 
 const reviewLimit = 3
 

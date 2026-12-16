@@ -93,7 +93,7 @@ func (r reviewRun) finish(a args.Args) error {
 		unverified := strings.TrimSpace(a.Get("--unverified"))
 		// A reopened review may still have an older finished head if saving
 		// the latest one failed. Validate this finish against the live branch.
-		reasons := r.project(r.buildFor(nil), "").blockers()
+		reasons := r.project(r.recorded(), "").blockers()
 		for _, reason := range reasons {
 			if unverified == "" || reason.Code == "open-must-fix" {
 				core.PrintJSON(object{"run_dir": r.dir, "would_stop": reasons}, true)
@@ -101,7 +101,9 @@ func (r reviewRun) finish(a args.Args) error {
 			}
 		}
 		covered := r.covered()
-		if r.trigger["external"] == true && (covered == "" || covered != r.tip()) {
+		if tip := r.tip(); tip != "" && r.covers(tip) {
+			covered = tip
+		} else if r.trigger["external"] == true {
 			return refuse("External reviews do not cover the current commit. Check pending requests and run review rereview.")
 		}
 		summary := r.atFinish(unverified)
