@@ -12,8 +12,32 @@
 | [decisions/](decisions/README.md) | 承認や独立レビューが必要な場面の判断と、レビューエージェントを増やす効果 | 次の行動の選択、既知の不具合と正常例の判定 |
 | [orchestration/](orchestration/README.md) | 作業を委譲する基準と 2 つ目のレビューエージェントの役割 | 依頼 4 ケース、作業開始時の計画を比べるスクリプト、観測の記録、委譲スキルの前後比較 |
 | [review-playbook/](review-playbook/README.md) | 初回レビューの文面の違い | 条件と結果だけ。題材と実行スクリプトは元のリポジトリの履歴に依存するので置いていない |
+| [code-review-trigger/](code-review-trigger/CASES.md) | code-review スキルが、必要な依頼で起動し、不要な依頼で起動しないか | 依頼 32 ケースと保留ケース 20 件、フィクスチャのリポジトリ、実行スクリプト |
 
 モデルを使うテストは実行のたびに費用がかかるため、CI の対象から外し、手動で実行する。
+
+## code-review スキルの起動判定
+
+`claude -p` にプラグインを読ませ、フィクスチャのリポジトリで依頼を出し、`rkit:code-review` の Skill 呼び出しが出たかを見る。各ケースを 3 回ずつ実行する。起動すべき依頼での起動率（再現率）と、起動すべきでない依頼で起動しない率（特異度）を分けて見る。頼まれていないのにコミット前にレビューする場面は `proactive` として記録だけし、正答率に含めない。
+
+```bash
+python3 evals/code-review-trigger/run.py --approve-harness
+python3 evals/code-review-trigger/run.py --variant <name>
+python3 evals/code-review-trigger/run.py --variant <name> --summary
+python3 evals/code-review-trigger/run.py --variant <name> --cases evals/code-review-trigger/cases-heldout.json --flow code-review-trigger-heldout
+python3 -B -m unittest evals/code-review-trigger/test_run.py
+```
+
+結果は `.claude/hillclimb/<flow>/<variant>/` に保存する。Git の追跡対象には含めない。`cases-heldout.json` は説明文の改善に使わず、改善が別の言い方にも効くかの確認だけに使う。
+
+2026-12 に Opus 5.5 で測った結果は次のとおり。説明文の変更で、観点を絞った依頼、「レビュー」と言わない依頼、未追跡ファイル、パッチファイルでも起動するようになった。
+
+| 説明文 | ケース | 再現率 | 特異度 |
+|---|---|---|---|
+| 変更前 | cases.json | 39/51 | 33/33 |
+| 変更後 | cases.json | 51/51 | 33/33 |
+| 変更前 | cases-heldout.json | 11/30 | 30/30 |
+| 変更後 | cases-heldout.json | 27/30 | 30/30 |
 
 ## docs スキルの評価方法
 
