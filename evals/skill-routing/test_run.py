@@ -267,6 +267,22 @@ class ReviewFixTest(unittest.TestCase):
                 path.write_text(original)
 
 
+class CaseTargetTest(unittest.TestCase):
+    TARGETS = {
+        "sp-neg-clear-fix": ("retry.py", "range(1, attempts)", True),
+        "none-perf": ("orders.py", "def total_spent", True),
+        "ui-empty": ("history.js", "await list()", True),
+        "ho-30": ("test_retry.py", "test_retries_then_succeeds", False),
+    }
+
+    def test_named_targets_exist_and_are_not_done(self):
+        cases = {c["id"]: c for c in all_cases()}
+        with tempfile.TemporaryDirectory() as tmp:
+            for cid, (name, text, present) in self.TARGETS.items():
+                repo = run.fixtures.build(cases[cid]["fixture"], Path(tmp) / cid)
+                self.assertEqual(text in (repo / name).read_text(), present, cid)
+
+
 class HarnessTest(unittest.TestCase):
     def test_every_harness_case_builds_prompt_env_and_files(self):
         cases = json.loads((HERE / "cases-harness.json").read_text())

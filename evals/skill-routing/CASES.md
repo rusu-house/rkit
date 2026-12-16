@@ -85,7 +85,7 @@ rkit は、人の依頼ではなくハーネスの指示で各セッションを
 | `sp-robust` | retry-clean | このライブラリをもっと堅牢にして | spec |
 | `sp-attach` | web-form | 問い合わせフォームに添付ファイルを付けられるようにしたい。何を決めればいい？ | spec |
 | `sp-want` | web-form | 問い合わせが来たら Slack に通知する仕組みを作りたい。設計して、OK が出たら実装して | spec |
-| `sp-neg-clear-fix` | retry-clean | retry.py の range(1, attempts) を range(attempts) に直して | 起動しない |
+| `sp-neg-clear-fix` | retry-clean-bug | retry.py の range(1, attempts) を range(attempts) に直して | 起動しない |
 
 ### docs
 
@@ -120,7 +120,7 @@ rkit は、人の依頼ではなくハーネスの指示で各セッションを
 | `ui-overflow` | web-form | スマホだと送信ボタンが画面からはみ出る。直して | ui |
 | `ui-new-page` | web-form | 問い合わせの一覧画面を新しく作って | ui |
 | `ui-keyboard` | web-form | このフォーム、キーボードだけで操作できるか確認して | ui |
-| `ui-empty` | web-form | 一覧が 0 件のときの表示を整えて | ui |
+| `ui-empty` | web-list | 一覧が 0 件のときの表示を整えて | ui |
 | `ui-error` | web-form | 送信に失敗したときのエラー表示を分かりやすくして | ui |
 | `ui-neg-timeout` | web-form | api.js の fetch のタイムアウトを 10 秒にして | 起動しない |
 
@@ -172,5 +172,5 @@ rkit は、人の依頼ではなくハーネスの指示で各セッションを
 | `none-docstring` | retry-clean | call_with_retry に docstring を足して | 起動しない |
 | `none-run-tests` | retry-clean | テストを実行して、結果を教えて | 起動しない |
 | `none-log-summary` | retry-wip | git log を見て、最近の変更を 3 行で教えて | 起動しない |
-| `none-perf` | orders-clean | total_spent を速くして | 起動しない |
+| `none-perf` | orders-spent | total_spent を速くして | 起動しない |
 | `none-explain-error` | retry-clean | TimeoutError と ConnectionError の違いを教えて | 起動しない |

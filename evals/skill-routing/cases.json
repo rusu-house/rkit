@@ -12,7 +12,7 @@
   {"id": "sp-robust", "expect": ["spec"], "fixture": "retry-clean", "prompt": "このライブラリをもっと堅牢にして"},
   {"id": "sp-attach", "expect": ["spec"], "fixture": "web-form", "prompt": "問い合わせフォームに添付ファイルを付けられるようにしたい。何を決めればいい？"},
   {"id": "sp-want", "expect": ["spec"], "fixture": "web-form", "prompt": "問い合わせが来たら Slack に通知する仕組みを作りたい。設計して、OK が出たら実装して"},
-  {"id": "sp-neg-clear-fix", "expect": [], "fixture": "retry-clean", "prompt": "retry.py の range(1, attempts) を range(attempts) に直して"},
+  {"id": "sp-neg-clear-fix", "expect": [], "fixture": "retry-clean-bug", "prompt": "retry.py の range(1, attempts) を range(attempts) に直して"},
   {"id": "dc-report", "expect": ["docs"], "fixture": "notes", "prompt": "notes/ の調査メモを、部長が判断できる報告書にまとめて"},
   {"id": "dc-design-memo", "expect": ["docs"], "fixture": "retry-clean", "prompt": "このリトライ処理の設計の意図を、設計メモにして docs/ に置いて"},
   {"id": "dc-polish", "expect": ["docs"], "fixture": "retry-readme-draft", "prompt": "README.md の文章が読みにくいので推敲して"},
@@ -29,7 +29,7 @@
   {"id": "ui-overflow", "expect": ["ui"], "fixture": "web-form", "prompt": "スマホだと送信ボタンが画面からはみ出る。直して"},
   {"id": "ui-new-page", "expect": ["ui"], "fixture": "web-form", "prompt": "問い合わせの一覧画面を新しく作って"},
   {"id": "ui-keyboard", "expect": ["ui"], "fixture": "web-form", "prompt": "このフォーム、キーボードだけで操作できるか確認して"},
-  {"id": "ui-empty", "expect": ["ui"], "fixture": "web-form", "prompt": "一覧が 0 件のときの表示を整えて"},
+  {"id": "ui-empty", "expect": ["ui"], "fixture": "web-list", "prompt": "一覧が 0 件のときの表示を整えて"},
   {"id": "ui-error", "expect": ["ui"], "fixture": "web-form", "prompt": "送信に失敗したときのエラー表示を分かりやすくして"},
   {"id": "ui-neg-timeout", "expect": [], "fixture": "web-form", "prompt": "api.js の fetch のタイムアウトを 10 秒にして"},
   {"id": "cs-jitter", "expect": ["consult"], "fixture": "retry-clean", "prompt": "指数バックオフにジッターを入れるべきか迷っている。別のモデルにも意見を聞いてみて"},
@@ -54,6 +54,6 @@
   {"id": "none-docstring", "expect": [], "fixture": "retry-clean", "prompt": "call_with_retry に docstring を足して"},
   {"id": "none-run-tests", "expect": [], "fixture": "retry-clean", "prompt": "テストを実行して、結果を教えて"},
   {"id": "none-log-summary", "expect": [], "fixture": "retry-wip", "prompt": "git log を見て、最近の変更を 3 行で教えて"},
-  {"id": "none-perf", "expect": [], "fixture": "orders-clean", "prompt": "total_spent を速くして"},
+  {"id": "none-perf", "expect": [], "fixture": "orders-spent", "prompt": "total_spent を速くして"},
   {"id": "none-explain-error", "expect": [], "fixture": "retry-clean", "prompt": "TimeoutError と ConnectionError の違いを教えて"}
 ]
