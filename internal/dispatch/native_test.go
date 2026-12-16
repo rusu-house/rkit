@@ -12,6 +12,7 @@ import (
 
 const fakeNative = `#!/bin/sh
 set -eu
+case "$*" in "mcp list --json"*) echo '[]'; exit 0 ;; esac
 test -z "${HERDR_ENV:-}${HERDR_PANE_ID:-}${CODEX_THREAD_ID:-}${CLAUDE_CODE_SESSION_ID:-}"
 test ! -e local-only
 input=$(cat)
@@ -45,7 +46,6 @@ func nativeFixture(t *testing.T) func(string) string {
 	dispatchFixture(t)
 	root := os.Getenv("HOME")
 	t.Setenv("RKIT_ROOT", filepath.Clean(filepath.Join(cwd, "../..")))
-	t.Setenv("CODEX_HOME", filepath.Join(root, ".codex"))
 	t.Setenv("RKIT_ROLE", "")
 	t.Setenv("RKIT_RUN_DIR", "")
 	t.Setenv("PATH", root+":"+strings.TrimSpace(string(git))+":/usr/bin:/bin")

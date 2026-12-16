@@ -53,10 +53,20 @@ func TestClaudeCIWatcherCommands(t *testing.T) {
 	}
 }
 
+func fakeCodex(t *testing.T, body string) {
+	t.Helper()
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\n"+body), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+}
+
 func TestWorkerReviewIsolation(t *testing.T) {
 	dir := resolved(t.TempDir())
 	t.Setenv("HOME", dir)
 	t.Setenv("CODEX_HOME", filepath.Join(dir, "codex"))
+	fakeCodex(t, "echo '[]'\n")
 	scratch := resolved(t.TempDir())
 	t.Setenv("TMPDIR", scratch)
 	repo := filepath.Join(dir, "source")
@@ -108,6 +118,7 @@ func TestCodexProfile(t *testing.T) {
 	home := filepath.Join(dir, "custom")
 	t.Setenv("CODEX_HOME", home)
 	t.Setenv("EXAMPLE_PASSWORD", "hidden")
+	fakeCodex(t, "echo '[]'\n")
 	args, err := WorkerArgs(object{"kind": "codex", "write": true}, dir, dir, object{"cwd": dir})
 	if err != nil {
 		t.Fatal(err)
@@ -128,6 +139,55 @@ func TestCodexProfile(t *testing.T) {
 	s, err := core.Object(filepath.Join(dir, ".role-scope.json"))
 	if err != nil || s["network"] != "closed" || s["publish"] != "refused" {
 		t.Fatal(s, err)
+	}
+}
+
+func TestCodexClosesServers(t *testing.T) {
+	dir := resolved(t.TempDir())
+	t.Setenv("HOME", dir)
+	t.Setenv("CODEX_HOME", filepath.Join(dir, "codex"))
+	cfg := filepath.Join(dir, "rkit.json")
+	t.Setenv("RKIT_CONFIG", cfg)
+	fakeCodex(t, `printf '%s\n' "$(pwd -P)" "$@" > "$HOME/listed"
+test ! -e "$HOME/broken" || { echo 'cannot load config' >&2; exit 1; }
+echo '[{"name":"slack"},{"name":"docs"},{"name":"a\"b"}]'
+`)
+	launch := func(servers string) ([]string, error) {
+		if err := os.WriteFile(cfg, []byte(`{"read_mcp_servers":`+servers+`}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return WorkerArgs(object{"kind": "codex", "write": false}, dir, dir, object{"cwd": dir})
+	}
+	args, err := launch(`["docs"]`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(args, "features.apps=false") || args[len(args)-1] != `mcp_servers={ "slack" = { enabled = false }, "a\"b" = { enabled = false } }` {
+		t.Fatal(args)
+	}
+	listed, err := os.ReadFile(filepath.Join(dir, "listed"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{dir, "mcp", "list", "--json"}
+	overrides := args[:len(args)-2]
+	for i := 0; i+1 < len(overrides); i++ {
+		if overrides[i] == "-c" {
+			i++
+			want = append(want, "-c", overrides[i])
+		}
+	}
+	if got := strings.Split(strings.TrimSuffix(string(listed), "\n"), "\n"); !slices.Equal(got, want) {
+		t.Fatalf("listed servers with %q, want %q", got, want)
+	}
+	if args, err := launch(`["*"]`); err != nil || strings.Contains(strings.Join(args, " "), "mcp_servers") {
+		t.Fatal(args, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "broken"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := launch(`["docs"]`); err == nil || !strings.Contains(err.Error(), "cannot load config") {
+		t.Fatalf("launched without closing the servers: %v", err)
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 
 const fakeReviewCLI = `#!/bin/sh
 set -eu
+case "$*" in "mcp list --json"*) echo '[]'; exit 0 ;; esac
 test "$RKIT_ROLE" = reviewer
 test -z "${HERDR_ENV:-}${HERDR_PANE_ID:-}"
 log="$HOME/${0##*/}-prompt"
