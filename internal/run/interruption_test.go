@@ -33,9 +33,11 @@ func TestInterruptedSend(t *testing.T) {
 	}
 	marker := filepath.Join(home, "notifications")
 	script := "#!/bin/sh\n[ \"$1\" = notification ] || exit 1\necho sent >> notifications\nexec /bin/sleep 1\n"
-	if err := os.WriteFile(filepath.Join(home, "herdr"), []byte(script), 0700); err != nil {
+	herdr := filepath.Join(home, "herdr")
+	if err := os.WriteFile(herdr, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
+	_ = exec.Command(herdr).Run()
 	send := []string{"run-inbox", dir, "send", "--kind", "note", "--body", "ready", "--key", "only"}
 	c := command(send...)
 	if err := c.Start(); err != nil {

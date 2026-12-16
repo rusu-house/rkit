@@ -19,13 +19,11 @@ func TestHerdrApproval(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for name, command := range map[string]string{
-		"ps":    "echo \"$PPID 1\"",
-		"herdr": "echo \"$TEST_FAILURE\" >&2; exit 1",
-	} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+command+"\n"), 0700); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.Symlink("/usr/bin/true", filepath.Join(dir, "ps")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "herdr"), []byte("#!/bin/sh\necho \"$TEST_FAILURE\" >&2; exit 1\n"), 0700); err != nil {
+		t.Fatal(err)
 	}
 	const denied = `Error: Os { code: 1, kind: PermissionDenied, message: "Operation not permitted" }`
 	t.Setenv("TEST_FAILURE", denied)

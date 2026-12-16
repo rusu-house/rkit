@@ -25,8 +25,10 @@ func terminalFixture(t *testing.T) string {
 	} {
 		t.Setenv(k, v)
 	}
+	if err := os.Symlink("/usr/bin/true", filepath.Join(dir, "ps")); err != nil {
+		t.Fatal(err)
+	}
 	for name, script := range map[string]string{
-		"ps": `echo "$PPID 1"`,
 		"herdr": `
 pane() { printf '{"pane_id":"%s","terminal_id":"%s","tab_id":"tab","workspace_id":"ws"}' "$1" "$2"; }
 case "$1 $2" in
