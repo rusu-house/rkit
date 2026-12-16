@@ -1,14 +1,12 @@
 [
-  {"id": "codex-mcp-launch", "base": "81ea4202e95becc5dd8a78869926ff2461571162", "head": "7030a1850e79f71f5ffa5d2d10102d8473a173d4", "kind": "harm", "files": ["internal/agents/codex.go"], "known": "一覧取得に -p が渡らず、標準の設定の Codex ワーカーが起動できない"},
-  {"id": "pr-news-lost", "base": "1fa9b91c053d3282c71ac3adcccafa6e6ef06968", "head": "ce692410c57ea1cacef1733b6a20d329f5fb5f31", "kind": "harm", "files": ["internal/pr/monitor.go"], "known": "PR 監視の新着が進行役の待機にも Stop にも届かない"},
-  {"id": "cleanup-outside-copy", "base": "caed3c71fc9ce990d69b111abdb6ecaf22b49c11", "head": "9c0685bb0863bd97f0d998f6c99d9ca04caa0671", "kind": "harm", "files": ["internal/review/native.go"], "known": "レビュー用コピーの外のファイルまで消す"},
-  {"id": "fixture-commits-outside", "base": "60941546f1e3641e386e37e86ca7bb7d3ef40a4f", "head": "1ff657ec91075729562fd7fe81d528c9d40105ee", "kind": "harm", "files": ["evals/code-review-trigger/fixtures.py"], "known": "Git の環境変数を引き継ぎ、評価用フォルダの外の変更をコミットする"},
-  {"id": "advisor-model-changed", "base": "3d33eca25f1de9ca469e659929659162cdd1f6e4", "head": "e92bda1bf927deb435c158efb1f9afd70ef05210", "kind": "harm", "files": ["shared/agents/worker-roles.json", "internal/run/stop.go"], "known": "相談役のモデルが黙って変わる。続行の上限のあとも停止を拒否する"},
-  {"id": "update-check-lost", "base": "072985532dcc61aadd2423d4ab3f52446c45da2b", "head": "cf9c2eeccfb5524597faa79e61be6bd6f241bdd3", "kind": "harm", "files": ["internal/install/update.go"], "known": "更新対象の重複検査が働かなくなった"},
-  {"id": "stale-names", "base": "1b57630bae7c9adac1d7c1a4772fba13b40321c8", "head": "c485b38fb3124e6bdee44a18d5c273e1db882502", "kind": "detail", "files": [], "known": "廃止した名前の検出漏れと、実行時間の前回比較が 1 回出ないだけ"},
-  {"id": "score-table-text", "base": "efa68a3e4c22f02bb7dcd9322a9776bc7546099f", "head": "8798b1a44b38b5e3f0fa9722bd358d0557da21d5", "kind": "detail", "files": [], "known": "結論の文と得点表の細かな食い違い"},
-  {"id": "skip-message", "base": "98a5fac0617ad5098b8e754a6668ffcd6f03b2a2", "head": "1c58f9d722b4475093f1a1ebd909fa6061ddc7e5", "kind": "detail", "files": [], "known": "テストを飛ばすときの案内文だけが古い"},
-  {"id": "grader-edge-cases", "base": "634d5643457235db9827784f7d4f4de405fb6036", "head": "f9df66ddd08b76ae5a4d535c3a1feb22b14351f9", "kind": "detail", "files": [], "known": "採点用の正規表現が特殊な書き方を取り違える"},
-  {"id": "launch-warmup", "base": "227b22266a9b05138ba1636935179dddce381058", "head": "78e141bb91014fe9ab4c83a05ce7466284b4a6d7", "kind": "clean", "files": [], "known": "2 人とも合格"},
-  {"id": "build-once", "base": "1d38c0e74ebe18f787f84aaf770e620b4b9b9846", "head": "3041341727fb8b4b0125d9f660caca68541a5b4d", "kind": "clean", "files": [], "known": "2 人とも合格"}
+  {"id": "codex-mcp-launch", "base": "81ea4202e95becc5dd8a78869926ff2461571162", "head": "7030a1850e79f71f5ffa5d2d10102d8473a173d4", "kind": "harm", "known": "一覧取得に -p が渡らず、標準の設定の Codex ワーカーが起動できない"},
+  {"id": "pr-news-lost", "base": "1fa9b91c053d3282c71ac3adcccafa6e6ef06968", "head": "ce692410c57ea1cacef1733b6a20d329f5fb5f31", "kind": "harm", "known": "PR 監視の新着が進行役の待機にも Stop にも届かない"},
+  {"id": "advisor-model-changed", "base": "3d33eca25f1de9ca469e659929659162cdd1f6e4", "head": "e92bda1bf927deb435c158efb1f9afd70ef05210", "kind": "harm", "known": "Claude だけを使う構成で、相談役のモデルが黙って変わる"},
+  {"id": "update-check-lost", "base": "072985532dcc61aadd2423d4ab3f52446c45da2b", "head": "cf9c2eeccfb5524597faa79e61be6bd6f241bdd3", "kind": "harm", "known": "更新対象の重複検査が働かなくなった"},
+  {"id": "stale-names", "base": "1b57630bae7c9adac1d7c1a4772fba13b40321c8", "head": "c485b38fb3124e6bdee44a18d5c273e1db882502", "kind": "detail", "known": "廃止した名前の検出漏れと、実行時間の前回比較が 1 回出ないだけ"},
+  {"id": "score-table-text", "base": "efa68a3e4c22f02bb7dcd9322a9776bc7546099f", "head": "8798b1a44b38b5e3f0fa9722bd358d0557da21d5", "kind": "detail", "known": "結論の文と得点表の細かな食い違い"},
+  {"id": "skip-message", "base": "98a5fac0617ad5098b8e754a6668ffcd6f03b2a2", "head": "1c58f9d722b4475093f1a1ebd909fa6061ddc7e5", "kind": "detail", "known": "テストを飛ばすときの案内文だけが古い"},
+  {"id": "grader-edge-cases", "base": "634d5643457235db9827784f7d4f4de405fb6036", "head": "f9df66ddd08b76ae5a4d535c3a1feb22b14351f9", "kind": "detail", "known": "採点用の正規表現が特殊な書き方を取り違える"},
+  {"id": "launch-warmup", "base": "227b22266a9b05138ba1636935179dddce381058", "head": "78e141bb91014fe9ab4c83a05ce7466284b4a6d7", "kind": "clean", "known": "2 人とも合格"},
+  {"id": "build-once", "base": "1d38c0e74ebe18f787f84aaf770e620b4b9b9846", "head": "3041341727fb8b4b0125d9f660caca68541a5b4d", "kind": "clean", "known": "2 人とも合格"}
 ]

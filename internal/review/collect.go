@@ -206,7 +206,7 @@ func reviewPatch(ctx context.Context, tree, since, base, head string) string {
 		return ""
 	}
 	args := append([]string{"-C", tree}, changes(since, base, head)...)
-	cmd := exec.CommandContext(ctx, "git", append(args, "--no-ext-diff", "--no-textconv", "--no-color", "--")...)
+	cmd := exec.CommandContext(ctx, "git", append(append(args, plainDiff...), "--")...)
 	out, err := cmd.StdoutPipe()
 	if err != nil || cmd.Start() != nil {
 		return ""

@@ -439,6 +439,19 @@ func TestShipAfterPartialReview(t *testing.T) {
 	}
 }
 
+func TestShipWithExternalDiff(t *testing.T) {
+	t.Parallel()
+	s := shipFixture(t)
+	s.git(t, "config", "diff.external", "/usr/bin/true")
+	for _, want := range []string{"run\n", "run\nrun\n"} {
+		s.commit(t, "work after "+want)
+		s.invoke(t, 0, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+		if count, err := os.ReadFile(filepath.Join(s.root, "claude-count")); err != nil || string(count) != want {
+			t.Fatalf("want %q: %q, %v", want, count, err)
+		}
+	}
+}
+
 func TestDisposeForeignFix(t *testing.T) {
 	t.Parallel()
 	s := shipFixture(t)
