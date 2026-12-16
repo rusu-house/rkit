@@ -71,21 +71,7 @@ func (r request) recycle(s seat, tabs []tab) (string, string) {
 	return "", ""
 }
 func (c candidate) reuse(dirs []string, coordinator string, s seat) bool {
-	var before object
-	var dir string
-	for _, path := range dirs {
-		st, err := run.Status(path)
-		if err != nil {
-			return false
-		}
-		w := core.Obj(st["worker"])
-		if w["pane_id"] == c.pane && w["name"] == c.name && run.ContextReleased(st) {
-			if before != nil {
-				return false
-			}
-			dir, before = path, st
-		}
-	}
+	dir, before := c.releasedRun(dirs)
 	if before == nil {
 		return false
 	}
@@ -123,6 +109,29 @@ func (c candidate) reuse(dirs []string, coordinator string, s seat) bool {
 	if err != nil || strings.TrimSpace(string(data)) == "" || !unchanged() {
 		return false
 	}
+	return c.takeShell(terminal, s)
+}
+
+func (c candidate) releasedRun(dirs []string) (string, object) {
+	var dir string
+	var status object
+	for _, path := range dirs {
+		s, err := run.Status(path)
+		if err != nil {
+			return "", nil
+		}
+		w := core.Obj(s["worker"])
+		if w["pane_id"] == c.pane && w["name"] == c.name && run.ContextReleased(s) {
+			if status != nil {
+				return "", nil
+			}
+			dir, status = path, s
+		}
+	}
+	return dir, status
+}
+
+func (c candidate) takeShell(terminal string, s seat) bool {
 	for range 2 {
 		if _, err := herdr("pane", "send-keys", c.pane, "ctrl+c"); err != nil {
 			return false
