@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"debug/buildinfo"
 	"errors"
 	"fmt"
@@ -75,63 +76,53 @@ func Within(root, path string) bool {
 
 // RealPath resolves links in the existing part of a path and keeps the rest.
 func RealPath(path string) string {
-	// Abs drops "link/.." as text, so follow the links of an existing path first.
-	if real, err := filepath.EvalSymlinks(path); err == nil {
-		path = real
-	}
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return path
-	}
-	missing := ""
-	for dir := abs; ; dir = filepath.Dir(dir) {
-		if real, err := filepath.EvalSymlinks(dir); err == nil {
-			return filepath.Join(real, missing)
-		}
-		if dir == filepath.Dir(dir) {
-			return path
-		}
-		missing = filepath.Join(filepath.Base(dir), missing)
-	}
+	resolved, _ := followLinks(path)
+	return resolved
 }
 
-// Absolute resolves links before processing "..", even if a later component is
-// missing. A dangling link is not a safe path for a future checkout.
+// Absolute also expands "~" and rejects a dangling link, which is not a safe
+// path for a future checkout.
 func Absolute(path string) (string, error) {
 	raw := path
 	if home, ok := os.LookupEnv("HOME"); ok && (raw == "~" || strings.HasPrefix(raw, "~/")) {
 		raw = home + raw[1:]
 	}
-	if !filepath.IsAbs(raw) {
-		cwd, err := os.Getwd()
-		if err != nil {
-			return "", fmt.Errorf("%s: %w", path, err)
+	resolved, err := followLinks(raw)
+	if err != nil {
+		var pathError *os.PathError
+		if errors.As(err, &pathError) {
+			err = pathError.Err
 		}
-		raw = cwd + "/" + raw
-	}
-	resolved := "/"
-	for _, name := range strings.Split(raw, "/") {
-		if name == "" || name == "." {
-			continue
-		}
-		resolved = filepath.Join(resolved, name)
-		if name == ".." {
-			continue
-		}
-		info, err := os.Lstat(resolved)
-		if os.IsNotExist(err) {
-			continue
-		}
-		if err == nil && info.Mode()&os.ModeSymlink != 0 {
-			resolved, err = filepath.EvalSymlinks(resolved)
-		}
-		if err != nil {
-			var pathError *os.PathError
-			if errors.As(err, &pathError) {
-				err = pathError.Err
-			}
-			return "", fmt.Errorf("%s: %w", path, err)
-		}
+		return "", fmt.Errorf("%s: %w", path, err)
 	}
 	return resolved, nil
+}
+
+// followLinks resolves links before processing "..", even if a later component
+// is missing. It keeps a component that it cannot resolve and returns the first
+// error.
+func followLinks(path string) (string, error) {
+	if !filepath.IsAbs(path) {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return path, err
+		}
+		path = cwd + "/" + path
+	}
+	resolved := "/"
+	var failed error
+	for _, name := range strings.Split(path, "/") {
+		resolved = filepath.Join(resolved, name)
+		info, err := os.Lstat(resolved)
+		if err == nil && info.Mode()&os.ModeSymlink != 0 {
+			var target string
+			if target, err = filepath.EvalSymlinks(resolved); err == nil {
+				resolved = target
+			}
+		} else if os.IsNotExist(err) {
+			err = nil
+		}
+		failed = cmp.Or(failed, err)
+	}
+	return resolved, failed
 }
