@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/base32"
@@ -114,7 +115,7 @@ func (r request) assign() (object, int, error) {
 	if err != nil {
 		return nil, 2, err
 	}
-	repo := fallback(meta["cwd"], r.dir)
+	repo := cmp.Or(core.Str(meta["cwd"]), r.dir)
 	target := r.target(repo, route)
 	if err := validateCI(route["kind"], r.role, r.dir, repo, target, r.worktree != ""); err != nil {
 		return nil, 2, err
@@ -236,7 +237,7 @@ func (r request) unplaced(w object, since int64, cause error) (object, int, erro
 
 func (r request) newWorker(route object, cwd string, attempt int64) object {
 	assignment := core.Digest(fmt.Sprintf("%s:%d", r.dir, attempt))[:16]
-	prefix := fallback(r.Get("--name-prefix"), "wk_"+strings.ReplaceAll(r.role, "-", "_"))
+	prefix := cmp.Or(r.Get("--name-prefix"), "wk_"+strings.ReplaceAll(r.role, "-", "_"))
 	name := fmt.Sprintf("%s_%s_a%d", prefix, core.Digest(r.dir)[:6], attempt)
 	w := object{"name": name, "pane_id": "", "role": r.role, "routing": route, "coordinator_pane": r.coordinator, "coordinator_session": nil, "herdr_session": core.Digest(os.Getenv("HERDR_SOCKET_PATH"))[:12], "dispatch_phase": "reserved", "assignment_id": assignment, "cwd": cwd}
 	if session := origin.CallerSession(); session != "" {
@@ -258,7 +259,7 @@ func (r request) resume(s, route object, repo, target string, present bool) (obj
 	if core.Truth(w["write"]) != core.Truth(route["write"]) {
 		return nil, 1, errors.New("Worker write permissions differ. Cancel the session before reassignment.")
 	}
-	cwd := fallback(w["cwd"], target)
+	cwd := cmp.Or(core.Str(w["cwd"]), target)
 	if err := validateCI(route["kind"], r.role, r.dir, repo, cwd, core.Truth(w["worktree"])); err != nil {
 		return nil, 2, err
 	}

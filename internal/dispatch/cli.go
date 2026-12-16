@@ -338,13 +338,6 @@ func (r request) configured() (object, error) {
 	return variants[index], nil
 }
 
-func fallback(v any, d string) string {
-	if s := core.Str(v); s != "" {
-		return s
-	}
-	return d
-}
-
 func has(s string, values ...string) bool { return slices.Contains(values, s) }
 
 func emit(v any, pretty bool) int {

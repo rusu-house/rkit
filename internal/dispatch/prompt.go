@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -50,8 +51,8 @@ func history(dir string) string {
 				labels = append(labels, value)
 			}
 		}
-		who := fallback(strings.Join(labels, "/"), fallback(a["actor"], "不明"))
-		summary := fallback(strings.TrimRight(core.Str(a["summary"]), ".。"), "要約の記録なし")
+		who := cmp.Or(strings.Join(labels, "/"), core.Str(a["actor"]), "不明")
+		summary := cmp.Or(strings.TrimRight(core.Str(a["summary"]), ".。"), "要約の記録なし")
 		fmt.Fprintf(&out, "- %s 回目の試行（%s）は %s で終わった: %s。", core.Compact(a["attempt"]), who, core.Str(a["state"]), summary)
 		if next := core.Str(a["next_action"]); next != "" {
 			fmt.Fprintf(&out, " 記録された次の対応: %s。", strings.TrimRight(next, ".。"))
@@ -95,10 +96,10 @@ func assignmentPrompt(dir string, w, current object, role string) (string, error
 	if err != nil {
 		return "", err
 	}
-	template := fallback(w["brief"], core.Str(current["brief"]))
+	template := cmp.Or(core.Str(w["brief"]), core.Str(current["brief"]))
 	if template == "" {
 		registry, _ := core.Object(filepath.Join(assetRoot(), config.Registry))
-		template = fallback(core.Obj(core.Obj(registry["roles"])[role])["brief"], defaultBrief)
+		template = cmp.Or(core.Str(core.Obj(core.Obj(registry["roles"])[role])["brief"]), defaultBrief)
 	}
 	assignment := core.Str(w["assignment_id"])
 	body := template

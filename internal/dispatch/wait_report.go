@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"cmp"
 	"fmt"
 	"path/filepath"
 	"reflect"
@@ -76,13 +77,13 @@ func parentNews(dir string) (object, object) {
 			break
 		}
 	}
-	next := fmt.Sprintf("%s: %s session %s %s '...' --expected-revision %s", note, fallback(exe, "rkit"), action, shell.Quote(dir), core.Compact(s["revision"]))
+	next := fmt.Sprintf("%s: %s session %s %s '...' --expected-revision %s", note, cmp.Or(core.Str(exe), "rkit"), action, shell.Quote(dir), core.Compact(s["revision"]))
 	return object{"run_dir": dir, "role": "coordination", "state": s["state"], "summary": s["summary"], "next_action": s["next_action"], "stalled": object{"kind": stall["kind"], "since": stall["since"]}, "next": []string{next}}, object{"stalled": stall["mark"]}
 }
 
 func (item observed) hints(outcome any) []string {
 	exe, _ := quotedExe()
-	exe = fallback(exe, "rkit")
+	exe = cmp.Or(core.Str(exe), "rkit")
 	dir := shell.Quote(item.dir)
 	s := item.status
 	w := core.Obj(s["worker"])
@@ -112,7 +113,7 @@ func (item observed) hints(outcome any) []string {
 	if stall == "silent" {
 		next = append(next, fmt.Sprintf("the worker has been quiet: read its pane with herdr agent read %s --source recent-unwrapped --lines 40, then answer what it waits on or cancel the session", core.Str(w["name"])))
 	}
-	dispatch := fmt.Sprintf("%s worker start %s --role %s", exe, dir, fallback(w["role"], "ROLE"))
+	dispatch := fmt.Sprintf("%s worker start %s --role %s", exe, dir, cmp.Or(core.Str(w["role"]), "ROLE"))
 	follow := fmt.Sprintf("%s worker follow-up %s --brief '...' --expected-revision %s --expected-assignment %s --wake", exe, dir, revision, assignment)
 	finish := func(action string) string {
 		return fmt.Sprintf("%s session %s %s '...' --expected-revision %s", exe, action, dir, revision)

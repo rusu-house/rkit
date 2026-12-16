@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -335,7 +336,7 @@ func (r request) place(repo string, w object, env bindings) error {
 		return run.SetWorker(r.dir, w)
 	}
 	if r.worktree != "" {
-		branch := fallback(r.Get("--worktree-branch"), "wk/"+r.role+"-"+core.Str(w["assignment_id"])[:8])
+		branch := cmp.Or(r.Get("--worktree-branch"), "wk/"+r.role+"-"+core.Str(w["assignment_id"])[:8])
 		base := r.Get("--worktree-base")
 		if r.origin == nil && !useTabs && r.split == "" {
 			pane, err := openWorktree(repo, r.worktree, branch, base)

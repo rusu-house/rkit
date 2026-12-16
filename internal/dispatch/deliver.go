@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -61,10 +62,10 @@ func currentAssignment(dir string, requested object) (object, string, error) {
 	}
 	role := roleOf(w, meta)
 	if w["dispatch_phase"] != "assigned" {
-		repo := fallback(meta["cwd"], dir)
-		cwd := fallback(w["cwd"], fallback(w["worktree"], repo))
+		repo := cmp.Or(core.Str(meta["cwd"]), dir)
+		cwd := cmp.Or(core.Str(w["cwd"]), core.Str(w["worktree"]), repo)
 		for _, worker := range []object{w, requested} {
-			if err := validateCI(worker["kind"], role, dir, repo, fallback(worker["cwd"], cwd), core.Str(worker["worktree"]) != ""); err != nil {
+			if err := validateCI(worker["kind"], role, dir, repo, cmp.Or(core.Str(worker["cwd"]), cwd), core.Str(worker["worktree"]) != ""); err != nil {
 				return nil, "", err
 			}
 		}
@@ -193,7 +194,7 @@ func listen(dir string, w object) string {
 		}
 		agent, _ := get("agent", name)
 		if len(agent) > 0 {
-			last = fallback(agent["agent_status"], "unknown")
+			last = cmp.Or(core.Str(agent["agent_status"]), "unknown")
 			if last == "working" && agent["name"] == name && agent["pane_id"] == w["pane_id"] && agent["terminal_id"] == w["terminal_id"] && hosts[core.Str(w["kind"])].workingReceipt && !core.Truth(w["hooks_required"]) {
 				return "received"
 			}
