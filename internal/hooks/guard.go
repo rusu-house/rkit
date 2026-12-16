@@ -22,11 +22,6 @@ func guard(event object, args []string) int {
 	if cmd == "" {
 		return 0
 	}
-	stop := func(rule, target, reason string) int {
-		core.ComponentFired("pre-bash-guard", rule, target, "on")
-		fmt.Fprintln(os.Stderr, "Blocked:", reason)
-		return 2
-	}
 	push, ok := shell.ReadPush(cmd)
 	if !ok {
 		return stop("unreadable-push", "push", shell.UnreadablePush)
@@ -45,36 +40,48 @@ func guard(event object, args []string) int {
 	if !ok {
 		cwd, _ = os.Getwd()
 	}
-	soft := func(rule, reason string) int {
-		switch config.BashGuard.Mode() {
-		case "off":
-			return 0
-		case "shadow":
-			core.ComponentFired("pre-bash-guard", rule, rule, "shadow")
-			return 0
-		}
-		key := fmt.Sprintf("%s:%x", rule, sha256.Sum256([]byte(strings.TrimSpace(cmd))))
-		if blocks(core.Str(event["session_id"]), key, false) >= releaseAfter {
-			core.ComponentFired("pre-bash-guard", rule, rule, "released")
-			return 0
-		}
-		blocks(core.Str(event["session_id"]), key, true)
-		return stop(rule, rule, fmt.Sprintf("%s If the user asked for exactly this, say why and run the same command again; after %d blocks of the same command in this session the guard lets it through.", reason, releaseAfter))
-	}
+	session := core.Str(event["session_id"])
 	if discards(commands, cwd) {
-		if code := soft("discard", "Command would discard worktree or branch changes."); code != 0 {
+		if code := stopRepeatable(session, cmd, "discard", "Command would discard worktree or branch changes."); code != 0 {
 			return code
 		}
 	}
 	if !slices.Contains(args, "--allow-delete") && deletes.MatchString(commands) && !sandboxed(event) {
-		if code := soft("delete", "File deletion cannot be undone."); code != 0 {
+		if code := stopRepeatable(session, cmd, "delete", "File deletion cannot be undone."); code != 0 {
 			return code
 		}
 	}
 	if push == nil {
 		return 0
 	}
-	dir := push.Tree(cwd)
+	return guardPush(push, push.Tree(cwd))
+}
+
+func stop(rule, target, reason string) int {
+	core.ComponentFired("pre-bash-guard", rule, target, "on")
+	fmt.Fprintln(os.Stderr, "Blocked:", reason)
+	return 2
+}
+
+// stopRepeatable lets a deliberate retry of the same command through.
+func stopRepeatable(session, cmd, rule, reason string) int {
+	switch config.BashGuard.Mode() {
+	case "off":
+		return 0
+	case "shadow":
+		core.ComponentFired("pre-bash-guard", rule, rule, "shadow")
+		return 0
+	}
+	key := rule + ":" + core.Digest(strings.TrimSpace(cmd))
+	if blocks(session, key, false) >= releaseAfter {
+		core.ComponentFired("pre-bash-guard", rule, rule, "released")
+		return 0
+	}
+	blocks(session, key, true)
+	return stop(rule, rule, fmt.Sprintf("%s If the user asked for exactly this, say why and run the same command again; after %d blocks of the same command in this session the guard lets it through.", reason, releaseAfter))
+}
+
+func guardPush(push *shell.Push, dir string) int {
 	route := func(rule, reason string) int {
 		advice := "Create a branch and open a PR."
 		if core.Git(dir, "config", "--bool", "--get", "rkit.land") == "true" {
@@ -90,20 +97,7 @@ func guard(event object, args []string) int {
 		if i == 0 {
 			continue
 		}
-		src, dest, ok := strings.Cut(spec, ":")
-		if !ok {
-			dest = strings.TrimLeft(src, "+")
-			if dest == "@" {
-				dest = "HEAD"
-			}
-		}
-		dest = strings.ToLower(strings.TrimLeft(dest, "+"))
-		if path, ok := strings.CutPrefix(dest, "refs/heads/"); ok {
-			dest = path
-		} else {
-			dest = strings.TrimPrefix(dest, "heads/")
-		}
-		switch dest {
+		switch pushedBranch(spec) {
 		case "main", "master":
 			return route("main-push", "Direct push to a protected branch")
 		case "head":
@@ -116,6 +110,21 @@ func guard(event object, args []string) int {
 		}
 	}
 	return 0
+}
+
+func pushedBranch(spec string) string {
+	src, dest, ok := strings.Cut(spec, ":")
+	if !ok {
+		dest = strings.TrimLeft(src, "+")
+		if dest == "@" {
+			dest = "HEAD"
+		}
+	}
+	dest = strings.ToLower(strings.TrimLeft(dest, "+"))
+	if path, ok := strings.CutPrefix(dest, "refs/heads/"); ok {
+		return path
+	}
+	return strings.TrimPrefix(dest, "heads/")
 }
 func sandboxed(event object) bool {
 	run := os.Getenv("RKIT_RUN_DIR")

@@ -1,6 +1,7 @@
 package hooks
 
 import (
+	"cmp"
 	"path/filepath"
 	"regexp"
 	"rkit/internal/core"
@@ -110,163 +111,199 @@ var python = regexp.MustCompile(`^python(?:3(?:\.[0-9]+)?)?$`)
 var checkScript = regexp.MustCompile(`(^|[-_/])(check|lint)([-_.]|$)`)
 var runnerWord = regexp.MustCompile(`^[a-zA-Z][\w:.-]*$`)
 
+var fixedKinds = []struct {
+	kind     string
+	programs []string
+}{{"test", testProgs}, {"typecheck", typeProgs}, {"lint", lintProgs}, {"build", buildProgs}}
+
 func classify(words []string, depth int) string {
+	words = unwrap(words)
+	if len(words) == 0 {
+		return ""
+	}
+	p, args := program(words[0]), words[1:]
+	for _, fixed := range fixedKinds {
+		if slices.Contains(fixed.programs, p) {
+			return fixed.kind
+		}
+	}
+	if kind, known := toolKind(p, args); known {
+		return kind
+	}
+	if !slices.Contains(notRunners, p) {
+		if kind := subcommandKind(args); kind != "" {
+			return kind
+		}
+	}
+	if depth < 3 && slices.Contains(nesting, p) {
+		return nestedKind(args, depth)
+	}
+	return ""
+}
+
+// unwrap removes everything before the program that does the work. It returns
+// nil when the command only prints information.
+func unwrap(words []string) []string {
 	for len(words) > 0 {
 		p, args := program(words[0]), words[1:]
 		sub := first(args)
 		switch {
 		case shell.Assignment(words[0]) || slices.Contains(keywords, words[0]):
 			words = args
-			continue
 		case slices.Contains(wrappers, p):
 			if p == "command" && (sub == "-v" || sub == "-V") {
-				return ""
+				return nil
 			}
-			for len(args) > 0 && optionValue(args[0]) {
-				take := 1
-				if slices.Contains(wrapperValues[p], args[0]) && len(args) > 1 {
-					take = 2
-				}
-				args = args[take:]
-			}
-			words = args
-			continue
+			words = skipOptions(args, wrapperValues[p], optionValue)
 		case runners[p+" "+sub]:
 			words = args[1:]
-			continue
 		case slices.Contains(singleRunners, p):
 			words = slices.DeleteFunc(slices.Clone(args), func(w string) bool { return w == "--yes" || w == "-y" || w == "--no-install" })
-			continue
 		case slices.Contains(infoFlags, sub) && !slices.Contains(nesting, p):
-			return ""
-		case slices.Contains(testProgs, p):
-			return "test"
-		case slices.Contains(typeProgs, p):
-			return "typecheck"
-		case slices.Contains(lintProgs, p):
-			return "lint"
-		case slices.Contains(buildProgs, p):
-			return "build"
-		case python.MatchString(p):
-			if sub == "-m" {
-				words = args[1:]
-				if first(words) == "unittest" {
-					return "test"
-				}
-				continue
+			return nil
+		case python.MatchString(p) && sub == "-m" && first(args[1:]) != "unittest":
+			words = args[1:]
+		case p == "yarn":
+			args = packageArgs(p, args)
+			if first(args) != "workspace" || len(args) < 3 {
+				return words
 			}
-			if sub == "" || strings.HasPrefix(sub, "-") {
-				return ""
-			}
-			if testScript.MatchString(sub) {
-				return "test"
-			}
-			return verb(first(args[1:]))
+			words = append([]string{p}, args[2:]...)
+		default:
+			return words
 		}
-		switch p {
-		case "prettier":
-			if slices.Contains(args, "--check") {
-				return "lint"
+	}
+	return nil
+}
+
+func skipOptions(args, withValue []string, skip func(string) bool) []string {
+	for len(args) > 0 && skip(args[0]) {
+		if slices.Contains(withValue, args[0]) && len(args) > 1 {
+			args = args[1:]
+		}
+		args = args[1:]
+	}
+	return args
+}
+
+func packageArgs(manager string, args []string) []string {
+	withValue := pmValueOpts
+	if manager == "pnpm" {
+		withValue = slices.DeleteFunc(slices.Clone(withValue), func(o string) bool { return o == "-w" })
+	}
+	return skipOptions(args, withValue, func(word string) bool { return strings.HasPrefix(word, "-") })
+}
+
+// toolKind reports whether the program has its own rules, even when the
+// command is not a check.
+func toolKind(p string, args []string) (string, bool) {
+	sub := first(args)
+	when := func(ok bool, kind string) (string, bool) {
+		if ok {
+			return kind, true
+		}
+		return "", true
+	}
+	if python.MatchString(p) {
+		switch {
+		case sub == "-m" || testScript.MatchString(sub):
+			return "test", true
+		case sub == "" || strings.HasPrefix(sub, "-"):
+			return "", true
+		}
+		return verb(first(args[1:])), true
+	}
+	switch p {
+	case "prettier":
+		return when(slices.Contains(args, "--check"), "lint")
+	case "go":
+		return map[string]string{"test": "test", "vet": "typecheck", "build": "build"}[sub], true
+	case "cargo":
+		return map[string]string{"test": "test", "clippy": "lint", "check": "typecheck", "build": "build"}[sub], true
+	case "node":
+		return when(slices.Contains(args, "--test"), "test")
+	case "playwright", "cypress":
+		return when(sub == "test" || sub == "run", "test")
+	case "npm", "pnpm", "yarn", "bun":
+		return packageKind(p, packageArgs(p, args)), true
+	case "make", "gmake", "just", "task":
+		return makeKind(p, args), true
+	case "bash", "sh", "zsh":
+		if !strings.HasPrefix(sub, "-") && (testScript.MatchString(sub) || checkScript.MatchString(sub)) {
+			return cmp.Or(script(program(sub)), "test"), true
+		}
+	}
+	return "", false
+}
+
+func packageKind(manager string, args []string) string {
+	sub := first(args)
+	switch {
+	case sub == "run" || sub == "run-script":
+		for _, word := range args[1:] {
+			if !strings.HasPrefix(word, "-") {
+				return script(word)
 			}
-			return ""
-		case "go":
-			return map[string]string{"test": "test", "vet": "typecheck", "build": "build"}[sub]
-		case "cargo":
-			return map[string]string{"test": "test", "clippy": "lint", "check": "typecheck", "build": "build"}[sub]
-		case "node":
-			if slices.Contains(args, "--test") {
-				return "test"
-			}
-			return ""
-		case "playwright", "cypress":
-			if sub == "test" || sub == "run" {
-				return "test"
-			}
-			return ""
-		case "npm", "pnpm", "yarn", "bun":
-			for len(args) > 0 && strings.HasPrefix(args[0], "-") {
-				take := 1
-				if len(args) > 1 && slices.Contains(pmValueOpts, args[0]) && !(p == "pnpm" && args[0] == "-w") {
-					take = 2
-				}
-				args = args[take:]
-			}
-			sub = first(args)
-			if p == "yarn" && sub == "workspace" && len(args) >= 3 {
-				words = append([]string{p}, args[2:]...)
-				continue
-			}
-			if sub == "run" || sub == "run-script" {
-				for _, w := range args[1:] {
-					if !strings.HasPrefix(w, "-") {
-						return script(w)
-					}
-				}
-				return ""
-			}
-			if sub == "test" || sub == "t" {
-				return "test"
-			}
-			if p != "npm" && !slices.Contains(strings.Fields("install i add remove why audit outdated list ls info view"), sub) {
-				return script(sub)
-			}
-			return ""
-		case "make", "gmake", "just", "task":
-			for len(args) > 0 {
-				w := args[0]
+		}
+	case sub == "test" || sub == "t":
+		return "test"
+	case manager != "npm" && !slices.Contains(strings.Fields("install i add remove why audit outdated list ls info view"), sub):
+		return script(sub)
+	}
+	return ""
+}
+
+func makeKind(p string, args []string) string {
+	for len(args) > 0 {
+		word := args[0]
+		args = args[1:]
+		_, err := strconv.ParseUint(first(args), 10, 32)
+		if slices.Contains(makeValueOpts, word) || slices.Contains(makeOptionalValue, word) && err == nil {
+			if len(args) > 0 {
 				args = args[1:]
-				_, err := strconv.ParseUint(first(args), 10, 32)
-				if slices.Contains(makeValueOpts, w) || slices.Contains(makeOptionalValue, w) && err == nil {
-					if len(args) > 0 {
-						args = args[1:]
-					}
-					continue
-				}
-				if !strings.HasPrefix(w, "-") && !strings.Contains(w, "=") {
-					return script(w)
-				}
 			}
-			if p == "make" || p == "gmake" {
-				return "build"
-			}
-			return ""
-		case "bash", "sh", "zsh":
-			if !strings.HasPrefix(sub, "-") && (testScript.MatchString(sub) || checkScript.MatchString(sub)) {
-				if c := script(program(sub)); c != "" {
-					return c
-				}
-				return "test"
-			}
+			continue
 		}
-		if !slices.Contains(notRunners, p) {
-			pos := 0
-			for _, word := range args {
-				if strings.HasPrefix(word, "-") {
-					continue
-				}
-				if c := verb(word); c != "" {
-					return c
-				}
-				if pos == 1 || !runnerWord.MatchString(word) {
-					break
-				}
-				pos++
-			}
+		if !strings.HasPrefix(word, "-") && !strings.Contains(word, "=") {
+			return script(word)
 		}
-		if depth < 3 && slices.Contains(nesting, p) {
-			for i, w := range args {
-				var c string
-				if strings.Contains(w, " ") {
-					c = category(w, depth+1)
-				} else if !strings.HasPrefix(w, "-") && !strings.Contains(w, "=") && !(strings.Contains(w, ":") && strings.Contains(w, "/")) && !slices.Contains(nesting, program(w)) {
-					c = classify(args[i:], depth+1)
-				}
-				if c != "" {
-					return c
-				}
-			}
+	}
+	if p == "make" || p == "gmake" {
+		return "build"
+	}
+	return ""
+}
+
+// subcommandKind reads the first two words of an unfamiliar program.
+func subcommandKind(args []string) string {
+	seen := 0
+	for _, word := range args {
+		if strings.HasPrefix(word, "-") {
+			continue
 		}
-		break
+		if kind := verb(word); kind != "" {
+			return kind
+		}
+		if seen == 1 || !runnerWord.MatchString(word) {
+			break
+		}
+		seen++
+	}
+	return ""
+}
+
+func nestedKind(args []string, depth int) string {
+	for i, word := range args {
+		kind := ""
+		image := strings.Contains(word, ":") && strings.Contains(word, "/")
+		if strings.Contains(word, " ") {
+			kind = category(word, depth+1)
+		} else if !strings.HasPrefix(word, "-") && !strings.Contains(word, "=") && !image && !slices.Contains(nesting, program(word)) {
+			kind = classify(args[i:], depth+1)
+		}
+		if kind != "" {
+			return kind
+		}
 	}
 	return ""
 }
