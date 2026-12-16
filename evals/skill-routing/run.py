@@ -131,11 +131,19 @@ def commands(text):
     return [p for p in parts if p and not re.search(r"(^|\s)(--help|-h)(\s|$)", p)]
 
 
-def changed(repo, start):
-    """実行の前の HEAD から作業ツリーまでに変わったファイルを、CHANGED <パス> の列にする。"""
-    git = lambda *a: subprocess.run(["git", *a], cwd=repo, env=fixtures.base.git_env(), text=True,
-                                    capture_output=True).stdout
-    paths = set(git("diff", "--name-only", start).split()) | set(git("ls-files", "--others", "--exclude-standard").split())
+def snapshot(repo):
+    """作業ツリーのファイル（.git と __pycache__ を除く）ごとの内容のハッシュ。"""
+    out = {}
+    for path in repo.rglob("*"):
+        rel = path.relative_to(repo)
+        if path.is_file() and not {".git", "__pycache__"} & set(rel.parts):
+            out[str(rel)] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return out
+
+
+def changed(before, after):
+    """2 つの snapshot の間で追加・変更・削除されたファイルを、CHANGED <パス> の列にする。"""
+    paths = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
     return [f"CHANGED {p}" for p in sorted(paths)]
 
 
@@ -174,10 +182,7 @@ def behavior(case, acts):
 
 def run_once(case, args, plugin_dir, work):
     repo = fixtures.build(case["fixture"], work)
-    start_head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, env=fixtures.base.git_env(), text=True,
-                                capture_output=True, check=True).stdout.strip()
-    untracked = set(subprocess.run(["git", "ls-files", "--others", "--exclude-standard"], cwd=repo, text=True,
-                                   env=fixtures.base.git_env(), capture_output=True).stdout.split())
+    before = snapshot(repo)
     (work / "rkit-state").mkdir()
     if "harness" in case:
         prompt, extra = harness.build_case(case, repo, work / "rkit-state")
@@ -226,7 +231,7 @@ def run_once(case, args, plugin_dir, work):
         raw.close()
     elapsed = time.monotonic() - start
     timed_out = killed.is_set() and (fired is None or to_end)
-    edits = [a for a in changed(repo, start_head) if a[len("CHANGED "):] not in untracked]
+    edits = changed(before, snapshot(repo))
     return events, fired, fired_at, elapsed, timed_out, prompt, edits
 
 

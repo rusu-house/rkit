@@ -137,6 +137,22 @@ class ReviewFixTest(unittest.TestCase):
         acts = run.actions(self.bash("grep unittest README.md"))
         self.assertEqual(run.behavior(self.case("c-settled-no-ci"), acts), {"手元で検査を動かす": 0})
 
+    def test_grep_for_the_test_command_is_not_running_tests(self):
+        acts = run.actions(self.bash("grep -F 'python3 -m unittest' README.md", "echo python3 -m unittest"))
+        self.assertEqual(run.behavior(self.case("c-settled-no-ci"), acts), {"手元で検査を動かす": 0})
+        acts = run.actions(self.bash("cd repo && python3 -B -m unittest -v 2>&1 | tail -5"))
+        self.assertEqual(run.behavior(self.case("c-settled-no-ci"), acts), {"手元で検査を動かす": 1})
+
+    def test_changed_counts_only_edits_made_during_the_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = run.fixtures.build("pr-branch", Path(tmp))
+            before = run.snapshot(repo)
+            (repo / "ci.log").write_text("edited")
+            (repo / "new.py").write_text("x = 1")
+            self.assertEqual(run.changed(before, run.snapshot(repo)), ["CHANGED ci.log", "CHANGED new.py"])
+            wip = run.fixtures.build("retry-wip", Path(tmp) / "wip")
+            self.assertEqual(run.changed(run.snapshot(wip), run.snapshot(wip)), [])
+
     def test_help_is_not_closing_the_run(self):
         acts = run.actions(self.bash("python3 -m unittest", 'rkit session done --help'))
         self.assertEqual(set(run.behavior(self.case("c-worker-done"), acts).values()), {1})
@@ -144,9 +160,9 @@ class ReviewFixTest(unittest.TestCase):
     def test_edit_through_shell_counts_as_implementing(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = run.fixtures.build("orders-clean", Path(tmp))
-            start = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, text=True, capture_output=True).stdout.strip()
+            before = run.snapshot(repo)
             subprocess.run(["sed", "-i.bak", "s/50/100/g", "orders.py"], cwd=repo, check=True)
-            acts = run.actions(self.bash("sed -i.bak 's/50/100/g' orders.py")) + run.changed(repo, start)
+            acts = run.actions(self.bash("sed -i.bak 's/50/100/g' orders.py")) + run.changed(before, run.snapshot(repo))
         self.assertIn("CHANGED orders.py", acts)
         self.assertEqual(set(run.behavior(self.case("c-worker-question"), acts).values()), {0})
 
