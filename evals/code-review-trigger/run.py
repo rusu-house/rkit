@@ -68,9 +68,10 @@ def check_harness(approve):
 
 
 def plugin_sha(plugin_dir):
-    """起動の判断に効くプラグインのファイル（スキル、共通の指示、設定）の内容のハッシュ。"""
-    paths = sorted((plugin_dir / "shared/skills").glob("*/SKILL.md")) + [
-        plugin_dir / "shared/AGENTS.md", plugin_dir / "shared/modes/interactive.md", plugin_dir / "claude/settings.json"]
+    """起動の判断と採点に効くプラグインのファイル（スキルとその参照、エージェント、共通の指示、設定、フック）の内容のハッシュ。"""
+    tree = [p for d in ("shared/skills", "shared/agents") for p in (plugin_dir / d).rglob("*") if p.is_file()]
+    paths = sorted(tree) + [plugin_dir / "shared/AGENTS.md", plugin_dir / "shared/modes/interactive.md",
+                            plugin_dir / "claude/settings.json", plugin_dir / "claude/hooks/hooks.json"]
     h = hashlib.sha256()
     for p in paths:
         h.update(str(p.relative_to(plugin_dir)).encode() + b"\0" + p.read_bytes() + b"\0")
@@ -121,7 +122,19 @@ def child_env(work):
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(SCRUB_PREFIXES) or k in KEEP_NAMES or k.startswith(KEEP_PREFIXES)}
     env.update(CLAUDE_CODE_DISABLE_AUTO_MEMORY="1", RKIT_STATE_DIR=str(work / "rkit-state"), GOTOOLCHAIN="local")
+    env.update(PATH=f"{herdr_stub(work)}{os.pathsep}{env.get('PATH', '')}", HERDR_SOCKET_PATH=str(work / "herdr" / "none.sock"))
     return env
+
+
+def herdr_stub(work):
+    """手元の Herdr のセッションに届かないよう、呼び出しを記録して失敗するだけの herdr を置いた場所。"""
+    bin_dir = work / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    stub = bin_dir / "herdr"
+    stub.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{work / "herdr-calls.log"}"\n'
+                    'echo "herdr: この評価の中では Herdr のセッションに接続できない" >&2\nexit 1\n')
+    stub.chmod(0o755)
+    return bin_dir
 
 
 def fires(ev):

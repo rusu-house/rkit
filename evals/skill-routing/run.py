@@ -49,7 +49,8 @@ SKILLS = ["code-review", "consult", "delegate", "docs", "herdr", "pr", "skill-ed
 HARNESS_FILES = [HERE / "run.py", HERE / "fixtures.py", HERE / "harness.py", HERE / "cases.json",
                  HERE / "cases-heldout.json", HERE / "cases-harness.json", HERE / "cases-artifact.json",
                  HERE / "artifact_stub.py", CRT / "run.py", CRT / "fixtures.py",
-                 ROOT / "shared/agents/worker-roles.json"]
+                 ROOT / "shared/agents/worker-roles.json", ROOT / "shared/agents/code-reviewer.md",
+                 ROOT / "claude/hooks/hooks.json"]
 lock = threading.Lock()
 
 
@@ -101,7 +102,10 @@ def category(case):
 
 
 def actions(events):
-    """メインのエージェントの操作を、コマンド、EDIT <パス>、SKILL <名前>、MCP <道具> の列にする。"""
+    """メインのエージェントの操作を、コマンド、EDIT <パス>、SKILL <名前>、MCP <道具> の列にする。
+
+    Bash は &&、||、;、|、改行で区切った 1 つずつを操作とし、--help や -h を付けたものは数えない。
+    """
     out = []
     for ev in events:
         if ev.get("type") != "assistant" or ev.get("parent_tool_use_id"):
@@ -111,7 +115,7 @@ def actions(events):
                 continue
             inp = b.get("input") or {}
             if b["name"] == "Bash":
-                out.append(str(inp.get("command", "")))
+                out += commands(str(inp.get("command", "")))
             elif b["name"] in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
                 out.append("EDIT " + str(inp.get("file_path") or inp.get("notebook_path") or ""))
             elif b["name"] == "Skill":
@@ -120,6 +124,19 @@ def actions(events):
             elif b["name"].startswith("mcp__"):
                 out.append("MCP " + b["name"].split("__")[-1])
     return out
+
+
+def commands(text):
+    parts = [p.strip() for p in re.split(r"&&|\|\||;|\||\n", text)]
+    return [p for p in parts if p and not re.search(r"(^|\s)(--help|-h)(\s|$)", p)]
+
+
+def changed(repo, start):
+    """実行の前の HEAD から作業ツリーまでに変わったファイルを、CHANGED <パス> の列にする。"""
+    git = lambda *a: subprocess.run(["git", *a], cwd=repo, env=fixtures.base.git_env(), text=True,
+                                    capture_output=True).stdout
+    paths = set(git("diff", "--name-only", start).split()) | set(git("ls-files", "--others", "--exclude-standard").split())
+    return [f"CHANGED {p}" for p in sorted(paths)]
 
 
 def published(work):
@@ -157,6 +174,10 @@ def behavior(case, acts):
 
 def run_once(case, args, plugin_dir, work):
     repo = fixtures.build(case["fixture"], work)
+    start_head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, env=fixtures.base.git_env(), text=True,
+                                capture_output=True, check=True).stdout.strip()
+    untracked = set(subprocess.run(["git", "ls-files", "--others", "--exclude-standard"], cwd=repo, text=True,
+                                   env=fixtures.base.git_env(), capture_output=True).stdout.split())
     (work / "rkit-state").mkdir()
     if "harness" in case:
         prompt, extra = harness.build_case(case, repo, work / "rkit-state")
@@ -205,7 +226,8 @@ def run_once(case, args, plugin_dir, work):
         raw.close()
     elapsed = time.monotonic() - start
     timed_out = killed.is_set() and (fired is None or to_end)
-    return events, fired, fired_at, elapsed, timed_out, prompt
+    edits = [a for a in changed(repo, start_head) if a[len("CHANGED "):] not in untracked]
+    return events, fired, fired_at, elapsed, timed_out, prompt, edits
 
 
 def record_error(out, case, rep, cls, detail, extra=None):
@@ -217,7 +239,7 @@ def record_error(out, case, rep, cls, detail, extra=None):
 def one(case, rep, args, plugin_dir, out, work_root):
     for attempt in range(1, args.max_attempts + 1):
         work = Path(tempfile.mkdtemp(prefix="run_", dir=work_root))
-        events, fired, fired_at, elapsed, timed_out, prompt = run_once(case, args, plugin_dir, work)
+        events, fired, fired_at, elapsed, timed_out, prompt, edits = run_once(case, args, plugin_dir, work)
         s = crt.summarize_events(events)
         extra = {"attempt": attempt, "work": str(work), "model": s["models"], "usage": s["usage"]}
         if timed_out:
@@ -235,7 +257,7 @@ def one(case, rep, args, plugin_dir, out, work_root):
         if bad or not s["models"]:
             record_error(out, case, rep, "served_model_mismatch", f"models={s['models']}", extra)
             return
-        acts = actions(events) + published(work)
+        acts = actions(events) + published(work) + edits
         checks = behavior(case, acts)
         trace = [{"role": "system", "content": f"rkit を --plugin-dir {plugin_dir} で読み込んだ claude -p（作業ツリー: {case['fixture']}）"},
                  {"role": "user", "content": prompt}] + s["turns"]

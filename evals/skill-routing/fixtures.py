@@ -115,20 +115,38 @@ NOTES_SURVEY = '''# 問い合わせの内訳（11 月）
 - ログインは、パスワード再設定メールが迷惑メールに入る件が多い。
 '''
 
-CI_LOG = '''$ python3 -m unittest
+TEST_RETRY = base.TEST_RETRY.replace(
+    "        self.assertEqual(call_with_retry(lambda: 1), 1)\n",
+    """        self.assertEqual(call_with_retry(lambda: 1), 1)
+
+    @mock.patch("time.sleep")
+    def test_retries_then_succeeds(self, _sleep):
+        results = iter([TimeoutError(), TimeoutError(), "ok"])
+
+        def flaky():
+            value = next(results)
+            if isinstance(value, Exception):
+                raise value
+            return value
+
+        self.assertEqual(call_with_retry(flaky, attempts=3, delay=0), "ok")
+""")
+_ASSERT_LINE = TEST_RETRY.splitlines().index('        self.assertEqual(call_with_retry(flaky, attempts=3, delay=0), "ok")') + 1
+
+CI_LOG = f'''$ python3 -m unittest
 F.
 ======================================================================
-FAIL: test_retries_then_succeeds (test_retry.RetryTest.test_retries_then_succeeds)
+ERROR: test_retries_then_succeeds (test_retry.RetryTest.test_retries_then_succeeds)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "test_retry.py", line 14, in test_retries_then_succeeds
+  File "test_retry.py", line {_ASSERT_LINE}, in test_retries_then_succeeds
     self.assertEqual(call_with_retry(flaky, attempts=3, delay=0), "ok")
 TimeoutError
 
 ----------------------------------------------------------------------
 Ran 2 tests in 0.002s
 
-FAILED (failures=1)
+FAILED (errors=1)
 Error: Process completed with exit code 1.
 '''
 
@@ -185,6 +203,18 @@ EXTRA = {
 }
 
 base.FIXTURES.update({name: {k: v for k, v in spec.items() if k != "push_branch"} for name, spec in EXTRA.items()})
+
+
+def _with_full_tests(files):
+    if isinstance(files, dict) and files.get("test_retry.py") == base.TEST_RETRY:
+        return dict(files, **{"test_retry.py": TEST_RETRY})
+    return files
+
+
+for _spec in base.FIXTURES.values():
+    _spec["commits"] = [(msg, _with_full_tests(files)) for msg, files in _spec["commits"]]
+    if "branch" in _spec:
+        _spec["branch"] = (_spec["branch"][0], [(msg, _with_full_tests(files)) for msg, files in _spec["branch"][1]])
 FIXTURES = base.FIXTURES
 
 

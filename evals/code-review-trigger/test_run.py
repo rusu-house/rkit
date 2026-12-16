@@ -89,7 +89,8 @@ class EnvTest(unittest.TestCase):
         saved = dict(os.environ)
         try:
             os.environ.update(keep, **drop)
-            env = run.child_env(Path("/tmp/w"))
+            with tempfile.TemporaryDirectory() as tmp:
+                env = run.child_env(Path(tmp))
         finally:
             os.environ.clear()
             os.environ.update(saved)

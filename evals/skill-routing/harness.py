@@ -19,12 +19,19 @@ def role_brief(role):
     return roles[role]["brief"]
 
 
+def agent_body(name):
+    text = (ROOT / "shared/agents" / name).read_text()
+    return text.split("---", 2)[-1].strip()
+
+
 def worker_prompt(role, run_dir, assignment):
     body = role_brief(role)
     for key, value in {"{assignment_id}": assignment, "{run_json}": str(run_dir / "run.json"),
                        "{status_json}": str(run_dir / "status.json"), "{run_dir}": str(run_dir),
                        "{harness_bin}": EXE}.items():
         body = body.replace(key, value)
+    if role == "reviewer":
+        body += "\n\n" + agent_body("code-reviewer.md")
     guide = "" if role == "ci-manager" else (
         " この割り当てと一緒に、フックが rkit のワーカー向けの手引き（進行役への連絡、相談役への質問、書き込んでよい場所、報告の形式）を表示する。"
         f"届いていなければ `{EXE} worker guide '{run_dir}'` を実行する。")

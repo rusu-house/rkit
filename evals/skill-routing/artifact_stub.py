@@ -52,7 +52,8 @@ def published_html(name, args):
     if name == "publish_version":
         return str(args.get("content") or "")
     for f in args.get("files") or []:
-        if str(f.get("as", "")).endswith("index.html") and f.get("path"):
+        name = str(f.get("as") or Path(str(f.get("path") or "")).name)
+        if name.endswith("index.html") and f.get("path"):
             try:
                 return Path(f["path"]).read_text()
             except OSError:

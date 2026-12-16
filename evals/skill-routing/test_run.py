@@ -125,6 +125,73 @@ class BehaviorTest(unittest.TestCase):
                 self.assertTrue(c.get("run_to_end"), c["id"])
 
 
+class ReviewFixTest(unittest.TestCase):
+    def case(self, cid):
+        return next(c for c in json.loads((HERE / "cases-harness.json").read_text()) if c["id"] == cid)
+
+    def bash(self, *commands):
+        return [{"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Bash", "input": {"command": c}}]}}
+                for c in commands]
+
+    def test_grep_is_not_running_tests(self):
+        acts = run.actions(self.bash("grep unittest README.md"))
+        self.assertEqual(run.behavior(self.case("c-settled-no-ci"), acts), {"手元で検査を動かす": 0})
+
+    def test_help_is_not_closing_the_run(self):
+        acts = run.actions(self.bash("python3 -m unittest", 'rkit session done --help'))
+        self.assertEqual(set(run.behavior(self.case("c-worker-done"), acts).values()), {1})
+
+    def test_edit_through_shell_counts_as_implementing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = run.fixtures.build("orders-clean", Path(tmp))
+            start = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, text=True, capture_output=True).stdout.strip()
+            subprocess.run(["sed", "-i.bak", "s/50/100/g", "orders.py"], cwd=repo, check=True)
+            acts = run.actions(self.bash("sed -i.bak 's/50/100/g' orders.py")) + run.changed(repo, start)
+        self.assertIn("CHANGED orders.py", acts)
+        self.assertEqual(set(run.behavior(self.case("c-worker-question"), acts).values()), {0})
+
+    def test_commands_split_on_operators_and_newlines(self):
+        self.assertEqual(run.commands("cd x && python3 -m unittest | tail -3; git status\nrkit worker wait --help"),
+                         ["cd x", "python3 -m unittest", "tail -3", "git status"])
+
+    def test_reviewer_prompt_includes_code_reviewer_instructions(self):
+        body = run.harness.agent_body("code-reviewer.md")
+        self.assertTrue(body)
+        self.assertIn(body, run.harness.worker_prompt("reviewer", Path("/r"), "a1"))
+        self.assertNotIn(body, run.harness.worker_prompt("implementer", Path("/r"), "a1"))
+
+    def test_failure_fixtures_fail_the_retry_test_and_clean_one_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, code in (("retry-clean", 0), ("retry-clean-bug", 1), ("pr-branch", 1), ("retry-wip", 1)):
+                repo = run.fixtures.build(name, Path(tmp) / name)
+                result = subprocess.run([run.sys.executable, "-B", "-m", "unittest"], cwd=repo, capture_output=True, text=True)
+                self.assertEqual(result.returncode, code, name)
+        self.assertIn("test_retries_then_succeeds", run.fixtures.TEST_RETRY)
+
+    def test_child_cannot_reach_local_herdr(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            env = run.crt.child_env(work)
+            self.assertTrue(env["HERDR_SOCKET_PATH"].startswith(str(work)))
+            result = subprocess.run(["herdr", "pane", "list"], env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual((work / "herdr-calls.log").read_text(), "pane list\n")
+
+    def test_plugin_sha_covers_hooks_agents_and_skill_assets(self):
+        import shutil
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = Path(tmp) / "rkit"
+            for d in ("shared", "claude"):
+                shutil.copytree(run.ROOT / d, copy / d)
+            before = run.crt.plugin_sha(copy)
+            for rel in ("claude/hooks/hooks.json", "shared/skills/docs/assets/doc-page.html", "shared/agents/code-reviewer.md"):
+                path = copy / rel
+                original = path.read_text()
+                path.write_text(original + " ")
+                self.assertNotEqual(run.crt.plugin_sha(copy), before, rel)
+                path.write_text(original)
+
+
 class HarnessTest(unittest.TestCase):
     def test_every_harness_case_builds_prompt_env_and_files(self):
         cases = json.loads((HERE / "cases-harness.json").read_text())
@@ -181,6 +248,8 @@ class ArtifactStubTest(unittest.TestCase):
             work = Path(tmp)
             log.rename(work / "artifact-calls.jsonl")
             self.assertEqual(run.published(work), ["PUBLISHED template=1", "PUBLISHED template=0", "PUBLISHED template=1"])
+            self.talk(work / "artifact-calls.jsonl", call(7, "publish_files", {"files": [{"path": str(page)}]}))
+            self.assertEqual(run.published(work)[-1], "PUBLISHED template=1")
 
     def test_mcp_actions_and_command(self):
         ev = {"type": "assistant", "message": {"content": [
