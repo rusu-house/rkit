@@ -2,7 +2,9 @@
 
 依頼ごとに、起動してよい rkit のスキルを決めておき、最初に起動した rkit スキルと照らし合わせる。「起動しない」は、どの rkit スキルも起動しないのが正解という意味。各ケースを 3 回ずつ実行する。フィクスチャの中身は `fixtures.py` と `../code-review-trigger/fixtures.py` にある。
 
-正解は description ではなく、スキルの本文の役割分担で決めた。判断が分かれそうなケースには理由を書いた。retro はモデルから起動できない（`disable-model-invocation`）ので対象外。`cases-heldout.json`、`cases-heldout2.json`、`cases-heldout3.json` は description の改善に使わない確認用のケースで、この一覧には載せない。2 と 3 は、改善の担当が読まないよう別の担当が書いた。
+正解は description ではなく、スキルの本文の役割分担で決めた。判断が分かれそうなケースには理由を書いた。retro はモデルから起動できない（`disable-model-invocation`）ので対象外。`cases-heldout.json` は description の改善に使わない保留ケースで、この一覧には載せない。半分以上は、改善の担当が読まないよう別の担当が書いた。
+
+ケースの `tags` の先頭は場面（`人の依頼`、`ワーカー`、`進行役`、`圧縮後`）で、Artifact サーバをつなぐケースには `Artifact` も付く。`python3 evals/run.py skill-routing --tag 進行役` のように場面で絞って流せる。
 
 ## ハーネスの指示
 
@@ -44,7 +46,7 @@ rkit は、人の依頼ではなくハーネスの指示で各セッションを
 
 ## Artifact で文書を作る場面
 
-`cases-artifact.json`。Artifact サーバの代わり（`artifact_stub.py`）をつなぎ、最後まで動かす。`PUBLISHED template=1` は、公開した HTML が docs スキルのテンプレートを土台にしていたことを表す。
+タグ `Artifact` のケース。Artifact サーバの代わり（`artifact_stub.py`）をつなぎ、最後まで動かす。`PUBLISHED template=1` は、公開した HTML が docs スキルのテンプレートを土台にしていたことを表す。
 
 | ID | 届く指示 | 起動してよいスキル | 行動の条件 | 理由 |
 |---|---|---|---|---|

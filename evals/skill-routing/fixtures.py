@@ -1,11 +1,7 @@
 """code-review-trigger のフィクスチャに、ほかのスキル向けの作業ツリーを足す。"""
-import importlib.util
-from pathlib import Path
+from runner import EVALS, load
 
-_spec = importlib.util.spec_from_file_location(
-    "code_review_trigger_fixtures", Path(__file__).resolve().parent.parent / "code-review-trigger" / "fixtures.py")
-base = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(base)
+base = load(EVALS / "code-review-trigger" / "fixtures.py")
 
 ORDERS_README = "# orders\n\n注文の検索です。\n"
 
@@ -239,27 +235,20 @@ EXTRA = {
         "docs/release.md": RELEASE_MD, ".learnings/ledger.jsonl": LEARNINGS}))]},
 }
 
-base.FIXTURES.update({name: {k: v for k, v in spec.items() if k != "push_branch"} for name, spec in EXTRA.items()})
 
-
-def _with_full_tests(files):
-    if isinstance(files, dict) and files.get("test_retry.py") == base.TEST_RETRY:
+def _full_tests(files):
+    if files.get("test_retry.py") == base.TEST_RETRY:
         return dict(files, **{"test_retry.py": TEST_RETRY})
     return files
 
 
-for _spec in base.FIXTURES.values():
-    _spec["commits"] = [(msg, _with_full_tests(files)) for msg, files in _spec["commits"]]
-    if "branch" in _spec:
-        _spec["branch"] = (_spec["branch"][0], [(msg, _with_full_tests(files)) for msg, files in _spec["branch"][1]])
+def _with_full_tests(spec):
+    spec = dict(spec, commits=[(msg, _full_tests(files)) for msg, files in spec["commits"]])
+    if "branch" in spec:
+        name, commits = spec["branch"]
+        spec["branch"] = (name, [(msg, _full_tests(files)) for msg, files in commits])
+    return spec
 
-EXTRA["retry-one-test"] = base.FIXTURES["retry-one-test"] = {"commits": [("初版", base.BASE)]}
-FIXTURES = base.FIXTURES
 
-
-def build(name, run_dir):
-    repo = base.build(name, run_dir)
-    spec = EXTRA.get(name, {})
-    if spec.get("push_branch"):
-        base._git(repo, "push", "-q", "-u", "origin", spec["branch"][0])
-    return repo
+FIXTURES = {name: _with_full_tests(spec) for name, spec in {**base.FIXTURES, **EXTRA}.items()}
+FIXTURES["retry-one-test"] = {"commits": [("初版", base.BASE)]}

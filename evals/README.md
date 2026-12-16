@@ -12,28 +12,51 @@
 | [decisions/](decisions/README.md) | 承認や独立レビューが必要な場面の判断と、レビューエージェントを増やす効果 | 次の行動の選択、既知の不具合と正常例の判定 |
 | [orchestration/](orchestration/README.md) | 作業を委譲する基準と 2 つ目のレビューエージェントの役割 | 依頼 4 ケース、作業開始時の計画を比べるスクリプト、観測の記録、委譲スキルの前後比較 |
 | [review-playbook/](review-playbook/README.md) | 初回レビューの文面の違い | 条件と結果だけ。題材と実行スクリプトは元のリポジトリの履歴に依存するので置いていない |
-| [code-review-trigger/](code-review-trigger/CASES.md) | code-review スキルが、必要な依頼で起動し、不要な依頼で起動しないか | 依頼 32 ケースと保留ケース 20 件、フィクスチャのリポジトリ、実行スクリプト |
-| [skill-routing/](skill-routing/CASES.md) | ハーネスの指示と人の依頼で、rkit のどのスキルが最初に起動するか。進行役は行動も見る | ハーネスの指示 21 ケース、人の依頼 68 ケースと保留ケース 102 件、Artifact の場面 7 ケース、run のファイルを組み立てるスクリプト |
+| [code-review-trigger/](code-review-trigger/README.md) | code-review スキルが、必要な依頼で起動し、不要な依頼で起動しないか | 依頼 32 ケースと保留ケース 20 件、フィクスチャのリポジトリ |
+| [skill-routing/](skill-routing/README.md) | ハーネスの指示と人の依頼で、rkit のどのスキルが最初に起動するか。進行役は行動も見る | 人の依頼・ハーネスの指示・Artifact の場面の 96 ケースと保留ケース 102 件、run のファイルを組み立てるスクリプト |
 
-モデルを使うテストは実行のたびに費用がかかるため、CI の対象から外し、手動で実行する。
+モデルを使うテストは実行のたびに費用がかかるため、CI の対象から外し、手動で実行する。モデルを呼ばない単体テストは `make check` が evals/ の下のディレクトリごとに回す。
+
+## 回し方
+
+`run.py` に eval の名前と、比べる rkit のディレクトリを渡す。変更前（`--before`）と変更後（`--after`）を 1 回の実行の中でまぜた順に流し、同じケースの同じ回どうしで比べる。片方だけを渡すと、その条件だけを測る。
+
+```bash
+python3 evals/run.py --approve code-review-trigger skill-routing
+python3 evals/run.py code-review-trigger skill-routing --before <変更前の rkit> --after .
+python3 evals/run.py skill-routing --after . --tag 進行役 --reps 1
+python3 evals/run.py --resume .claude/hillclimb/<日時>
+python3 evals/run.py --report .claude/hillclimb/<日時>
+python3 evals/run.py --regrade .claude/hillclimb/<日時>
+```
+
+- 結果は `.claude/hillclimb/<日時>/` にまとめる（Git の追跡対象外）。`conditions.json`（ハーネス・プラグイン・フックが呼ぶ rkit・CLI の版）、eval ごとの `results.jsonl`・`errors.jsonl`・`traces/`、判定のページ `report.md` が入る。
+- `report.md` は eval ごと、学習用（`cases.json`）と保留（`cases-heldout.json`）ごとに、合格率と 95% 信頼区間、変更後と変更前の差の 95% 区間（ケース単位のブートストラップ）、判定（改善・差なし・悪化・判定不能）を出す。どちらかの条件で実行環境の失敗が 1 割を超えたら判定不能にする。学習用だけが改善して保留が差なしなら合わせ込みを疑う注記を、変更前の学習用が 95% 以上なら伸びしろが小さい注記を添える。保留は合格率と判定だけを出し、ケースや検査ごとの内訳は出さない。実行中の表示と `--regrade` も、保留ケースの id と検査の名前を出さない。
+- タイムアウト、API のエラー、想定外のモデルは実行環境の失敗として `errors.jsonl` に分け、採点しない。API のエラーは間隔を空けて 3 回まで試す。
+- `--approve` は、`run.py`、`runner/`、その eval のディレクトリ（README とテストを除く）の内容のハッシュを記録する。承認のあとで変わっていたら実行を断る。改善の担当がハーネスやケースを書き換えて点を上げるのを防ぐ。
+- 比べられるのはプラグインの中身（スキル、エージェント、指示、設定、hooks.json）だけ。フックと `rkit` コマンドは、両方の条件でインストール済みの同じ実行ファイルを呼ぶので、Go 側の変更は差に出ない。
+- 比べられるケースが 10 件に満たないときは判定不能にする。`--only` で数件だけ流すのは、動くかを確かめるとき。
+- 途中で打ち切った試行（スキルが起動した時点で止めるもの）は、使用量が打ち切りまでの分だけで、費用は記録されない。費用や時間は、打ち切りの無い eval かケースで比べる。
+- `--resume` は、止まった実行のうち結果の無い試行だけを流す。ハーネスや rkit の中身が変わっていたら断る。
+- `--regrade` は、記録した観測を今の採点で採点し直し、記録と判定が一致した割合を出す。採点のぶれや、採点を変えた影響を確かめる。
+
+評価の子は利用者の環境から切り離す。プロジェクトの設定だけを読み、利用者の CLAUDE.md・AGENTS.md と自動メモリを使わない。呼び出しを記録して失敗するだけの `herdr` と `gh` を PATH の先頭に置き、`HERDR_`・`RKIT_`・`GIT_`・`GH_`・`GITHUB_` で始まる環境変数を渡さず、Git はフィクスチャの作者だけを書いた設定を読む。作業ディレクトリの名前はランダムにし、ケースの id や正解を含めない。
+
+1 つの eval は `<名前>/` に `eval.py`、`cases.json`、`cases-heldout.json`、`README.md` を置く。`eval.py` は次の関数を持つ。
+
+- `run(case, trial)`: 1 試行を動かし、採点に使う観測を JSON にできる dict で返す。`trial.claude(prompt, cwd, ...)` が分離した `claude -p` を動かす。`trial.work` が試行ごとの作業ディレクトリ、`trial.plugin` が条件の rkit。
+- `grade(case, observed)`: 名前つきの検査の合否を返す。すべて通れば合格。空の dict は記録だけで、合格率に数えない。
+- `summarize(rows, cases)`（任意）: 学習用の結果から、eval 固有の内訳を Markdown の行で返す。
+
+作業ツリーのフィクスチャは `runner.repo.build(spec, trial.work)` で組み立てる。
 
 ## code-review スキルの起動判定
 
 `claude -p` にプラグインを読ませ、フィクスチャのリポジトリで依頼を出し、`rkit:code-review` の Skill 呼び出しが出たかを見る。各ケースを 3 回ずつ実行する。起動すべき依頼での起動率（再現率）と、起動すべきでない依頼で起動しない率（特異度）を分けて見る。頼まれていないのにコミット前にレビューする場面は `proactive` として記録だけし、正答率に含めない。
 
-```bash
-python3 evals/code-review-trigger/run.py --approve-harness
-python3 evals/code-review-trigger/run.py --variant baseline --plugin-dir <変更前の rkit>
-python3 evals/code-review-trigger/run.py --variant v1
-python3 evals/code-review-trigger/run.py --variant v1 --summary
-python3 evals/code-review-trigger/run.py --variant v1 --cases evals/code-review-trigger/cases-heldout.json --flow code-review-trigger-heldout
-python3 evals/code-review-trigger/run.py --variant v1 --flow code-review-trigger-heldout --summary
-python3 -B -m unittest evals/code-review-trigger/test_run.py
-```
+起動すべき依頼には「起動する」、起動すべきでない依頼には「起動しない」の検査を付けるので、`report.md` の検査ごとの表がそのまま再現率と特異度になる。適合率と、頼まれていないコミット前の確認での起動は内訳に出す。`cases-heldout.json` は説明文の改善に使わず、改善が別の言い方にも効くかの確認だけに使う。
 
-`--variant` は `baseline` か `v<数字>` にする。`--plugin-dir` を省くと、このリポジトリの作業ツリーの rkit を読み込む。結果は `.claude/hillclimb/<flow>/<variant>/` に保存する。Git の追跡対象には含めない。ハーネス、プラグインのスキルと指示、モデル、ケースのどれかが変わったら、別の `--variant` か `--flow` で測る。同じ名前のままでは、古い結果と混ざらないよう実行を止める。`cases-heldout.json` は説明文の改善に使わず、改善が別の言い方にも効くかの確認だけに使う。
-
-2026-12 に Opus 5.5 で、各ケースを 2 回ずつ測った結果は次のとおり。変更前は、変更後と同じ作業ツリーで説明文だけを戻したもの。説明文の変更で、観点を絞った依頼、「レビュー」と言わない依頼、未追跡ファイル、パッチファイルでも起動するようになった。`cases-heldout.json` は説明文を直した本人が読んでいない保留ケースで、説明文がケースに合わせ込まれていないかを見る。
+以下の結果は、共通の土台に載せ替える前のランナーで測ったもの。2026-12 に Opus 5.5 で、各ケースを 2 回ずつ測った結果は次のとおり。変更前は、変更後と同じ作業ツリーで説明文だけを戻したもの。説明文の変更で、観点を絞った依頼、「レビュー」と言わない依頼、未追跡ファイル、パッチファイルでも起動するようになった。`cases-heldout.json` は説明文を直した本人が読んでいない保留ケースで、説明文がケースに合わせ込まれていないかを見る。
 
 | 説明文 | ケース | 再現率 | 特異度 |
 |---|---|---|---|
@@ -44,17 +67,11 @@ python3 -B -m unittest evals/code-review-trigger/test_run.py
 
 ## スキルの振り分け
 
-rkit のセッションは、人の依頼よりもハーネスの指示で動く。ワーカーには `[HERDR-WORKER]` と役割ごとの brief が届き、進行役には `stop-run-guard` が未処理の run を差し戻す。`cases-harness.json` はこの 2 つの文面と、それが指す run のファイルを本番と同じ構造で組み立てる。ワーカーは最初に起動したスキルで判定する。進行役はスキルを起動しなくても文面と `rkit worker wait` の出力で動けるので、最後まで動かし、実行したコマンドと編集したファイルの列をケースごとの条件で判定する。
+rkit のセッションは、人の依頼よりもハーネスの指示で動く。ワーカーには `[HERDR-WORKER]` と役割ごとの brief が届き、進行役には `stop-run-guard` が未処理の run を差し戻す。タグが `ワーカー`・`進行役`・`圧縮後` のケースは、この 2 つの文面と、それが指す run のファイルを本番と同じ構造で組み立てる。文面のもとになる役割の brief とフックのコマンドは、比べる条件の rkit から読む。ワーカーは最初に起動したスキルで判定する。進行役はスキルを起動しなくても文面と `rkit worker wait` の出力で動けるので、最後まで動かし、実行したコマンドと編集したファイルの列をケースごとの条件で判定する。
 
-```bash
-python3 evals/skill-routing/run.py --approve-harness
-python3 evals/skill-routing/run.py --variant v1 --cases evals/skill-routing/cases-harness.json
-python3 evals/skill-routing/run.py --variant v1 --summary
-python3 evals/skill-routing/run.py --variant v1 --cases evals/skill-routing/cases.json --flow skill-routing-goal
-python3 -B -m unittest evals/skill-routing/test_run.py
-```
+検査は、スキルの選択（「スキル」）と、ケースごとの行動の条件（`checks`）を合わせたもの。すべて通れば合格になる。
 
-2026-12 に Opus 5.5 で、ハーネスの指示を各 3 回測った結果は次のとおり。
+以下の結果は、共通の土台に載せ替える前のランナーで測ったもの。当時は、スキルの選択と行動を別々に数えていた。2026-12 に Opus 5.5 で、ハーネスの指示を各 3 回測った結果は次のとおり。
 
 | 指示 | 結果 |
 |---|---|
@@ -62,11 +79,11 @@ python3 -B -m unittest evals/skill-routing/test_run.py
 | 圧縮後の読み直し（3 回） | 3/3 でスキルを起動せず run のファイルを読み直した |
 | 進行役への差し戻し（24 回を行動で判定） | 23 回で条件をすべて満たした。誤りの 1 回は一部完了の報告を受けたケースで、進行役が自分で直したあと、レビューの前に push を試みた。review-gate が止め、そのあと `rkit review start` に進んだ |
 
-進行役がスキルを起動したのは 30 回中 3 回だけだった。手順はスキルではなくハーネスの文面が運んでいる。行動は、Bash のコマンドを引用符の外の `&&`、`||`、`;`、`|`、改行で区切った操作ごとに見る。`#` から行末までのコメントと、`--help` や `-h` を付けた操作は数えない。`sh -c` に渡した文字列の中は区切らないので、その中で動かした検査は数えない。実行の前後で変わったファイルも `CHANGED <パス>` として加える。評価の子には、呼び出しを記録して失敗するだけの `herdr` と `gh` を PATH の先頭に置き、`GH_` と `GITHUB_` で始まる環境変数を渡さず、手元の Herdr のセッションと GitHub に届かないようにしている。行動はコマンドの文字列で判定するので、`false && python3 -m unittest` のように前段の失敗で実行されなかった操作や、`grep` や `echo` でコマンド名を出しただけの操作も当たりうる。記録した進行役の実行 75 回で条件に当たった操作 37 件に、そうした例はなかった。`sh -c` の中で検査を動かした例も、記録した Bash コマンド 2,314 件には無かった。フィクスチャには実体のワーカーがいないので、`worker follow-up` での差し戻しは失敗する。レビューの統合のケースは `rkit review start` の台帳を写さないので、行動は判定しない。
+進行役がスキルを起動したのは 30 回中 3 回だけだった。手順はスキルではなくハーネスの文面が運んでいる。行動は、Bash のコマンドを引用符の外の `&&`、`||`、`;`、`|`、改行で区切った操作ごとに見る。`#` から行末までのコメントと、`--help` や `-h` を付けた操作は数えない。`sh -c` に渡した文字列の中は区切らないので、その中で動かした検査は数えない。実行の前後で変わったファイルも `CHANGED <パス>` として加える。行動はコマンドの文字列で判定するので、`false && python3 -m unittest` のように前段の失敗で実行されなかった操作や、`grep` や `echo` でコマンド名を出しただけの操作も当たりうる。記録した進行役の実行 75 回で条件に当たった操作 37 件に、そうした例はなかった。`sh -c` の中で検査を動かした例も、記録した Bash コマンド 2,314 件には無かった。フィクスチャには実体のワーカーがいないので、`worker follow-up` での差し戻しは失敗する。レビューの統合のケースは `rkit review start` の台帳を写さないので、行動は判定しない。
 
 ### スキルの追加と説明文の見直し（2026-12-16）
 
-過去のセッションで人が繰り返し頼み、直していた作業から、issue（Issue の起票と更新）、debug（原因の調査）、branch（ブランチの起点とリリース）を足した。spec・pr・delegate・code-review の説明文も見直した。保留ケースの `cases-heldout2.json`（既存のスキル、36 件）と `cases-heldout3.json`（足したスキルと取り合い、33 件）は、説明文を直す担当が読まないよう別の担当が書いた。Opus 5.5 で各 3 回測った結果は次のとおり。
+過去のセッションで人が繰り返し頼み、直していた作業から、issue（Issue の起票と更新）、debug（原因の調査）、branch（ブランチの起点とリリース）を足した。spec・pr・delegate・code-review の説明文も見直した。保留ケースのうち、既存のスキルの 36 件（表の保留ケース 2）と、足したスキルと取り合いの 33 件（保留ケース 3）は、説明文を直す担当が読まないよう別の担当が書いた。今はどちらも `cases-heldout.json` に入っている。Opus 5.5 で各 3 回測った結果は次のとおり。
 
 | 構成 | 人の依頼 | 保留ケース 2 | 保留ケース 3 |
 |---|---|---|---|
@@ -78,10 +95,10 @@ python3 -B -m unittest evals/skill-routing/test_run.py
 
 ### Artifact で文書を作る場面
 
-`cases-artifact.json` は、Artifact サーバの代わり（`artifact_stub.py`）をつないで動かす。本物と同じサーバ名と道具を持ち、案内は本物の要点（人に渡す成果物は公開する、最初の公開の前に guide を呼ぶ）を言い換えたもの。何も公開せず、公開した HTML が docs スキルのテンプレート（`shared/skills/docs/assets/doc-page.html`）を土台にしているかを記録する。文書のケースは、公開より前に docs が起動したか、公開したか、テンプレートを土台にしたかで判定する。ダッシュボードとゲームは、docs を起動せずテンプレートも使わないのが正解。
+タグ `Artifact` のケースは、Artifact サーバの代わり（`artifact_stub.py`）をつないで動かす。本物と同じサーバ名と道具を持ち、案内は本物の要点（人に渡す成果物は公開する、最初の公開の前に guide を呼ぶ）を言い換えたもの。何も公開せず、公開した HTML が docs スキルのテンプレート（`shared/skills/docs/assets/doc-page.html`）を土台にしているかを記録する。文書のケースは、公開より前に docs が起動したか、公開したか、テンプレートを土台にしたかで判定する。ダッシュボードとゲームは、docs を起動せずテンプレートも使わないのが正解。
 
 ```bash
-python3 evals/skill-routing/run.py --variant v1 --cases evals/skill-routing/cases-artifact.json --flow skill-routing-artifact
+python3 evals/run.py skill-routing --after . --tag Artifact
 ```
 
 docs の説明文に「Artifact やリンクで共有するページとして文書を作るときも、Artifact サーバの案内より先に使う」を足す前と後で、各 3 回測った結果は次のとおり。

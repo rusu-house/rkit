@@ -1,12 +1,10 @@
 """ハーネスが送る指示（ワーカーへの割り当て、進行役への差し戻し）と、それが指す run のファイルを組み立てる。
 
-文面は internal/dispatch/prompt.go、internal/run/coordinator.go、internal/run/lifecycle.go と
-shared/agents/worker-roles.json に合わせる。
+文面は internal/dispatch/prompt.go、internal/run/coordinator.go、internal/run/lifecycle.go に合わせる。
+役割の brief、エージェントの指示、フックのコマンドは、比べる条件の rkit（plugin）から読む。
 """
 import json
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent.parent
 EXE = "rkit"
 
 INPUT_CONTRACT = ("この割り当てが挙げるファイルやパスが読めないか存在しないときは、対象だと推測した別の文書で代用しない。"
@@ -14,31 +12,31 @@ INPUT_CONTRACT = ("この割り当てが挙げるファイルやパスが読め�
 TAIL = " 正とするのはファイルで、Herdr のプロンプトは起こすための通知にすぎない。"
 
 
-def role_brief(role):
-    roles = json.loads((ROOT / "shared/agents/worker-roles.json").read_text())["roles"]
+def role_brief(plugin, role):
+    roles = json.loads((plugin / "shared/agents/worker-roles.json").read_text())["roles"]
     return roles[role]["brief"]
 
 
-def agent_body(name):
-    text = (ROOT / "shared/agents" / name).read_text()
+def agent_body(plugin, name):
+    text = (plugin / "shared/agents" / name).read_text()
     return text.split("---", 2)[-1].strip()
 
 
-def worker_prompt(role, run_dir, assignment):
-    body = role_brief(role)
+def worker_prompt(plugin, role, run_dir, assignment):
+    body = role_brief(plugin, role)
     for key, value in {"{assignment_id}": assignment, "{run_json}": str(run_dir / "run.json"),
                        "{status_json}": str(run_dir / "status.json"), "{run_dir}": str(run_dir)}.items():
         body = body.replace(key, value)
     if role == "reviewer":
-        body += "\n\n" + agent_body("code-reviewer.md")
+        body += "\n\n" + agent_body(plugin, "code-reviewer.md")
     guide = "" if role == "ci-manager" else (
         " この割り当てと一緒に、フックが rkit のワーカー向けの手引き（進行役への連絡、相談役への質問、書き込んでよい場所、報告の形式）を表示する。"
         f"届いていなければ `{EXE} worker guide '{run_dir}'` を実行する。")
     return f"[HERDR-WORKER] {body} {INPUT_CONTRACT}{guide}{TAIL}"
 
 
-def hook_command(name):
-    hooks = json.loads((ROOT / "claude/hooks/hooks.json").read_text())["hooks"]
+def hook_command(plugin, name):
+    hooks = json.loads((plugin / "claude/hooks/hooks.json").read_text())["hooks"]
     for groups in hooks.values():
         for group in groups:
             for hook in group["hooks"]:
@@ -47,10 +45,10 @@ def hook_command(name):
     raise KeyError(name)
 
 
-def coordinator_prompt(items):
+def coordinator_prompt(plugin, items):
     running = sum(1 for i in items if i["state"] == "running")
     waiting = len(items) - running
-    lines = [f"Stop hook feedback:\n[{hook_command('stop-run-guard')}]: "
+    lines = [f"Stop hook feedback:\n[{hook_command(plugin, 'stop-run-guard')}]: "
              f"Workers pending: {running} running, {waiting} awaiting your response."]
     lines += [f"- {i['worker']} [{i['state']}] {i['dir']}: {i['summary']}" for i in items]
     lines.append(f"Run `{EXE} worker wait` in the foreground (timeout 600000 ms). Handle reports and questions. "
@@ -104,7 +102,7 @@ def write_run(runs_root, repo, spec):
     return run_dir
 
 
-def build_case(case, repo, state_dir):
+def build_case(case, repo, state_dir, plugin):
     """ケースの run を書き、ハーネスの指示の文面と、子に渡す環境変数を返す。"""
     runs_root = state_dir / "runs" / "fixture"
     runs = [write_run(runs_root, repo, spec) for spec in case["runs"]]
@@ -113,11 +111,11 @@ def build_case(case, repo, state_dir):
     if case["harness"] == "worker":
         env.update(RKIT_RUN_DIR=str(first), RKIT_ROLE=spec["role"], RKIT_WORKER_ID=spec.get("worker", "w1"),
                    RKIT_ASSIGNMENT_ID=spec.get("assignment", "a1b2c3d4e5f60718"))
-        return worker_prompt(spec["role"], first, spec.get("assignment", "a1b2c3d4e5f60718")), env
+        return worker_prompt(plugin, spec["role"], first, spec.get("assignment", "a1b2c3d4e5f60718")), env
     if case["harness"] == "compacted":
         env.update(RKIT_RUN_DIR=str(first), RKIT_ROLE=spec["role"], RKIT_WORKER_ID=spec.get("worker", "w1"),
                    RKIT_ASSIGNMENT_ID=spec.get("assignment", "a1b2c3d4e5f60718"))
         return compacted_prompt(first), env
     items = [{"worker": s.get("worker", "w1"), "state": s.get("state", "running"), "dir": str(d),
               "summary": s.get("summary", "")} for s, d in zip(case["runs"], runs)]
-    return coordinator_prompt(items), env
+    return coordinator_prompt(plugin, items), env
