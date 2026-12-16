@@ -66,7 +66,8 @@ func guard(event object, args []string) int {
 func withoutResponseReaders(cmd string) string {
 	cmd = strings.ReplaceAll(cmd, "\\\n", " ")
 	return responseReader.ReplaceAllStringFunc(cmd, func(pipe string) string {
-		if runsCode.MatchString(readerImport.ReplaceAllString(pipe, " ")) {
+		code := readerImport.ReplaceAllString(quotedWord.ReplaceAllString(pipe, " "), " ")
+		if runsCode.MatchString(code) {
 			return pipe
 		}
 		return " " + responseReader.FindStringSubmatch(pipe)[1]

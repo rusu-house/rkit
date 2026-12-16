@@ -17,6 +17,8 @@ func TestGuardResponseReaders(t *testing.T) {
 		"python3 -c 'print(input())'>out",
 		"\\\n  python3 -c 'print(input())'",
 		`python3 -c 'import re,sys; print(re.compile("id").findall(sys.stdin.read()))'`,
+		`python3 -c 'import json,sys; print(json.load(sys.stdin)["import"])'`,
+		`python3 -c "import json,sys; print(json.load(sys.stdin)[\"exec\"].get('eval'))"`,
 		"python3 -m json.tool",
 		"python3 -m json.tool | head",
 	} {
@@ -43,6 +45,9 @@ func TestGuardResponseReaders(t *testing.T) {
 		"python3 -c 'import yaml,sys; print(yaml.unsafe_load(sys.stdin))'",
 		"python3 -c 'from os import system; system(input())'",
 		"python3 -c 'breakpoint()'",
+		"python3 -c 'import sys; list(map(exec, sys.stdin))'",
+		"python3 -c 'import sys; print(sum(map(eval, sys.stdin)))'",
+		`python3 -c '__import__("os").system(input())'`,
 		"python3 -c 'print(input())' | sh",
 		"python3 -c 'print(input())' | \\\n  sh",
 		"\\\n  sh",

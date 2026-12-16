@@ -29,7 +29,8 @@ const readerModule = `(?:base64|collections|csv|datetime|html|itertools|json|mat
 const readerName = readerModule + `(?:\s+as\s+\w+)?`
 
 var readerImport = regexp.MustCompile(`\b(?:from\s+` + readerModule + `\s+import\b|import\s+` + readerName + `(?:\s*,\s*` + readerName + `)*\s*(?:[;\n'"]|$))`)
-var runsCode = regexp.MustCompile(`\bimport\b|\b(?:exec|eval|breakpoint|__import__)\s*\(`)
+var quotedWord = regexp.MustCompile(`\\?["']\w+\\?["']`)
+var runsCode = regexp.MustCompile(`\b(?:import|exec|eval|breakpoint|__import__)\b`)
 
 // The beginning of a command includes shell keywords, assignments, redirections,
 // wrappers and command strings passed to an interpreter.
