@@ -93,24 +93,22 @@ func TestStopChecksObservePolicyOnlyRecords(t *testing.T) {
 }
 
 func TestStopChecksShadowAndQuietCases(t *testing.T) {
-	work := stopChecksRepo(t, `{"mode":"enforce","checks":["test -f ok.txt"],"inputs":[]}`)
+	work := stopChecksRepo(t, `{"mode":"enforce","checks":["false"],"inputs":[]}`)
+	state := filepath.Join(os.Getenv("RKIT_STATE_DIR"), "state")
+	t.Setenv("RKIT_STATE_DIR", state)
+	events := filepath.Join(state, "events.jsonl")
 	stop := func(mode string) int {
 		t.Setenv("RKIT_STOP_CHECKS", mode)
 		return stopChecks(obj{"cwd": work, "session_id": "s"})
 	}
-	events := filepath.Join(os.Getenv("RKIT_STATE_DIR"), "events.jsonl")
 	recorded := func() int {
 		data, _ := os.ReadFile(events)
 		return strings.Count(string(data), `"unverified"`)
 	}
-	if err := os.Mkdir(events, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if stop("shadow") != 0 {
-		t.Fatal("shadow blocked")
-	}
-	if err := os.Remove(events); err != nil {
-		t.Fatal(err)
+	edit := func(text string) {
+		if err := os.WriteFile(filepath.Join(work, "change.txt"), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if stop("shadow") != 0 || stop("shadow") != 0 {
 		t.Fatal("shadow blocked")
@@ -121,28 +119,31 @@ func TestStopChecksShadowAndQuietCases(t *testing.T) {
 	if stop("off") != 0 {
 		t.Fatal("off blocked")
 	}
-	if err := os.WriteFile(filepath.Join(work, "ok.txt"), nil, 0o644); err != nil {
+	if err := os.Rename(events, events+".kept"); err != nil {
 		t.Fatal(err)
 	}
-	if stop("on") != 0 || stop("shadow") != 0 || recorded() != 1 {
-		t.Fatal("shadow counted a worktree the checks already passed")
+	if err := os.Mkdir(events, 0o700); err != nil {
+		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(work, "change.txt"), []byte("y"), 0o644); err != nil {
+	edit("y")
+	if stop("shadow") != 0 {
+		t.Fatal("shadow blocked")
+	}
+	if err := os.Remove(events); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(events+".kept", events); err != nil {
 		t.Fatal(err)
 	}
 	if stop("shadow") != 0 || recorded() != 2 {
-		t.Fatal("shadow skipped a changed worktree")
+		t.Fatal("shadow skipped a worktree it failed to record")
 	}
-	if err := os.WriteFile(filepath.Join(work, "change.txt"), []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	edit("x")
 	if stop("shadow") != 0 || recorded() != 3 {
-		t.Fatal("shadow skipped a worktree that on would check again")
+		t.Fatal("shadow skipped a worktree it recorded before the last one")
 	}
-	for _, name := range []string{"change.txt", "ok.txt"} {
-		if err := os.Remove(filepath.Join(work, name)); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.Remove(filepath.Join(work, "change.txt")); err != nil {
+		t.Fatal(err)
 	}
 	if stop("on") != 0 {
 		t.Fatal("ran checks on a clean worktree")

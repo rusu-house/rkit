@@ -42,18 +42,19 @@ func stopChecks(data obj) int {
 	if err != nil {
 		return 0
 	}
-	path := filepath.Join(core.StateRoot(), "stop-checks", digest(top)[:16]+".json")
+	dir, name := filepath.Join(core.StateRoot(), "stop-checks"), digest(top)[:16]
+	key := fmt.Sprint(fp, " ", policy["ref"], " ", policy["blob"], " ", policy["inputs"])
+	if mode == "shadow" || p.mode == "observe" {
+		seen := filepath.Join(dir, name+".seen")
+		if last, _ := os.ReadFile(seen); string(last) != key && os.MkdirAll(dir, 0o700) == nil && fired("stop-checks", "unverified", top, "shadow") == nil {
+			_ = os.WriteFile(seen, []byte(key), 0o600)
+		}
+		return 0
+	}
+	path := filepath.Join(dir, name+".json")
 	state, _ := core.Object(path)
 	if state == nil {
 		state = obj{}
-	}
-	key := fmt.Sprint(fp, " ", policy["ref"], " ", policy["blob"], " ", policy["inputs"])
-	if mode == "shadow" || p.mode == "observe" {
-		if state["seen"] != key && fired("stop-checks", "unverified", top, "shadow") == nil {
-			state["seen"] = key
-			saveStopChecks(path, state)
-		}
-		return 0
 	}
 	if state["passed"] == key {
 		return 0
@@ -88,7 +89,7 @@ func stopChecks(data obj) int {
 	}
 	delete(failures, session)
 	state["failures"] = failures
-	state["passed"], state["seen"] = key, key
+	state["passed"] = key
 	saveStopChecks(path, state)
 	return 0
 }
