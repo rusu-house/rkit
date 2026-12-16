@@ -50,19 +50,10 @@ func prepareFollowup(dir string, expectedRevision int64, identity object, brief 
 	if err != nil {
 		return nil, err
 	}
-	outcome := core.Obj(s["followup_request"])["outcome"]
-	if mode(r) != "execution" || !slices.Contains([]string{"completed", "blocked", "waiting"}, core.Str(s["state"])) || rev(s) != expectedRevision || outcome == "pending" || outcome == "uncertain" {
-		return nil, errors.New("Cannot safely send a follow-up to this session")
+	if rev(s) != expectedRevision {
+		return nil, errNoFollowup
 	}
-	if child := core.Obj(ps["children"])[core.Str(r["run_id"])]; core.Truth(child) && core.Obj(child)["run_dir"] != core.RealPath(dir) {
-		return nil, errors.New("Child identity differs from the parent record")
-	}
-	if external == nil {
-		err = deliveredTo(s, identity)
-	} else if core.Obj(r["trigger"])["external"] != true || core.Obj(r["trigger"])["type"] != "local.review" || parent == "" || core.Obj(s["worker"])["external"] != true || s["state"] != "completed" {
-		err = errors.New("Expected a completed external review")
-	}
-	if err != nil {
+	if err := followable(dir, r, s, ps, identity, external != nil); err != nil {
 		return nil, err
 	}
 	token, err := core.UUID()
@@ -100,6 +91,26 @@ func prepareFollowup(dir string, expectedRevision int64, identity object, brief 
 	return s, event(dir, "worker.followup_requested", "coordinator", object{"request": s["followup_request"], "revision": rev(s)})
 }
 
+var errNoFollowup = errors.New("Cannot safely send a follow-up to this session")
+
+func followable(dir string, r, s, parent, identity object, external bool) error {
+	outcome := core.Obj(s["followup_request"])["outcome"]
+	if mode(r) != "execution" || !slices.Contains([]string{"completed", "blocked", "waiting"}, core.Str(s["state"])) || outcome == "pending" || outcome == "uncertain" {
+		return errNoFollowup
+	}
+	if child := core.Obj(core.Obj(parent["children"])[core.Str(r["run_id"])]); child != nil && child["run_dir"] != core.RealPath(dir) {
+		return errors.New("Child identity differs from the parent record")
+	}
+	if !external {
+		return deliveredTo(s, identity)
+	}
+	trigger := core.Obj(r["trigger"])
+	if trigger["external"] != true || trigger["type"] != "local.review" || parent == nil || core.Obj(s["worker"])["external"] != true || s["state"] != "completed" {
+		return errors.New("Expected a completed external review")
+	}
+	return nil
+}
+
 func openParent(dir string, reopen bool) (object, error) {
 	s, err := Status(dir)
 	if err != nil {
@@ -120,7 +131,7 @@ func openParent(dir string, reopen bool) (object, error) {
 func deliveredTo(s, identity object) error {
 	current, err := ContextIdentity(s)
 	if err != nil || !reflect.DeepEqual(current, identity) {
-		return errors.New("Cannot safely send a follow-up to this session")
+		return errNoFollowup
 	}
 	session, worker := core.Obj(s["worker_session"]), core.Obj(s["worker"])
 	if !core.Truth(session["session_id"]) || !reflect.DeepEqual(session["assignment_id"], worker["assignment_id"]) || worker["dispatch_phase"] != "assigned" {
