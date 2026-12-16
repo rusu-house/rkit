@@ -20,7 +20,7 @@ def skill_event(name, parent=None):
 
 
 def all_cases():
-    return [c for name in ("cases.json", "cases-heldout.json", "cases-harness.json", "cases-artifact.json")
+    return [c for name in ("cases.json", "cases-heldout.json", "cases-heldout2.json", "cases-harness.json", "cases-artifact.json")
             for c in json.loads((HERE / name).read_text())]
 
 

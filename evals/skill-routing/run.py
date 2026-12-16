@@ -47,7 +47,7 @@ FLOW_ROOT = ROOT / ".claude" / "hillclimb"
 PREFIX = "rkit:"
 SKILLS = ["code-review", "consult", "delegate", "docs", "herdr", "pr", "skill-edit", "spec", "ui"]
 HARNESS_FILES = [HERE / "run.py", HERE / "fixtures.py", HERE / "harness.py", HERE / "cases.json",
-                 HERE / "cases-heldout.json", HERE / "cases-harness.json", HERE / "cases-artifact.json",
+                 HERE / "cases-heldout.json", HERE / "cases-heldout2.json", HERE / "cases-harness.json", HERE / "cases-artifact.json",
                  HERE / "artifact_stub.py", CRT / "run.py", CRT / "fixtures.py",
                  ROOT / "shared/agents/worker-roles.json", ROOT / "shared/agents/code-reviewer.md",
                  ROOT / "claude/hooks/hooks.json"]
