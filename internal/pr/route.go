@@ -30,12 +30,12 @@ func self(name string) string {
 	exe, _ := os.Executable()
 	return worker.Quote(fallback(exe, "rkit")) + " " + name
 }
-func callDispatch(args ...string) (object, error) {
+func callWorker(args ...string) (object, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, err
 	}
-	b, err := exec.Command(exe, append([]string{"dispatch-worker"}, args...)...).Output()
+	b, err := exec.Command(exe, append([]string{"worker"}, args...)...).Output()
 	if err != nil {
 		if failure, ok := err.(*exec.ExitError); ok {
 			return nil, errors.New(fallback(strings.TrimSpace(string(failure.Stderr)), strings.TrimSpace(string(b))))
@@ -44,7 +44,7 @@ func callDispatch(args ...string) (object, error) {
 	}
 	value, err := core.DecodeJSON(b)
 	if err != nil {
-		return nil, fmt.Errorf("dispatch-worker: %w", err)
+		return nil, fmt.Errorf("rkit worker: %w", err)
 	}
 	return obj(value), nil
 }
@@ -52,7 +52,7 @@ func launchWorker(dir, pr, pane string, revision int64) (object, error) {
 	if pane == "" {
 		return nil, errors.New("Cannot verify the originating terminal. Automatic dispatch skipped.")
 	}
-	argv := []string{"dispatch", dir, "--role", "ci-manager", "--name-prefix", "ci_pr_" + pr}
+	argv := []string{"start", dir, "--role", "ci-manager", "--name-prefix", "ci_pr_" + pr}
 	if revision >= 0 {
 		argv = append(argv, "--expected-revision", fmt.Sprint(revision))
 	}
@@ -70,10 +70,10 @@ func launchWorker(dir, pr, pane string, revision int64) (object, error) {
 	} else {
 		argv = append(argv, "--coordinator-pane", pane)
 	}
-	return callDispatch(argv...)
+	return callWorker(argv...)
 }
 func startMonitor(dir, pane, verb string) string {
-	if err := spawn("pr-watch", "supervise", dir, pane); err != nil {
+	if err := spawn("pr-monitor", "supervise", dir, pane); err != nil {
 		current, _ := status(dir)
 		opts := options{"--state": {"blocked"}, "--actor": {"hook"}, "--summary": {"CI monitor launch failed: " + clip(err.Error(), 300)}, "--next-action": {"inspect the run and retry"}}
 		if number(current["attempt"], 0) == 0 {
@@ -82,7 +82,7 @@ func startMonitor(dir, pane, verb string) string {
 		_, _ = run.Update(dir, opts)
 		return "CI monitor launch failed; durable details: " + filepath.Join(dir, "status.json")
 	}
-	return fmt.Sprintf("CI monitor pr-watch %s. Durable state: %s. The session that opened the PR owns it until it is ready to merge; when the monitor reports, follow the pr skill.", verb, dir)
+	return fmt.Sprintf("CI monitor %s. Durable state: %s. The session that opened the PR owns it until it is ready to merge; when the monitor reports, follow the pr skill.", verb, dir)
 }
 func readEvent() object {
 	b, _ := io.ReadAll(os.Stdin)

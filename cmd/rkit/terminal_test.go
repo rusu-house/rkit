@@ -115,10 +115,10 @@ func TestResumeHerdr(t *testing.T) {
 		}
 		return got
 	}
-	call(0, "run-state", "init", job, "--run-id", "job", "--kind", "review", "--objective", "check", "--cwd", dir, "--session-id", "chat", "--coordinator-pane", "old")
+	call(0, "session", "init", job, "--run-id", "job", "--kind", "review", "--objective", "check", "--cwd", dir, "--session-id", "chat", "--coordinator-pane", "old")
 	t.Setenv("OWNER", "old")
 	t.Setenv("OLD", "old")
-	call(0, "herdr-layout", "session", "bind", "chat")
+	call(0, "layout", "session", "bind", "chat")
 	t.Setenv("OWNER", "new")
 	t.Setenv("OLD", "moved")
 	resume := []string{"resume", "alias", "--agent", "codex"}
@@ -126,7 +126,7 @@ func TestResumeHerdr(t *testing.T) {
 	// The owner moved to another pane and remains reachable.
 	t.Setenv("CODEX_THREAD_ID", "chat")
 	t.Setenv("OWNER", "detached")
-	call(0, "run-inbox", job, "list")
+	call(0, "inbox", job, "list")
 	t.Setenv("OWNER", "new")
 	t.Setenv("HERDR_PANE_ID", "new")
 	t.Setenv("OLD", "offline")
@@ -141,12 +141,12 @@ func TestResumeHerdr(t *testing.T) {
 	}
 	// A tool invoked by the daemon can use the verified receipt alone.
 	t.Setenv("OWNER", "detached")
-	call(0, "run-inbox", job, "list")
+	call(0, "inbox", job, "list")
 	t.Setenv("CODEX_THREAD_ID", "alias")
-	call(2, "run-inbox", job, "--session-id", "chat", "list")
+	call(2, "inbox", job, "--session-id", "chat", "list")
 	t.Setenv("CODEX_THREAD_ID", "chat")
 	t.Setenv("TERM_ID", "reused")
-	call(2, "run-inbox", job, "list")
+	call(2, "inbox", job, "list")
 }
 
 func TestResumeHerdrLazy(t *testing.T) {
@@ -158,10 +158,10 @@ func TestResumeHerdrLazy(t *testing.T) {
 			t.Fatalf("%v: %+v", args, got)
 		}
 	}
-	check(0, "run-state", "init", job, "--run-id", "job", "--kind", "review", "--objective", "check", "--cwd", dir, "--session-id", "chat", "--coordinator-pane", "new")
+	check(0, "session", "init", job, "--run-id", "job", "--kind", "review", "--objective", "check", "--cwd", dir, "--session-id", "chat", "--coordinator-pane", "new")
 	t.Setenv("OWNER", "old")
 	t.Setenv("OLD", "old")
-	check(0, "herdr-layout", "session", "bind", "chat")
+	check(0, "layout", "session", "bind", "chat")
 	t.Setenv("CODEX_THREAD_ID", "chat")
 	t.Setenv("RKIT_LAZY_TERMINAL", "1")
 	t.Setenv("OWNER", "new")

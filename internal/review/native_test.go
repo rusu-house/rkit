@@ -67,21 +67,21 @@ func TestNativeReview(t *testing.T) {
 	s.git(t, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 	s.git(t, "switch", "-qc", "feature")
 	s.commit(t, "change")
-	s.gate(t, 1, "start", "--herdr", "--external")
-	s.gate(t, 1, "start", "--herdr", "--native")
-	s.gate(t, 1, "start", "--native", "--external")
-	s.gate(t, 1, "start", "--native", "--coordinator-pane", "p")
+	s.review(t, 1, "start", "--herdr", "--external")
+	s.review(t, 1, "start", "--herdr", "--native")
+	s.review(t, 1, "start", "--native", "--external")
+	s.review(t, 1, "start", "--native", "--coordinator-pane", "p")
 	fail := filepath.Join(s.root, "fail")
 	write(t, fail, "wrong header")
 	out, _ := s.invoke(t, 1, "", nil, "rkit", "review", "start", "--full")
 	started := obj(decode(t, out))
 	parent := str(started["review_run"])
-	pending := func() []any { return array(obj(decode(t, s.gate(t, 0, "pending", parent)))["reviewers"]) }
+	pending := func() []any { return array(obj(decode(t, s.review(t, 0, "pending", parent)))["reviewers"]) }
 	left := pending()
 	if len(left) != 1 || obj(left[0])["kind"] != "codex" {
 		t.Fatal(out, left)
 	}
-	s.gate(t, 1, "finish", parent, "--summary", "too early")
+	s.review(t, 1, "finish", parent, "--summary", "too early")
 	if err := os.Remove(fail); err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestNativeReview(t *testing.T) {
 	write(t, filepath.Join(checkout, "extra.go"), "package extra")
 	write(t, filepath.Join(checkout, "sample.txt"), "edited by the reviewer\n")
 	readOnly(checkout)
-	s.gate(t, 0, "retry", parent)
+	s.review(t, 0, "retry", parent)
 	if _, err := os.Stat(filepath.Join(checkout, "extra.go")); !os.IsNotExist(err) {
 		t.Fatal("reused the review checkout:", err)
 	}
@@ -124,8 +124,8 @@ func TestNativeReview(t *testing.T) {
 	write(t, filepath.Join(s.repo, "generated.txt"), "generated\n")
 	s.git(t, "add", "generated.txt")
 	head := s.commit(t, "changed again")
-	s.gate(t, 1, "finish", parent, "--summary", "old head")
-	out = s.gate(t, 0, "rereview", parent)
+	s.review(t, 1, "finish", parent, "--summary", "old head")
+	out = s.review(t, 0, "rereview", parent)
 	if !strings.Contains(out, "report.md") || len(pending()) != 0 {
 		t.Fatal(out)
 	}
@@ -140,7 +140,7 @@ func TestNativeReview(t *testing.T) {
 			}
 		}
 	}
-	if got := obj(decode(t, s.gate(t, 0, "finish", parent, "--summary", "reviewed"))); got["reviewed_head"] != head {
+	if got := obj(decode(t, s.review(t, 0, "finish", parent, "--summary", "reviewed"))); got["reviewed_head"] != head {
 		t.Fatal(got)
 	}
 	if _, err := os.Stat(filepath.Join(s.root, "calls")); !os.IsNotExist(err) {
@@ -291,10 +291,10 @@ func TestShipForkedReview(t *testing.T) {
 	t.Parallel()
 	s := shipFixture(t)
 	s.git(t, "branch", "release")
-	parent := str(obj(decode(t, s.gate(t, 0, "start", "--full")))["review_run"])
+	parent := str(obj(decode(t, s.review(t, 0, "start", "--full")))["review_run"])
 	s.commit(t, "new defect on feature only")
 	shipVerdict(t, s, false)
-	s.gate(t, 0, "rereview", parent)
+	s.review(t, 0, "rereview", parent)
 	s.git(t, "switch", "release")
 	if err := os.WriteFile(filepath.Join(s.bin, "claude"), []byte(fakeReviewCLI), 0700); err != nil {
 		t.Fatal(err)
@@ -311,7 +311,7 @@ func TestShipRenameFix(t *testing.T) {
 	parent := str(obj(decode(t, out))["review_run"])
 	s.git(t, "branch", "-m", "renamed")
 	fixed := s.commit(t, "fixed")
-	s.gate(t, 0, "dispose", parent, "claude-R1", "--fixed", fixed)
+	s.review(t, 0, "dispose", parent, "claude-R1", "--fixed", fixed)
 	shipVerdict(t, s, true)
 	s.invoke(t, 0, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
 	if read(parent, "status.json")["state"] != "completed" || len(load(parent).build().Reviewers[0].Rounds) != 2 {
@@ -340,7 +340,7 @@ func TestShipIndependentFixes(t *testing.T) {
 	for _, branch := range []string{"feature", "release", "backport"} {
 		s.git(t, "switch", branch)
 		fix := s.commit(t, "repair "+branch)
-		receipt := s.gate(t, 0, "dispose", parent, "claude-R1", "--fixed", fix[:9])
+		receipt := s.review(t, 0, "dispose", parent, "claude-R1", "--fixed", fix[:9])
 		if !strings.Contains(receipt, fix) || strings.Contains(receipt, "閉じた") {
 			t.Fatal(receipt)
 		}
@@ -357,9 +357,9 @@ func TestShipIndependentFixes(t *testing.T) {
 	s.git(t, "switch", "unfixed")
 	ship(1)
 	s.git(t, "branch", "-m", "feature", "renamed")
-	before := s.gate(t, 0, "stats")
+	before := s.review(t, 0, "stats")
 	s.git(t, "branch", "-D", "renamed")
-	after := s.gate(t, 0, "stats")
+	after := s.review(t, 0, "stats")
 	if !strings.Contains(before, "fixed_confirmed") || before != after {
 		t.Fatal(before, after)
 	}
@@ -418,7 +418,7 @@ func TestShipRetainsReviewTeam(t *testing.T) {
 	shipVerdict(t, s, true)
 	s.git(t, "switch", "release")
 	fix := s.commit(t, "smaller, fixed")
-	s.gate(t, 0, "dispose", p, "claude-R1", "--fixed", fix)
+	s.review(t, 0, "dispose", p, "claude-R1", "--fixed", fix)
 	ship(0)
 	ship(0)
 }
@@ -437,11 +437,11 @@ func TestShipOriginalBranchFix(t *testing.T) {
 		shipVerdict(t, s, true)
 		first := s.commit(t, "feature change")
 		if fixed {
-			s.gate(t, 0, "dispose", parent, "claude-R1", "--fixed", first[:9])
+			s.review(t, 0, "dispose", parent, "claude-R1", "--fixed", first[:9])
 		}
 		s.git(t, "switch", "release")
 		second := s.commit(t, "release fix")
-		s.gate(t, 0, "dispose", parent, "claude-R1", "--fixed", second[:9])
+		s.review(t, 0, "dispose", parent, "claude-R1", "--fixed", second[:9])
 		ship(0)
 		s.git(t, "switch", "feature")
 		if !fixed {
@@ -453,7 +453,7 @@ func TestShipOriginalBranchFix(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		for _, v := range []string{string(b), s.gate(t, 0, "findings", parent, "--markdown")} {
+		for _, v := range []string{string(b), s.review(t, 0, "findings", parent, "--markdown")} {
 			if !strings.Contains(v, "直した（"+first+"）") || strings.Contains(v, second) {
 				t.Fatal("incorrect branch fix", v)
 			}
@@ -469,7 +469,7 @@ func TestShipGrowingReview(t *testing.T) {
 	out, _ := s.invoke(t, 1, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
 	p := str(obj(decode(t, out))["review_run"])
 	fix := s.commit(t, strings.Repeat("corrected line\n", 210))
-	s.gate(t, 0, "dispose", p, "claude-R1", "--fixed", fix)
+	s.review(t, 0, "dispose", p, "claude-R1", "--fixed", fix)
 	shipVerdict(t, s, true)
 	ship := func() string {
 		_, msg := s.invoke(t, 0, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
@@ -498,11 +498,11 @@ func TestShipGrowingReview(t *testing.T) {
 func TestShipReopenedFinishRetry(t *testing.T) {
 	t.Parallel()
 	s := shipFixture(t)
-	p := str(obj(decode(t, s.gate(t, 0, "start", "--full")))["review_run"])
-	s.gate(t, 0, "finish", p, "--summary", "verified")
+	p := str(obj(decode(t, s.review(t, 0, "start", "--full")))["review_run"])
+	s.review(t, 0, "finish", p, "--summary", "verified")
 	s.commit(t, "second change")
 	shipVerdict(t, s, false)
-	s.gate(t, 0, "rereview", p)
+	s.review(t, 0, "rereview", p)
 	assertFinishRetry(t, s, p)
 }
 
@@ -518,9 +518,9 @@ func TestShipFinishRetry(t *testing.T) {
 func assertFinishRetry(t *testing.T, s sandbox, p string) {
 	t.Helper()
 	fix := s.commit(t, "fixed")
-	s.gate(t, 0, "dispose", p, "claude-R1", "--fixed", fix)
+	s.review(t, 0, "dispose", p, "claude-R1", "--fixed", fix)
 	shipVerdict(t, s, true)
-	s.gate(t, 0, "rereview", p)
+	s.review(t, 0, "rereview", p)
 	lock := filepath.Join(p, ".rereview.lock")
 	if e := os.Rename(lock, lock+".bak"); e != nil {
 		t.Fatal(e)

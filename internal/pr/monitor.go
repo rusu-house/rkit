@@ -203,7 +203,7 @@ func deferPush(dir, head, pane string) (bool, error) {
 		return false, err
 	}
 	if current["state"] != "cancelled" {
-		err = spawn("pr-watch", "follow-push", dir, pane)
+		err = spawn("pr-monitor", "follow-push", dir)
 	}
 	return true, err
 }
@@ -254,7 +254,7 @@ func followPush(dir string) error {
 				}
 				return err
 			}
-			if err := spawn("pr-watch", "supervise", dir, str(pending["pane"])); err != nil {
+			if err := spawn("pr-monitor", "supervise", dir, str(pending["pane"])); err != nil {
 				return err
 			}
 		default:

@@ -253,7 +253,7 @@ func (h workerHook) handleCommand() bool {
 	if len(argv) == 0 {
 		return false
 	}
-	if len(argv) < 4 || !trusted(argv[0]) || (argv[1] != "inbox" && argv[1] != "run-inbox") || argv[2] != Resolve(h.dir) {
+	if len(argv) < 4 || !trusted(argv[0]) || argv[1] != "inbox" || argv[2] != Resolve(h.dir) {
 		return false
 	}
 	if _, ok := Inbox.Child(argv[3]); !ok {

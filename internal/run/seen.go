@@ -12,7 +12,7 @@ import (
 
 const NoticeLimit = 10
 
-// Notices are shared by the coordinator stop guard and dispatch-worker wait.
+// Notices are shared by the coordinator stop guard and worker wait.
 // A question stays open after the message has been seen.
 type Notices struct {
 	Active, Open, News  bool

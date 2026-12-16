@@ -71,7 +71,6 @@ var commands = slices.Concat([]command{
 	public(setupGroup, delivery.Uninstall, delivery.Run),
 	internal("post-edit-format", hooks.Run, reportOnly),
 	internal("pre-bash-guard", hooks.Run, normal),
-	internal("pr-explain-nudge", hooks.Run, skipAdvisor|reportOnly),
 	internal("stop-verify", hooks.Run, skipAdvisor|reportOnly),
 	internal("statusline", showStatus, normal),
 	internal("herdr-mark-pane", hooks.Run, skipAdvisor|reportOnly),
@@ -80,15 +79,8 @@ var commands = slices.Concat([]command{
 	internal("capture-failure", hooks.Run, skipAdvisor|reportOnly),
 	internal("capture-correction", hooks.Run, skipAdvisor|reportOnly),
 	internal("signals-reclassify", hooks.Run, normal),
-	internal("session-start-nudge", hooks.Run, skipAdvisor|reportOnly),
-	internal("run-state", run.Run, normal),
-	internal("run-inbox", run.Run, normal),
-	internal("worker-guide", run.Run, normal),
 	internal("run-lifecycle", run.Run, skipAdvisor|reportOnly),
 	internal("stop-run-guard", run.Run, skipAdvisor|reportOnly),
-	internal("dispatch-worker", dispatch.Run, normal),
-	internal("herdr-layout", dispatch.Run, normal),
-	internal("rkit-config", delivery.Run, normal),
 }, nativeCommands(), []command{
 	public(coordinationGroup, advisor.Advisor, advisor.Run),
 	internal("advisor-hook", advisor.Run, skipAdvisor|reportOnly),
@@ -99,8 +91,7 @@ var commands = slices.Concat([]command{
 	internal("review-gate", review.Run, normal),
 	internal("post-pr-created", pr.Run, skipAdvisor|reportOnly),
 	internal("resume-runs", pr.Run, skipAdvisor|reportOnly),
-	internal("pr-watch", pr.Run, normal),
-	// Keep the existing command order for tooling that enumerates hooks.
+	internal("pr-monitor", pr.Run, normal),
 	public(workGroup, delivery.Resume, delivery.Run),
 	public(workGroup, delivery.Config, delivery.Run),
 	public(workGroup, run.Session, run.Run),
@@ -201,10 +192,6 @@ func execute(argv []string) int {
 		name, rest = argv[0], argv[1:]
 	}
 	cmd := lookup(name)
-	if name == "worker-guide" && args.WantsHelp(rest) {
-		fmt.Print(dispatch.Worker.Help([]string{"guide"}))
-		return 0
-	}
 	if cmd.topic != nil && args.WantsHelp(rest) {
 		fmt.Print(cmd.topic.Help(rest))
 		return 0

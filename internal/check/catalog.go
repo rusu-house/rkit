@@ -11,13 +11,11 @@ import (
 )
 
 var roles = map[string]string{
-	"pr-explain-nudge":      "（任意）作成した PR の説明を促す",
 	"pre-bash-guard":        "破壊的な操作をブロックする",
 	"memory-failure":        "失敗の種類に一致する承認済みの対策を参照する",
 	"post-edit-format":      "編集したファイルを自動で整形する",
 	"capture-failure":       "（任意）テストやビルドの失敗を改善のヒントとして記録する",
 	"capture-correction":    "ユーザーからの訂正を改善のヒントとして記録する",
-	"session-start-nudge":   "（任意）過去の作業を振り返るよう促す",
 	"herdr-mark-pane":       "Herdr のペインに coordinator/worker ラベルを付ける",
 	"herdr-label-workspace": "Herdr のワークスペース名を最初のセッションのタイトルにする（人が付けた名前は上書きしない）",
 	"post-pr-created":       "PR の作成を記録し、CI の監視を開始する",
@@ -30,10 +28,8 @@ var roles = map[string]string{
 }
 
 var optional = map[string]string{
-	"stop-verify":         "Stop",
-	"pr-explain-nudge":    "PostToolUse:Bash",
-	"capture-failure":     "PostToolUseFailure:Bash",
-	"session-start-nudge": "SessionStart",
+	"stop-verify":     "Stop",
+	"capture-failure": "PostToolUseFailure:Bash",
 }
 
 func fields(text string) map[string]string {

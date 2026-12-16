@@ -67,12 +67,10 @@ func Run(name string, args []string) int {
 	code := 0
 	pretty := false
 	switch name {
-	case "worker-guide":
-		return guide(args)
 	case "stop-run-guard", "run-lifecycle":
 		return readHook(name)
-	case "inbox", "run-inbox":
-		if (name == "inbox" && len(args) == 0) || help(args) {
+	case "inbox":
+		if len(args) == 0 || help(args) {
 			fmt.Print(Inbox.Help(args))
 			return 0
 		}
@@ -81,7 +79,7 @@ func Run(name string, args []string) int {
 			fmt.Fprintln(os.Stderr, clean(err.Error()))
 			return 2
 		}
-	case "session", "run-state":
+	case "session":
 		if help(args) {
 			fmt.Print(Session.Help(args))
 			return 0
@@ -90,29 +88,20 @@ func Run(name string, args []string) int {
 		if len(args) > 0 {
 			cmd, args = args[0], args[1:]
 		}
-		if name == "session" {
-			switch cmd {
-			case "new":
-				return newSession(args)
-			case "audit":
-				return auditSession(args)
-			case "baseline", "verify":
-				return verifySession(args, cmd == "baseline")
-			case "done", "cancel":
-				return finishSession(cmd, args)
-			}
+		switch cmd {
+		case "new":
+			return newSession(args)
+		case "audit":
+			return auditSession(args)
+		case "baseline", "verify":
+			return verifySession(args, cmd == "baseline")
+		case "done", "cancel":
+			return finishSession(cmd, args)
 		}
 		spec, ok := Session.Child(cmd)
 		needDir := spec.Pos != ""
-		// list and restore are routed to pr.Run. Shortcuts above are public only.
-		switch cmd {
-		case "list", "restore", "audit", "baseline", "verify", "new", "done", "cancel":
-			ok = false
-		}
 		dir, o, e := parse(args, spec, needDir)
 		switch {
-		case cmd == "":
-			err = errors.New("Missing run-state subcommand")
 		case !ok:
 			err = fmt.Errorf("Unknown subcommand: %s", cmd)
 		case e != nil:

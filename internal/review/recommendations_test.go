@@ -41,7 +41,7 @@ func TestAssessmentFollowsSelection(t *testing.T) {
 		{`"review_selection":"one-or-all",`, "single", "skip"},
 	} {
 		write(t, filepath.Join(s.root, "cfg.json"), `{`+tc.selection+`"workers":{"reviewers":["codex","claude"]}}`)
-		out := s.gate(t, 0, "assess", "--base", "origin/main")
+		out := s.review(t, 0, "assess", "--base", "origin/main")
 		got := obj(obj(decode(t, out))["recommendations"])
 		if got["risk"] != "minor" || got["delivery_review"] != tc.team || got["multiple_models"] != tc.models {
 			t.Fatal(tc, out)

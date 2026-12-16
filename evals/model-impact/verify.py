@@ -29,7 +29,7 @@ def identify(subject, binary):
         raise ValueError("unexpected version")
     if "worktree" in subject:
         if subject["worktree"] != subprocess.check_output(
-                [binary, "review-gate", "fingerprint"], text=True).strip():
+                [binary, "review", "fingerprint"], text=True).strip():
             raise ValueError("changed files")
     elif git("status", "--porcelain", "--untracked-files=all"):
         raise ValueError("dirty checkout")

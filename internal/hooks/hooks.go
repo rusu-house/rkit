@@ -8,9 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
-	"rkit/internal/agents"
-	"rkit/internal/config"
 	"rkit/internal/core"
 	"slices"
 	"strings"
@@ -39,11 +36,7 @@ func Run(name string, args []string) int {
 			fmt.Fprintln(os.Stderr, err)
 		}
 		return code
-	case "session-start-nudge":
-		if err := nudge(); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-		}
-	case "memory-failure", "post-edit-format", "pre-bash-guard", "stop-verify", "pr-explain-nudge", "capture-correction", "capture-failure":
+	case "memory-failure", "post-edit-format", "pre-bash-guard", "stop-verify", "capture-correction", "capture-failure":
 		data, _ := io.ReadAll(os.Stdin)
 		raw, _ := core.DecodeJSON(data)
 		event := obj(raw)
@@ -64,8 +57,6 @@ func Run(name string, args []string) int {
 			return guard(event, args)
 		case "stop-verify":
 			return verify(event)
-		case "pr-explain-nudge":
-			explain(event)
 		}
 	default:
 		return 2
@@ -139,42 +130,4 @@ func responseText(event object) string {
 	}
 	add(event["error"])
 	return strings.Join(parts, "\n")
-}
-
-var pullURL = regexp.MustCompile(`https://github\.com/[^\s/]+/[^\s/]+/pull/\d+`)
-
-func explain(event object) {
-	mode := config.PRExplain.Mode()
-	if mode == "off" || event["tool_name"] != "Bash" {
-		return
-	}
-	if dir, ok := os.LookupEnv("RKIT_RUN_DIR"); ok {
-		if status, err := core.Object(filepath.Join(dir, "status.json")); err == nil {
-			assignment := str(obj(status["worker"])["assignment_id"])
-			session := str(event["session_id"])
-			bound := obj(status["worker_session"])
-			if assignment == "" || session != "" && bound["assignment_id"] == assignment && bound["session_id"] == session {
-				return
-			}
-		}
-	}
-	if !agents.CreatesPR(str(obj(event["tool_input"])["command"])) {
-		return
-	}
-	output := responseText(event)
-	urls := pullURL.FindAllString(output, -1)
-	if len(urls) == 0 || strings.Contains(output, "already exists") {
-		return
-	}
-	for _, u := range urls {
-		if u != urls[0] {
-			return
-		}
-	}
-	fired("pr-explain-nudge", "pr-created", urls[0], mode)
-	if mode == "on" {
-		msg := "PR " + urls[0] + " が作成された。このセッションが設計の意図を覚えているうちに、pr スキルで短い解説ページを Artifact として公開し、PR の本文からリンクする。URL は 1 行で報告する。"
-		data, _ := core.EncodeJSON(object{"hookSpecificOutput": object{"hookEventName": "PostToolUse", "additionalContext": msg}}, false)
-		os.Stdout.Write(data)
-	}
 }

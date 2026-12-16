@@ -127,10 +127,8 @@ func TestWorkerCommandNames(t *testing.T) {
 	if !allowed(logs) || allowed(logs+"0") || allowed(exe+" pr watch "+url) || allowed(exe+" pr threads "+url+" --unreplied") {
 		t.Fatal("unexpected CI manager permission")
 	}
-	for _, name := range []string{"inbox", "run-inbox"} {
-		if !inboxCommand(event(name+" "+dir+" pull"), dir, exe) || inboxCommand(event(name+" "+dir+"/other pull"), dir, exe) {
-			t.Fatalf("inbox scope changed for %s", name)
-		}
+	if !inboxCommand(event("inbox "+dir+" pull"), dir, exe) || inboxCommand(event("inbox "+dir+"/other pull"), dir, exe) {
+		t.Fatal("inbox scope changed")
 	}
 }
 

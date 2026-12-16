@@ -15,7 +15,7 @@ func inboxCommand(event object, run, exe string) bool {
 		return false
 	}
 	words := agents.Foreground(str(input["command"]))
-	return len(words) >= 4 && words[0] == exe && (words[1] == "inbox" || words[1] == "run-inbox") && words[2] == realPath(run) && slices.Contains([]string{"list", "pull", "ack", "send", "reply"}, words[3])
+	return len(words) >= 4 && words[0] == exe && words[1] == "inbox" && words[2] == realPath(run) && slices.Contains([]string{"list", "pull", "ack", "send", "reply"}, words[3])
 }
 
 var attemptReport = regexp.MustCompile(`^attempts/[1-9][0-9]*/report\.md$`)
