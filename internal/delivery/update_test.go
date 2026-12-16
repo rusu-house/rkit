@@ -42,7 +42,7 @@ esac
 }
 
 func TestUpdateVerifiesRelease(t *testing.T) {
-	bin := candidate(t)
+	bin := buildCLI(t)
 	home, tmp := isolatedHome(t), t.TempDir()
 	write := func(path, body string) {
 		t.Helper()

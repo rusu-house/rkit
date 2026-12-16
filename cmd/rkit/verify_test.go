@@ -39,7 +39,7 @@ exit "$CHECK_RESULT"
 	git("-c", "user.name=Test", "-c", "user.email=test@example.org", "-c", "commit.gpgsign=false", "commit", "-qm", "initial")
 	call := func(code int, args ...string) string {
 		t.Helper()
-		got := invoke(t, root, candidate, "", append([]string{"session"}, args...)...)
+		got := invoke(t, root, rkitBinary, "", append([]string{"session"}, args...)...)
 		if got.code != code {
 			t.Fatalf("%v: want %d, got %+v", args, code, got)
 		}
@@ -112,7 +112,7 @@ func TestVerificationScope(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "scope")
 	call := func(cwd string, want int, args ...string) string {
 		t.Helper()
-		got := invoke(t, cwd, candidate, "", append([]string{"session"}, args...)...)
+		got := invoke(t, cwd, rkitBinary, "", append([]string{"session"}, args...)...)
 		if got.code != want {
 			t.Errorf("%v: want %d, got %+v", args, want, got)
 		}
@@ -157,7 +157,7 @@ func TestVerificationThroughSymlink(t *testing.T) {
 	t.Setenv("PWD", link)
 	run := func(argv ...string) string {
 		t.Helper()
-		got := invoke(t, link, candidate, "", append([]string{"session"}, argv...)...)
+		got := invoke(t, link, rkitBinary, "", append([]string{"session"}, argv...)...)
 		if got.code != 0 {
 			t.Fatalf("%v: %+v", argv, got)
 		}
@@ -178,7 +178,7 @@ func TestVerificationThroughSymlink(t *testing.T) {
 	if err := os.Symlink(other, link); err != nil {
 		t.Fatal(err)
 	}
-	if got := invoke(t, link, candidate, "", "session", "verify", scoped, "--", "git", "diff", "--check"); got.code != 1 {
+	if got := invoke(t, link, rkitBinary, "", "session", "verify", scoped, "--", "git", "diff", "--check"); got.code != 1 {
 		t.Fatalf("accepted redirected path: %+v", got)
 	}
 }
@@ -222,7 +222,7 @@ func TestVerificationUsesActualFiles(t *testing.T) {
 			write(file, "pass\n")
 			call := func(code int, args ...string) string {
 				t.Helper()
-				got := invoke(t, root, candidate, "", append([]string{"session"}, args...)...)
+				got := invoke(t, root, rkitBinary, "", append([]string{"session"}, args...)...)
 				if got.code != code {
 					t.Fatalf("%v: %+v", args, got)
 				}
@@ -277,7 +277,7 @@ func TestVerificationUnstagedReplacement(t *testing.T) {
 			write(paths[1], "pass")
 			call := func(code int, args ...string) string {
 				t.Helper()
-				got := invoke(t, root, candidate, "", append([]string{"session"}, args...)...)
+				got := invoke(t, root, rkitBinary, "", append([]string{"session"}, args...)...)
 				if got.code != code {
 					t.Fatalf("%v: %+v", args, got)
 				}
@@ -325,7 +325,7 @@ func TestProjectVerification(t *testing.T) {
 	}
 	call := func(code int, args ...string) string {
 		t.Helper()
-		got := invoke(t, root, candidate, "", append([]string{"session"}, args...)...)
+		got := invoke(t, root, rkitBinary, "", append([]string{"session"}, args...)...)
 		if got.code != code {
 			t.Fatalf("%v: want %d, got %+v", args, code, got)
 		}
@@ -348,14 +348,6 @@ func TestProjectVerification(t *testing.T) {
 	g("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
 	write("check", script)
 	write("source", "pass")
-	publish(enforce)
-	g("mv", ".rkit", ".ai-harness")
-	g("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "legacy policy")
-	g("update-ref", "refs/remotes/origin/trunk", "HEAD")
-	oldSession := call(0, "new", "legacy checks")
-	call(1, "done", oldSession, "must verify")
-	call(0, "cancel", oldSession, "legacy check confirmed")
-	g("mv", ".ai-harness", ".rkit")
 	publish(enforce)
 	initDir := filepath.Join(t.TempDir(), "task")
 	call(1, "init", initDir, "--run-id", "task", "--kind", "task", "--cwd", "", "--objective", "test")
@@ -442,7 +434,7 @@ func TestProjectVerification(t *testing.T) {
 	call(0, "done", dir, "advisory")
 	dir = call(0, "new", "unavailable")
 	// Missing checkout context must not block an advisory-only session.
-	if got := invoke(t, t.TempDir(), candidate, "", "session", "done", dir, "outside project"); got.code != 0 {
+	if got := invoke(t, t.TempDir(), rkitBinary, "", "session", "done", dir, "outside project"); got.code != 0 {
 		t.Fatal(got)
 	}
 	var stats struct{ Observe map[string]int }
@@ -468,7 +460,7 @@ func TestReportFields(t *testing.T) {
 	t.Setenv("HERDR_ENV", "0")
 	call := func(args ...string) string {
 		t.Helper()
-		got := invoke(t, state, candidate, "", args...)
+		got := invoke(t, state, rkitBinary, "", args...)
 		if got.code != 0 {
 			t.Fatal(args, got)
 		}
@@ -489,7 +481,7 @@ func TestReportFields(t *testing.T) {
 		}
 		t.Setenv("RKIT_RUN_DIR", dir)
 		t.Setenv("RKIT_ROLE", "implementer")
-		if got := invoke(t, state, candidate, string(data), "stop-run-guard"); got.code != code {
+		if got := invoke(t, state, rkitBinary, string(data), "stop-run-guard"); got.code != code {
 			t.Fatal(event, got)
 		}
 		t.Setenv("RKIT_RUN_DIR", "")

@@ -100,7 +100,7 @@ func assignmentPrompt(dir string, w, current object, role string) (string, error
 	}
 	assignment := str(w["assignment_id"])
 	body := template
-	ci := strings.NewReplacer("{hooks_dir}/pr_watch.py", exe+" pr-watch", "<hooks_dir>/pr_watch.py", exe+" pr-watch", "{harness_bin}", exe, "<absolute harness path>", exe)
+	ci := strings.NewReplacer("{harness_bin}", exe, "<absolute harness path>", exe)
 	if role == "ci-manager" {
 		body = ci.Replace(body)
 	}

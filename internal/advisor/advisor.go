@@ -57,7 +57,7 @@ func relayArgs(event object, role string) ([]string, bool) {
 		return nil, false
 	}
 	words := agents.Foreground(str(input["command"]))
-	if len(words) < 3 || (filepath.Base(words[0]) != "rkit" && filepath.Base(words[0]) != "ai-harness") || words[1] != "advisor" || words[2] != "ask" {
+	if len(words) < 3 || filepath.Base(words[0]) != "rkit" || words[1] != "advisor" || words[2] != "ask" {
 		return nil, false
 	}
 	return words[3:], true

@@ -255,23 +255,6 @@ func (h workerHook) handleCommand() bool {
 	if len(argv) == 0 {
 		return false
 	}
-	if h.role == "ci-manager" {
-		legacy := argv
-		if p := filepath.Base(legacy[0]); p == "python" || p == "python3" {
-			legacy = legacy[1:]
-		}
-		if len(legacy) >= 2 && filepath.Base(legacy[0]) == "pr_watch.py" && (legacy[1] == "threads" || legacy[1] == "watch") {
-			r, _ := readRun(h.dir)
-			if pr, ok := object(r["trigger"])["pr_url"].(string); ok {
-				hint := "Use the installed watcher: " + quote(executable()) + " pr " + legacy[1] + " " + quote(pr)
-				if legacy[1] == "threads" {
-					hint += " --unreplied"
-				}
-				fmt.Fprintln(os.Stderr, hint)
-				return true
-			}
-		}
-	}
 	if len(argv) < 4 || !trusted(argv[0]) || (argv[1] != "inbox" && argv[1] != "run-inbox") || argv[2] != Resolve(h.dir) {
 		return false
 	}

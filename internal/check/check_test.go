@@ -65,16 +65,6 @@ func scan(t *testing.T, root string, want int) string {
 	if code != want {
 		t.Fatalf("exit %d, want %d\n%s\n%s", code, want, &out, &stderr)
 	}
-	if ref := os.Getenv("RKIT_XTASK_REFERENCE"); ref != "" {
-		cmd := exec.Command(ref, "internal-refs")
-		cmd.Env = append(os.Environ(), "CARGO_MANIFEST_DIR="+filepath.Join(root, "crates", "xtask"))
-		var rustOut, rustErr bytes.Buffer
-		cmd.Stdout, cmd.Stderr = &rustOut, &rustErr
-		err := cmd.Run()
-		if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != code || out.String() != rustOut.String() || stderr.String() != rustErr.String() {
-			t.Fatalf("Rust (%v)\n%s\n%s\nGo (%d)\n%s\n%s", err, &rustOut, &rustErr, code, &out, &stderr)
-		}
-	}
 	return out.String() + stderr.String()
 }
 

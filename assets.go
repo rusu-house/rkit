@@ -37,11 +37,13 @@ func version() string {
 //go:embed shared/modes/interactive.md
 //go:embed shared/rules/migrations.md
 //go:embed shared/rules/security.md
+//go:embed shared/skills/branch/SKILL.md
 //go:embed shared/skills/code-review/SKILL.md
 //go:embed shared/skills/code-review/references/first-review.md
 //go:embed shared/skills/code-review/references/re-review.md
 //go:embed shared/skills/code-review/references/review-gate.md
 //go:embed shared/skills/consult/SKILL.md
+//go:embed shared/skills/debug/SKILL.md
 //go:embed shared/skills/delegate/SKILL.md
 //go:embed shared/skills/delegate/references/durable-runs.md
 //go:embed shared/skills/delegate/references/run-contract.md
@@ -52,6 +54,7 @@ func version() string {
 //go:embed shared/skills/herdr/LICENSE
 //go:embed shared/skills/herdr/NOTICE
 //go:embed shared/skills/herdr/SKILL.md
+//go:embed shared/skills/issue/SKILL.md
 //go:embed shared/skills/pr/SKILL.md
 //go:embed shared/skills/pr/references/explain.md
 //go:embed shared/skills/pr/references/feedback.md

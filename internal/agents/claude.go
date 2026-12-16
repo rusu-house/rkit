@@ -161,9 +161,9 @@ func (l launch) declared(name, target string) (string, error) {
 	for i, rule := range allow {
 		for _, action := range []string{"watch", "threads"} {
 			switch rule {
-			case "Bash(*/ai-harness pr " + action + " *)", "Bash(*/rkit pr " + action + " *)":
+			case "Bash(*/rkit pr " + action + " *)":
 				allow[i] = "Bash(" + worker.Quote(exe) + " pr " + action + " *)"
-			case "Bash(*/ai-harness pr-watch " + action + " *)", "Bash(*/pr_watch.py " + action + " *)", "Bash(*/rkit pr-watch " + action + " *)":
+			case "Bash(*/rkit pr-watch " + action + " *)":
 				allow[i] = "Bash(" + worker.Quote(exe) + " pr-watch " + action + " *)"
 			}
 		}

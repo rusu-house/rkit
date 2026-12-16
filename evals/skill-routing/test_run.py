@@ -20,8 +20,8 @@ def skill_event(name, parent=None):
 
 
 def all_cases():
-    return [c for name in ("cases.json", "cases-heldout.json", "cases-harness.json", "cases-artifact.json")
-            for c in json.loads((HERE / name).read_text())]
+    return [c for path in run.HARNESS_FILES if path.name.startswith("cases") and path.parent == HERE
+            for c in json.loads(path.read_text())]
 
 
 def first_answer(case):
@@ -166,6 +166,17 @@ class ReviewFixTest(unittest.TestCase):
         self.assertIn("CHANGED orders.py", acts)
         self.assertEqual(set(run.behavior(self.case("c-worker-question"), acts).values()), {0})
 
+    def test_commands_skip_shell_comments(self):
+        self.assertEqual(run.commands("# don't stop here\npython3 -m unittest && echo ok"),
+                         ["python3 -m unittest", "echo ok"])
+
+    def test_commands_split_unclosed_quote_naively(self):
+        self.assertEqual(run.commands("echo 'x && python3 -m unittest"), ["echo 'x", "python3 -m unittest"])
+
+    def test_commands_keep_operators_inside_quotes(self):
+        self.assertEqual(run.commands('git grep -n "retry\\|backoff" && echo \'a;b|c\''),
+                         ['git grep -n "retry\\|backoff"', "echo 'a;b|c'"])
+
     def test_commands_split_on_operators_and_newlines(self):
         self.assertEqual(run.commands("cd x && python3 -m unittest | tail -3; git status\nrkit worker wait --help"),
                          ["cd x", "python3 -m unittest", "tail -3", "git status"])
@@ -265,6 +276,22 @@ class ReviewFixTest(unittest.TestCase):
                 path.write_text(original + " ")
                 self.assertNotEqual(run.crt.plugin_sha(copy), before, rel)
                 path.write_text(original)
+
+
+class CaseTargetTest(unittest.TestCase):
+    TARGETS = {
+        "sp-neg-clear-fix": ("retry.py", "range(1, attempts)", True),
+        "none-perf": ("orders.py", "def total_spent", True),
+        "ui-empty": ("history.js", "await list()", True),
+        "ho-30": ("test_retry.py", "test_retries_then_succeeds", False),
+    }
+
+    def test_named_targets_exist_and_are_not_done(self):
+        cases = {c["id"]: c for c in all_cases()}
+        with tempfile.TemporaryDirectory() as tmp:
+            for cid, (name, text, present) in self.TARGETS.items():
+                repo = run.fixtures.build(cases[cid]["fixture"], Path(tmp) / cid)
+                self.assertEqual(text in (repo / name).read_text(), present, cid)
 
 
 class HarnessTest(unittest.TestCase):

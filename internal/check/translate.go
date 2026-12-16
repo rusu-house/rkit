@@ -5,8 +5,8 @@ import (
 	"unicode/utf8"
 )
 
-// Keep the Python-compatible subset of patterns accepted by the Rust check.
-// Incompatible constructs are rejected before handing the result to regexp.
+// Go applies \w, \d, \s and \b to ASCII only. Expand them to Unicode, and
+// refuse constructs that would silently change meaning.
 func translate(expr string) (string, string) {
 	const (
 		start = iota

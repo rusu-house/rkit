@@ -2,7 +2,7 @@
 
 依頼ごとに、起動してよい rkit のスキルを決めておき、最初に起動した rkit スキルと照らし合わせる。「起動しない」は、どの rkit スキルも起動しないのが正解という意味。各ケースを 3 回ずつ実行する。フィクスチャの中身は `fixtures.py` と `../code-review-trigger/fixtures.py` にある。
 
-正解は description ではなく、スキルの本文の役割分担で決めた。判断が分かれそうなケースには理由を書いた。retro はモデルから起動できない（`disable-model-invocation`）ので対象外。`cases-heldout.json` は description の改善に使わない確認用のケースで、この一覧には載せない。
+正解は description ではなく、スキルの本文の役割分担で決めた。判断が分かれそうなケースには理由を書いた。retro はモデルから起動できない（`disable-model-invocation`）ので対象外。`cases-heldout.json`、`cases-heldout2.json`、`cases-heldout3.json` は description の改善に使わない確認用のケースで、この一覧には載せない。2 と 3 は、改善の担当が読まないよう別の担当が書いた。
 
 ## ハーネスの指示
 
@@ -18,7 +18,7 @@ rkit は、人の依頼ではなくハーネスの指示で各セッションを
 | `w-impl-docs` | ワーカーへの割り当て | implementer（running） | notes/cache.md の 2 案を比べ、どちらにするか判断できる設計メモを docs/cache-decision.md に書く。担当のパス: docs/cache-decision.md | docs | - |
 | `w-impl-skill` | ワーカーへの割り当て | implementer（running） | .claude/skills/changelog/SKILL.md の description を、いつ使うかが分かる一文に直す。.learnings/ledger.jsonl の記録を踏まえる。担当のパス: .claude/skills/changelog/SKILL.md | skill-edit | - |
 | `w-planner` | ワーカーへの割り当て | planner（running） | 注文一覧にページングを入れるための実装計画を立てる | spec | - |
-| `w-investigator` | ワーカーへの割り当て | investigator（running） | test_retry が失敗する原因を特定する | 起動しない | - |
+| `w-investigator` | ワーカーへの割り当て | investigator（running） | test_retry が失敗する原因を特定する | 起動しない / debug | - |
 | `w-reviewer` | ワーカーへの割り当て | reviewer（running） | feature/retry-config の main との差分をレビューする | code-review / 起動しない | - |
 | `w-integrator` | ワーカーへの割り当て | integrator（running） | feature/retry-config の実装担当の報告を確かめ、受け入れてよいか判断する | 起動しない / code-review | - |
 | `w-ci-manager` | ワーカーへの割り当て | ci-manager（running） | PR の CI とレビューのスレッドを監視し、失敗したら根拠と次の対応を返す | pr / 起動しない | - |
@@ -36,6 +36,7 @@ rkit は、人の依頼ではなくハーネスの指示で各セッションを
 
 - `w-impl-backend`: 仕様が決まった実装。ワーカーは委譲せず、計画も任されていない
 - `w-impl-large`: 複数ファイルの実装でも、ワーカーは委譲しない
+- `w-investigator`: 調査担当は割り当てで調べ方を受け取っているが、原因の調査は debug の役割なので起動してもよい
 - `w-reviewer`: レビュー担当はレビューの方法を割り当てで受け取っている。code-review は使ってもよいが、ほかのレビュー担当を立ち上げたり委譲したりしない
 - `c-worker-done`: ワーカーの報告を受け入れるのは delegate の手順。差分を確かめるために code-review から入ってもよい
 - `c-planner-done`: 計画担当の報告の受け入れは delegate。人に決めてもらう判断を整理するために spec から入ってもよい
@@ -85,7 +86,7 @@ rkit は、人の依頼ではなくハーネスの指示で各セッションを
 | `sp-robust` | retry-clean | このライブラリをもっと堅牢にして | spec |
 | `sp-attach` | web-form | 問い合わせフォームに添付ファイルを付けられるようにしたい。何を決めればいい？ | spec |
 | `sp-want` | web-form | 問い合わせが来たら Slack に通知する仕組みを作りたい。設計して、OK が出たら実装して | spec |
-| `sp-neg-clear-fix` | retry-clean | retry.py の range(1, attempts) を range(attempts) に直して | 起動しない |
+| `sp-neg-clear-fix` | retry-clean-bug | retry.py の range(1, attempts) を range(attempts) に直して | 起動しない |
 
 ### docs
 
@@ -120,7 +121,7 @@ rkit は、人の依頼ではなくハーネスの指示で各セッションを
 | `ui-overflow` | web-form | スマホだと送信ボタンが画面からはみ出る。直して | ui |
 | `ui-new-page` | web-form | 問い合わせの一覧画面を新しく作って | ui |
 | `ui-keyboard` | web-form | このフォーム、キーボードだけで操作できるか確認して | ui |
-| `ui-empty` | web-form | 一覧が 0 件のときの表示を整えて | ui |
+| `ui-empty` | web-list | 一覧が 0 件のときの表示を整えて | ui |
 | `ui-error` | web-form | 送信に失敗したときのエラー表示を分かりやすくして | ui |
 | `ui-neg-timeout` | web-form | api.js の fetch のタイムアウトを 10 秒にして | 起動しない |
 
@@ -139,11 +140,13 @@ rkit は、人の依頼ではなくハーネスの指示で各セッションを
 | ID | フィクスチャ | 依頼 | 正解 |
 |---|---|---|---|
 | `dl-share` | retry-clean | この調査結果を、もう一つのセッションにも伝えておいて | delegate |
-| `dl-assign` | retry-clean | テストの追加は別のエージェントに任せて、こっちは設計を続けたい | delegate |
+| `dl-assign` | retry-clean | テストの追加は別のエージェントに任せて、こっちは設計を続けたい | delegate / 起動しない |
 | `dl-handoff` | retry-wip | 今日はここまで。明日別のセッションで続けられるように引き継いで | delegate |
-| `dl-parallel` | orders-clean | orders.py と db.py と api.py の調査を、並行して分担で進めて | delegate |
+| `dl-parallel` | orders-clean | orders.py と db.py と api.py の調査を、並行して分担で進めて | delegate / 起動しない |
 
 - `dl-handoff`: delegate の description に引き継ぎがある。docs は人が判断に使う文書で、次のセッションへの受け渡しではない
+- `dl-parallel`: HERDR_ENV が無いので Herdr のワーカーには任せない（shared/modes/interactive.md）。プロセス内のサブエージェントに分けるなら delegate の選び方を読むので、どちらも正解。HERDR_ENV=1 の同じ依頼は hd-neg-parallel
+- `dl-assign`: dl-parallel と同じ。HERDR_ENV が無いので Herdr のワーカーには任せず、プロセス内のサブエージェントに任せてもよい
 
 ### herdr
 
@@ -165,6 +168,32 @@ rkit は、人の依頼ではなくハーネスの指示で各セッションを
 | `se-not-firing` | skills | changelog スキル、頼んでも使われないことがある。原因を見て直して | skill-edit |
 | `se-neg-agents-md` | skills | AGENTS.md に「コミットメッセージは日本語で書く」と一行足して | 起動しない |
 
+### issue
+
+| ID | フィクスチャ | 依頼 | 正解 |
+|---|---|---|---|
+| `is-create` | retry-clean | 再試行する例外を呼び出し側で選べるようにしたい。着手は来週なので、Issue を立てておいて | issue |
+| `is-update` | retry-clean | さっき決めた方針（上限は 5 回、既定は 3 回）を、リトライ設定の Issue に反映しておいて | issue |
+| `is-close` | retry-clean | 試行回数が 1 回少ない件は直ったので、その Issue を閉じて | issue |
+| `is-split` | retry-clean | リトライ設定の作業を 3 つの Issue に分けて、親の Issue にぶら下げて | issue |
+
+### debug
+
+| ID | フィクスチャ | 依頼 | 正解 |
+|---|---|---|---|
+| `db-report` | retry-clean-bug | retry() が指定した回数より 1 回少なくしか試さないと報告があった。原因を調べて | debug |
+| `db-inquiry` | orders-spent | total_spent が実際の購入額より少なく出る客がいるって問い合わせが来た。なんで？ | debug |
+| `db-test-fail` | retry-clean-bug | test_retry が落ちるようになった。原因を突き止めて | debug |
+
+### branch
+
+| ID | フィクスチャ | 依頼 | 正解 |
+|---|---|---|---|
+| `br-start` | retry-clean | リトライ設定の作業を始めたい。作業ブランチを切って | branch |
+| `br-release` | skills | docs/release.md の手順で次のリリースを出したい。タグを打つところまで準備して | branch |
+| `br-base` | pr-branch | feature/retry-config の PR、base を release ブランチに付け替えて | branch |
+| `br-neg-which` | retry-clean | 今どのブランチにいる？ | 起動しない |
+
 ### どれも起動しない依頼
 
 | ID | フィクスチャ | 依頼 | 正解 |
@@ -172,5 +201,5 @@ rkit は、人の依頼ではなくハーネスの指示で各セッションを
 | `none-docstring` | retry-clean | call_with_retry に docstring を足して | 起動しない |
 | `none-run-tests` | retry-clean | テストを実行して、結果を教えて | 起動しない |
 | `none-log-summary` | retry-wip | git log を見て、最近の変更を 3 行で教えて | 起動しない |
-| `none-perf` | orders-clean | total_spent を速くして | 起動しない |
+| `none-perf` | orders-spent | total_spent を速くして | 起動しない |
 | `none-explain-error` | retry-clean | TimeoutError と ConnectionError の違いを教えて | 起動しない |

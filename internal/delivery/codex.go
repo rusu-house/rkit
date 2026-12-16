@@ -49,7 +49,7 @@ func (req installation) hooks(p *plan, dir string) error {
 					return errors.New("invalid hook handler")
 				}
 				oldKey := config.HookKey(absolute, event, gi, hi)
-				if marker := obj(h)["statusMessage"]; marker == config.Marker || marker == "ai-harness-managed" {
+				if obj(h)["statusMessage"] == config.Marker {
 					managed[oldKey] = true
 					continue
 				}
@@ -124,12 +124,7 @@ func (req installation) codex(p *plan) error {
 		skill, _, _ := strings.Cut(relative, "/")
 		root := filepath.Join(skills, skill)
 		marker := filepath.Join(root, config.Marker)
-		legacy := filepath.Join(root, "ai-harness-managed")
-		if err := check(legacy); err != nil {
-			return err
-		}
-		migrating := regular(legacy)
-		if exists(root) && !regular(marker) && !migrating {
+		if exists(root) && !regular(marker) {
 			if req.remove {
 				continue
 			}
@@ -140,27 +135,21 @@ func (req installation) codex(p *plan) error {
 			if err := check(marker); err != nil {
 				return err
 			}
-			if req.remove && (regular(marker) || migrating) {
+			if req.remove && regular(marker) {
 				p.retire(root)
-			} else if migrating {
-				p.file(marker, []byte("rkit\n"))
-				p.remove(legacy)
 			} else if !req.remove && !regular(marker) {
 				p.normal = append(p.normal, change{path: marker, claim: true})
 			}
 		}
 		if !req.remove {
-			p.file(filepath.Join(skills, relative), []byte(strings.ReplaceAll(string(bundled(name)), legacyLearnings, learn)))
+			p.file(filepath.Join(skills, relative), []byte(strings.ReplaceAll(string(bundled(name)), defaultLearnings, learn)))
 		}
 	}
 	archived := map[string]bool{}
 	for _, name := range req.retired {
 		relative, ok := strings.CutPrefix(name, skillsPrefix)
 		if !ok {
-			relative, ok = strings.CutPrefix(name, "claude/skills/")
-			if !ok {
-				continue
-			}
+			continue
 		}
 		skill, remaining, ok := strings.Cut(relative, "/")
 		if !ok || remaining == "" {
@@ -192,7 +181,7 @@ func (req installation) codex(p *plan) error {
 			if err != nil {
 				return err
 			}
-			if current == strings.ReplaceAll(before, legacyLearnings, learn) {
+			if current == strings.ReplaceAll(before, defaultLearnings, learn) {
 				p.remove(target)
 			}
 		} else if !archived[root] {

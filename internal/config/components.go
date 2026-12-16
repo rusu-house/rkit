@@ -18,7 +18,7 @@ const (
 )
 
 // Hooks only consult the components section. A malformed switch must not
-// disable a check, even when the legacy environment variable says to.
+// disable a check, even when the environment variable says to.
 func (c Component) Mode() string {
 	path, err := Path()
 	if err == nil && path != "" {

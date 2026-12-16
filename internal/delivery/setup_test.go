@@ -71,50 +71,37 @@ func TestSetupHerdrOptIn(t *testing.T) {
 	}
 }
 
-func TestMigratePluginAndHook(t *testing.T) {
+func TestInstallKeepsPersonalHooksAndInstructions(t *testing.T) {
 	home := isolatedHome(t)
 	t.Setenv("PATH", home)
 	stubAt(t, filepath.Join(home, "claude"), `
 case "$*" in
- "plugin marketplace list --json")
-   printf '[{"name":"ai-harness","source":"directory","path":"%s"}]\n' "$RKIT_ROOT" ;;
- "plugin list --json") echo '[{"id":"ai-harness@ai-harness","scope":"user"}]' ;;
+ "plugin marketplace list --json"|"plugin list --json") echo '[]' ;;
  *) echo "$*" >> "$HOME/actions";;
 esac`)
-	skill := filepath.Join(home, ".agents/skills/code-review")
-	legacy := filepath.Join(skill, "ai-harness-managed")
 	doc := filepath.Join(home, ".codex/AGENTS.md")
-	if err := core.AtomicText(legacy, []byte("ai-harness\n")); err != nil {
-		t.Fatal(err)
-	}
-	if err := core.AtomicText(doc, []byte("personal\n<!-- BEGIN ai-harness -->\nold instructions\n<!-- END ai-harness -->\n")); err != nil {
+	if err := core.AtomicText(doc, []byte("personal\n")); err != nil {
 		t.Fatal(err)
 	}
 	hooks := filepath.Join(home, ".codex/hooks.json")
-	if err := core.AtomicJSON(hooks, object{"hooks": object{"SessionStart": []any{object{"hooks": []any{
-		object{"statusMessage": "ai-harness-managed", "command": "old codex-hook"},
-		object{"command": "personal-hook"},
-	}}}}}); err != nil {
+	if err := core.AtomicJSON(hooks, object{"hooks": object{"SessionStart": []any{object{"hooks": []any{object{"command": "personal-hook"}}}}}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := (options{agent: "all", plugin: true}).install(); err != nil {
 		t.Fatal(err)
 	}
-	if exists(legacy) || !regular(filepath.Join(skill, "rkit-managed")) {
-		t.Fatal("skill ownership not migrated")
-	}
-	if text, err := old(doc); err != nil || !strings.Contains(text, "personal") || strings.Contains(text, "old instructions") || strings.Count(text, "<!-- BEGIN rkit -->") != 1 {
-		t.Fatal("instruction migration", err)
-	}
-	want := "plugin uninstall ai-harness@ai-harness --scope user --keep-data\nplugin marketplace remove ai-harness\nplugin marketplace add " + os.Getenv("RKIT_ROOT") + "\nplugin install rkit@rkit --scope user\n"
+	want := "plugin marketplace add " + os.Getenv("RKIT_ROOT") + "\nplugin install rkit@rkit --scope user\n"
 	if b, err := os.ReadFile(filepath.Join(home, "actions")); err != nil || string(b) != want {
-		t.Fatalf("migration: %q %v", b, err)
+		t.Fatalf("plugin registration: %q %v", b, err)
 	}
 	if err := (options{agent: "codex"}).install(); err != nil {
 		t.Fatal(err)
 	}
+	if text, err := old(doc); err != nil || !strings.HasSuffix(text, "personal\n") || strings.Count(text, "<!-- BEGIN rkit -->") != 1 {
+		t.Fatalf("unexpected instructions: %s %v", text, err)
+	}
 	b, err := os.ReadFile(hooks)
-	if err != nil || strings.Count(string(b), "rkit codex-hook") != len(events) || strings.Contains(string(b), "old codex-hook") || strings.Count(string(b), "personal-hook") != 1 {
+	if err != nil || strings.Count(string(b), "rkit codex-hook") != len(events) || strings.Count(string(b), "personal-hook") != 1 {
 		t.Fatalf("unexpected hooks: %s %v", b, err)
 	}
 }
@@ -132,31 +119,12 @@ func TestCheckoutRefusesOtherRkit(t *testing.T) {
 	}
 }
 
-func TestUpgradePreviousModule(t *testing.T) {
+func TestSetupRefusesUnknownBinary(t *testing.T) {
 	home := isolatedHome(t)
+	t.Setenv("PATH", home)
 	bin := core.InstalledBin(home)
-	if err := core.AtomicText(filepath.Join(home, "go.mod"), []byte("module ai-harness\n\ngo 1.22\n")); err != nil {
+	stubAt(t, bin, `echo invoked > "$HOME/invoked"`)
+	if err := checkBinary(home); err == nil || !strings.Contains(err.Error(), bin) || exists(filepath.Join(home, "invoked")) {
 		t.Fatal(err)
-	}
-	for _, name := range []string{"rkit", "other"} {
-		if err := core.AtomicText(filepath.Join(home, "cmd", name, "main.go"), []byte("package main\nfunc main(){panic(1)}\n")); err != nil {
-			t.Fatal(err)
-		}
-		cmd := exec.Command("go", "build", "-o", bin, "./cmd/"+name)
-		cmd.Dir = home
-		cmd.Env = append(os.Environ(), "GOWORK=off", "GOPROXY=off")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatal(err, string(out))
-		}
-		if core.IsRkit(bin) {
-			t.Fatal("old module must not run as a current worker")
-		}
-		before := os.Getenv("PATH")
-		t.Setenv("PATH", home)
-		err := checkBinary(home)
-		t.Setenv("PATH", before)
-		if (err == nil) != (name == "rkit") {
-			t.Fatal(name, err)
-		}
 	}
 }

@@ -130,30 +130,5 @@ func ciAllowed(event object, run, exe string) bool {
 		return ghAllowed(argv, pr)
 	}
 }
-func ciRefusal(event object, run, exe string) string {
-	const refusal = "CI manager can only run approved GitHub reads and the PR watcher"
-	input := obj(event["tool_input"])
-	if run == "" || event["tool_name"] != "Bash" || truth(input["run_in_background"]) {
-		return refusal
-	}
-	words := agents.Foreground(str(input["command"]))
-	if len(words) > 0 && (filepath.Base(words[0]) == "python3" || filepath.Base(words[0]) == "python") {
-		words = words[1:]
-	}
-	if len(words) < 2 || filepath.Base(words[0]) != "pr_watch.py" || (words[1] != "watch" && words[1] != "threads") {
-		return refusal
-	}
-	spec, err := core.Object(filepath.Join(run, "run.json"))
-	if err != nil {
-		return refusal
-	}
-	pr := str(obj(spec["trigger"])["pr_url"])
-	if pr == "" {
-		return refusal
-	}
-	cmd := exe + " pr " + words[1] + " " + pr
-	if words[1] == "threads" {
-		cmd += " --unreplied"
-	}
-	return "Use the installed watcher: " + cmd
-}
+
+const ciRefusal = "CI manager can only run approved GitHub reads and the PR watcher"

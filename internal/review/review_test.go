@@ -1,10 +1,7 @@
 package review
 
 import (
-	"bytes"
 	"encoding/json"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"rkit/internal/core"
@@ -153,43 +150,4 @@ func TestPullRequestHead(t *testing.T) {
 			t.Errorf("%q: %+v", cmd, got)
 		}
 	}
-}
-
-// Keep the comparison opt-in so ordinary Go tests need no Rust installation.
-func TestFindingsReference(t *testing.T) {
-	ref := os.Getenv("RKIT_REFERENCE")
-	if ref == "" {
-		t.Skip("reference executable not set")
-	}
-	r := fixture(t)
-	root := filepath.Dir(r.dir)
-	path := filepath.Join(root, "first/followups/z/report.md")
-	text, err := readText(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	compare := func(got []byte, argv ...string) {
-		t.Helper()
-		cmd := exec.Command(ref, append([]string{"review-gate", "findings"}, argv...)...)
-		cmd.Dir = root
-		cmd.Env = []string{"HOME=" + root, "PATH=" + root, "AI_HARNESS_STATE_DIR=" + root}
-		want, err := cmd.CombinedOutput()
-		// Normalize wording changes without masking differences in the findings.
-		want = bytes.ReplaceAll(want, []byte("前の回の R1 と同じ ID が、別の指摘に使われています"), []byte("Finding ID R1 already refers to a different finding"))
-		want = bytes.ReplaceAll(want, []byte("。担当の再確認（"), []byte("。レビューエージェントの再確認（"))
-		if err != nil || !bytes.Equal(got, want) {
-			t.Fatalf("%v: %v\nGo:\n%s\nRust:\n%s", argv, err, got, want)
-		}
-	}
-	encode := func(v any) []byte {
-		data, err := core.EncodeJSON(v, true)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return data
-	}
-	compare(encode(parseReport(text, "", 1)), "--report", path)
-	l := r.build()
-	compare(encode(l), r.dir)
-	compare([]byte(l.table("")+"\n"), r.dir, "--markdown")
 }

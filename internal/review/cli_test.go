@@ -71,9 +71,11 @@ func newSandbox(t *testing.T) sandbox {
 		t.Fatal(e)
 	}
 	tools := strings.TrimSpace(string(out))
-	if err := os.WriteFile(filepath.Join(bin, "herdr"), []byte(reviewTerminal), 0700); err != nil {
+	herdr := filepath.Join(bin, "herdr")
+	if err := os.WriteFile(herdr, []byte(reviewTerminal), 0700); err != nil {
 		t.Fatal(err)
 	}
+	_ = exec.Command(herdr).Run()
 	write(t, filepath.Join(root, "shared/agents/worker-roles.json"), `{
    "roles":{"reviewer":{"profile":"review"}},
    "profiles":{"review":[{"kind":"claude","model":"fixture","effort":"high","write":false}]},

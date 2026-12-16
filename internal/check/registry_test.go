@@ -52,7 +52,7 @@ func TestList(t *testing.T) {
 	for _, row := range lines(out.String()) {
 		names = append(names, strings.Fields(row)[0])
 	}
-	if want := strings.Fields("shellcheck json workflows fmt vet tree-shape imports tests python-tests hooks-sync bin-paths catalog-roles catalog gitignore agent-names env-names check-public issue-refs skill-links skill-shape doc-refs gitleaks internal-refs"); !slices.Equal(names, want) {
+	if want := strings.Fields("shellcheck json workflows fmt vet tree-shape imports build python-tests hooks-sync bin-paths catalog-roles catalog gitignore agent-names env-names check-public issue-refs skill-links skill-shape doc-refs gitleaks tests internal-refs"); !slices.Equal(names, want) {
 		t.Errorf("%q", names)
 	}
 }

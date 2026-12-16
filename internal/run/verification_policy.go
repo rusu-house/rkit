@@ -122,19 +122,14 @@ func projectPolicy(cwd string) (obj, verificationPolicy, error) {
 		}
 		return nil, p, nil
 	}
-	path := verificationFile
-	entry, err := core.GitOutput(top, "--no-replace-objects", "ls-tree", "-z", base, "--", path)
-	if err == nil && len(entry) == 0 {
-		path = ".ai-harness/verification.json"
-		entry, err = core.GitOutput(top, "--no-replace-objects", "ls-tree", "-z", base, "--", path)
-	}
+	entry, err := core.GitOutput(top, "--no-replace-objects", "ls-tree", "-z", base, "--", verificationFile)
 	if err != nil || len(entry) == 0 {
 		return nil, p, err
 	}
 	if !bytes.HasPrefix(entry, []byte("100644 blob ")) {
 		return nil, p, errors.New("Expected a regular verification policy file")
 	}
-	data, err := core.GitOutput(top, "--no-replace-objects", "cat-file", "blob", base+":"+path)
+	data, err := core.GitOutput(top, "--no-replace-objects", "cat-file", "blob", base+":"+verificationFile)
 	if err != nil {
 		return nil, p, err
 	}

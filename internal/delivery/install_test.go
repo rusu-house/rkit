@@ -1,9 +1,7 @@
 package delivery
 
 import (
-	"bytes"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"rkit/internal/core"
 	"strings"
@@ -22,89 +20,6 @@ func isolatedHome(t *testing.T) string {
 	t.Setenv("HOME", home)
 	t.Setenv("RKIT_ROOT", filepath.Join(home, ".local/share/rkit"))
 	return home
-}
-func migratePrevious(t *testing.T, home string) {
-	t.Helper()
-	cmd := exec.Command("python3", "../../scripts/migrate.py", "--apply")
-	cmd.Env = []string{"HOME=" + home}
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatal(err, string(out))
-	}
-}
-
-func TestPreviousInstall(t *testing.T) {
-	home := isolatedHome(t)
-	rust := os.Getenv("RKIT_REFERENCE")
-	if rust == "" {
-		t.Skip("make parity enables comparison with the reference CLI")
-	}
-	if !filepath.IsAbs(rust) {
-		t.Fatal("RKIT_REFERENCE must be absolute")
-	}
-	settings := filepath.Join(home, ".claude/settings.json")
-	ledger := filepath.Join(home, ".local/state/ai-harness/runs/repo/id/status.json")
-	for path, record := range map[string]object{settings: {"theme": "blue"}, ledger: {"state": "waiting", "revision": 14}} {
-		if err := core.AtomicJSON(path, record); err != nil {
-			t.Fatal(err)
-		}
-	}
-	runRust := func(verb string) {
-		cmd := exec.Command(rust, verb, "--agent=all")
-		cmd.Dir = home
-		cmd.Env = []string{"HOME=" + home, "AI_HARNESS_ROOT=" + filepath.Join(home, ".local/share/ai-harness"), "PATH=" + home}
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("%s: %v\n%s", verb, err, out)
-		}
-	}
-	runRust("install")
-	trust := filepath.Join(home, ".codex/config.toml")
-	read := func(path string) []byte {
-		b, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return b
-	}
-	previousTrust, previousState := read(trust), read(ledger)
-	migratePrevious(t, home)
-	t.Setenv("PATH", home)
-	ledger = filepath.Join(home, ".local/state/rkit/runs/repo/id/status.json")
-	if !bytes.Equal(previousState, read(ledger)) || !regular(filepath.Join(home, ".claude/.rkit-settings-baseline.json")) {
-		t.Fatal("migration did not preserve state and settings")
-	}
-	prefs, err := core.Object(settings)
-	if err != nil {
-		t.Fatal(err)
-	}
-	prefs["theme"] = "green"
-	if err := core.AtomicJSON(settings, prefs); err != nil {
-		t.Fatal(err)
-	}
-	opts := options{agent: "all"}
-	if err := opts.install(); err != nil {
-		t.Fatal(err)
-	}
-	updatedTrust := read(trust)
-	if len(updatedTrust) == 0 || bytes.Equal(previousTrust, updatedTrust) {
-		t.Fatal("trusted hashes did not follow the new hook command")
-	}
-	if err := opts.install(); err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(updatedTrust, read(trust)) {
-		t.Fatal("trusted hashes changed on reapply")
-	}
-	opts.remove = true
-	if err := opts.install(); err != nil {
-		t.Fatal(err)
-	}
-	restored, err := core.Object(settings)
-	if err != nil || len(restored) != 1 || restored["theme"] != "green" {
-		t.Fatalf("personal edit lost: %v (%v)", restored, err)
-	}
-	if !bytes.Equal(previousState, read(ledger)) {
-		t.Fatal("upgrading changed suspended run state")
-	}
 }
 func TestPlanRefusesPersonalSkillBeforeWriting(t *testing.T) {
 	home := isolatedHome(t)

@@ -325,10 +325,6 @@ func (p *plan) block(path string, m marks, body string, remove bool) {
 	if remove {
 		block = ""
 	}
-	// Normalize only the delimiters. Keep personal instructions outside the block.
-	for _, mark := range []string{m.begin, m.end} {
-		text = strings.ReplaceAll(text, strings.Replace(mark, "rkit", "ai-harness", 1), mark)
-	}
 	i, j := strings.Index(text, m.begin), strings.Index(text, m.end)
 	switch {
 	case i == -1 && j == -1:

@@ -52,7 +52,7 @@ func monitorPrompt(_ string, native bool, ci *strings.Replacer) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	body := "\n\n" + strings.NewReplacer("PR watcher (`pr_watch.py`)", "PR watcher", "PR watcher (`ai-harness pr-watch`)", "PR watcher", "PR watcher (`rkit pr-watch`)", "PR watcher").Replace(ci.Replace(note))
+	body := "\n\n" + strings.NewReplacer("PR watcher (`rkit pr-watch`)", "PR watcher").Replace(ci.Replace(note))
 	if !native {
 		body += "\nPR の URL は、run.json の trigger.pr_url にあるものをそのまま使う。unified-exec のセッションはフォアグラウンドで動かし続け、監視が終了するまで write_stdin でポーリングする。"
 	}
