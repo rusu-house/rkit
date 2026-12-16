@@ -9,8 +9,6 @@ import (
 	"math"
 	"os/exec"
 	"path/filepath"
-	"regexp"
-	"strings"
 
 	"rkit/internal/core"
 )
@@ -116,17 +114,8 @@ func (r *runner) gitleaks(span string) (outcome, error) {
 	return pass, nil
 }
 
-var shellWord = regexp.MustCompile("^[A-Za-z0-9_@%+=:,./-]+$")
-
-func quote(word string) string {
-	if shellWord.MatchString(word) {
-		return word
-	}
-	return "'" + strings.ReplaceAll(word, "'", "'\\''") + "'"
-}
-
 func (r *runner) report(out io.Writer, steps []step) {
-	path := filepath.Join(r.root, "target", "xtask", "check-times.json")
+	path := filepath.Join(r.root, "target", "check-times.json")
 	times, _ := core.Object(path)
 	if times == nil {
 		times = map[string]any{}

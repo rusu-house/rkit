@@ -8,11 +8,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"rkit/internal/agents"
 	"rkit/internal/core"
 	"rkit/internal/origin"
 	"rkit/internal/run"
-	"rkit/internal/worker"
+	"rkit/internal/shell"
 	"strconv"
 	"strings"
 	"syscall"
@@ -28,7 +27,7 @@ var updated = regexp.MustCompile("(?m)^\\s*[+*]?\\s*(?:\\[new branch\\]|[0-9a-f]
 
 func self(name string) string {
 	exe, _ := os.Executable()
-	return worker.Quote(fallback(exe, "rkit")) + " " + name
+	return shell.Quote(fallback(exe, "rkit")) + " " + name
 }
 func callWorker(args ...string) (object, error) {
 	exe, err := os.Executable()
@@ -148,7 +147,7 @@ func (h *hook) route() error {
 	matches := pullInOutput.FindAllStringSubmatch(h.output, -1)
 	if len(matches) > 0 {
 		watch := "Watch each PR yourself with \x60" + self("pr watch") + " <pr-url>\x60."
-		if agents.CreatesPR(h.command) {
+		if shell.CreatesPR(h.command) {
 			for _, m := range matches[1:] {
 				if m[0] != matches[0][0] {
 					h.add("CI monitoring did not start: the output names more than one PR, so which one this command opened is unknown. " + watch)
@@ -162,7 +161,7 @@ func (h *hook) route() error {
 			h.add("CI monitoring did not start: no command here starts with \x60gh pr create\x60 (wrapped in \x60bash -c\x60, a loop, or an \x60if\x60). " + watch)
 		}
 	}
-	if agents.Foreground(h.command) == nil {
+	if shell.Foreground(h.command) == nil {
 		if !updated.MatchString(h.output) {
 			return nil
 		}
@@ -172,7 +171,7 @@ func (h *hook) route() error {
 			}
 		}
 	}
-	if push, ok := agents.ReadPush(h.command); ok && push != nil {
+	if push, ok := shell.ReadPush(h.command); ok && push != nil {
 		h.push(*push)
 	}
 	return nil

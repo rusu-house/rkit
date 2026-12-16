@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"rkit/internal/adapter"
+	"rkit/internal/agent"
 	"rkit/internal/args"
 	"rkit/internal/config"
 	"rkit/internal/core"
@@ -315,7 +315,7 @@ func (r request) route(spec, status object) (object, error) {
 				return nil, err
 			}
 		}
-		chosen["hooks_required"] = adapter.Lookup(kind).Ready != "" && (pinned || truth(local["workers"]) || truth(local["orchestrator"]))
+		chosen["hooks_required"] = agent.Lookup(kind).Ready != "" && (pinned || truth(local["workers"]) || truth(local["orchestrator"]))
 	}
 	return chosen, nil
 }

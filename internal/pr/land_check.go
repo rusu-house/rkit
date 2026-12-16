@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"rkit/internal/agents"
 	"rkit/internal/core"
+	"rkit/internal/worker"
 )
 
 type workspace struct {
@@ -87,7 +87,7 @@ func (w workspace) settings() object {
 	return object{
 		"network": object{"allowedDomains": []string{}, "deniedDomains": []string{}},
 		"filesystem": object{
-			"denyRead":   append(agents.SecretPaths(), "~/.npm/_logs"),
+			"denyRead":   append(worker.SecretPaths(), "~/.npm/_logs"),
 			"allowRead":  []string{},
 			"allowWrite": []string{w.tree, w.tmp},
 			"denyWrite":  []string{},

@@ -7,7 +7,6 @@ import (
 	"rkit/internal/args"
 	"rkit/internal/core"
 	"rkit/internal/run"
-	"rkit/internal/worker"
 	"slices"
 	"strings"
 	"syscall"
@@ -31,7 +30,6 @@ func executable() string {
 	}
 	return exe
 }
-func quote(s string) string { return worker.Quote(s) }
 func readText(path string) (string, error) {
 	b, e := os.ReadFile(path)
 	if os.IsNotExist(e) {

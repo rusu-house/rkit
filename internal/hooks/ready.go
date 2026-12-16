@@ -7,9 +7,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"rkit/internal/agents"
 	"rkit/internal/config"
 	"rkit/internal/core"
+	"rkit/internal/shell"
 	"slices"
 	"strings"
 	"time"
@@ -94,7 +94,7 @@ func checkHooks(live bool, model string) int {
 		return fail(err, reinstall)
 	}
 	err = config.CheckHookTrust(home, hooks, required, func(handler object) bool {
-		words, ok := agents.Words(str(handler["command"]))
+		words, ok := shell.Words(str(handler["command"]))
 		if !ok || len(words) < 2 || words[1] != "codex-hook" || !samePath(words[0], binary) {
 			return false
 		}

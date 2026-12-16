@@ -163,15 +163,6 @@ func command(ctx context.Context, cmd *exec.Cmd) (string, error) {
 func recordedTerminal(worker object) string {
 	return fallback(worker["terminal_id"], str(obj(worker["preview_binding"])["terminal_id"]))
 }
-func quote(s string) string {
-	if s == "" {
-		return "''"
-	}
-	if !strings.ContainsAny(s, "\n\t |&;<>()$`\\\"'*?[#~=%") {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'"
-}
 func minutes(name string, fallback, high int) int {
 	n, err := strconv.Atoi(strings.TrimSpace(os.Getenv(name)))
 	if err != nil {

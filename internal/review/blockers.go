@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"rkit/internal/core"
+	"rkit/internal/shell"
 	"slices"
 	"strings"
 )
@@ -64,7 +65,7 @@ func (l *ledger) blockers() []reason {
 	return slices.DeleteFunc([]reason{missing, pending, unresolved, unchecked}, func(r reason) bool { return len(r.Findings)+len(r.Reviewers) == 0 })
 }
 func explain(dir string, reasons []reason) string {
-	gate, path := quote(executable())+" review", quote(dir)
+	gate, path := shell.Quote(executable())+" review", shell.Quote(dir)
 	lines := []string{"Cannot finish review."}
 	for _, r := range reasons {
 		ids := strings.Join(append(r.Findings, r.Reviewers...), ", ")

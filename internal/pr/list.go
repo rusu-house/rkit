@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 
 	"rkit/internal/run"
-	"rkit/internal/worker"
+	"rkit/internal/shell"
 )
 
 type active struct {
@@ -73,17 +73,17 @@ func (a active) print() {
 		fmt.Println("  Goal:", a.goal)
 	}
 	if a.optional > 0 {
-		fmt.Printf("  Optional checks (%d): %s %s\n", a.optional, self("session verify"), worker.Quote(a.dir))
+		fmt.Printf("  Optional checks (%d): %s %s\n", a.optional, self("session verify"), shell.Quote(a.dir))
 	}
 	if a.checks > 0 {
-		fmt.Printf("  Required checks (%d): %s %s\n", a.checks, self("session verify"), worker.Quote(a.dir))
+		fmt.Printf("  Required checks (%d): %s %s\n", a.checks, self("session verify"), shell.Quote(a.dir))
 	}
 	s := a.status
 	summary, next := flat(s["summary"]), flat(s["next_action"])
 	if a.state() == "blocked" {
 		fmt.Println("  Reason:", fallback(summary, "(none recorded)"))
 		fmt.Println("  Next:", fallback(next, "Read report.md and events.jsonl"))
-		fmt.Printf("  To cancel: %s %s '<reason>' --expected-revision %d\n", self("session cancel"), worker.Quote(a.dir), number(s["revision"], 0))
+		fmt.Printf("  To cancel: %s %s '<reason>' --expected-revision %d\n", self("session cancel"), shell.Quote(a.dir), number(s["revision"], 0))
 	} else if truth(s["summary"]) {
 		fmt.Println("  Status:", summary)
 		if a.state() == "waiting" && truth(s["next_action"]) {

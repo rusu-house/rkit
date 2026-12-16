@@ -3,7 +3,7 @@ package dispatch
 import (
 	"encoding/json"
 	assets "rkit"
-	"rkit/internal/adapter"
+	"rkit/internal/agent"
 	"rkit/internal/args"
 	"rkit/internal/config"
 	"slices"
@@ -25,7 +25,7 @@ func registryChoices() string {
 		slices.Sort(names)
 		return strings.Join(names, ", ")
 	}
-	return "Roles: " + list(reg.Roles) + "\nProfiles: " + list(reg.Profiles) + "\nAgent kinds: " + strings.Join(adapter.Native(), ", ")
+	return "Roles: " + list(reg.Roles) + "\nProfiles: " + list(reg.Profiles) + "\nAgent kinds: " + strings.Join(agent.BuiltIn(), ", ")
 }
 
 var choices = registryChoices()

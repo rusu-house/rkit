@@ -8,8 +8,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"rkit/internal/agents"
 	"rkit/internal/core"
+	"rkit/internal/shell"
 	"strings"
 	"unicode/utf8"
 )
@@ -153,7 +153,7 @@ func projectPolicy(cwd string) (obj, verificationPolicy, error) {
 }
 
 func commandKey(command string) string {
-	words, _ := agents.Words(command)
+	words, _ := shell.Words(command)
 	return strings.Join(words, "\x00")
 }
 

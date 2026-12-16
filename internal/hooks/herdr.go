@@ -7,7 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"rkit/internal/adapter"
+	"rkit/internal/agent"
 	"rkit/internal/core"
 	"rkit/internal/origin"
 	"slices"
@@ -28,7 +28,7 @@ func markPane(args []string) error {
 			if !ok {
 				return nil
 			}
-			if session, ok := os.LookupEnv(adapter.HookHost().SessionEnv); ok && os.Getenv("RKIT_HOOK_AGENT") == "" {
+			if session, ok := os.LookupEnv(agent.HookHost().SessionEnv); ok && os.Getenv("RKIT_HOOK_AGENT") == "" {
 				if err := origin.RegisterLaunch(session, launch); err != nil {
 					return err
 				}
@@ -70,7 +70,7 @@ func markPane(args []string) error {
 	case name != "":
 		label = "wk:" + name
 	default:
-		cwd := adapter.ProjectDir()
+		cwd := agent.ProjectDir()
 		if cwd == "" {
 			cwd, err = os.Getwd()
 			if err != nil {
@@ -79,7 +79,7 @@ func markPane(args []string) error {
 		}
 		label = "coord:" + strings.TrimSuffix(filepath.Base(cwd), "/")
 	}
-	err = exec.Command("herdr", "pane", "report-metadata", pane, "--source", adapter.HookHost().ID+"-role", "--display-agent", label).Run()
+	err = exec.Command("herdr", "pane", "report-metadata", pane, "--source", agent.HookHost().ID+"-role", "--display-agent", label).Run()
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		return nil
@@ -91,7 +91,7 @@ func coordinator(agents []any, id string) object {
 	var lowest uint64
 	for _, item := range agents {
 		a := obj(item)
-		if a["workspace_id"] != id || a["agent"] != adapter.HookHost().Herdr || str(a["name"]) != "" {
+		if a["workspace_id"] != id || a["agent"] != agent.HookHost().Herdr || str(a["name"]) != "" {
 			continue
 		}
 		pane := str(a["pane_id"])
@@ -115,7 +115,7 @@ func cellWidth(c rune) int {
 	}
 	return 1
 }
-func proposed(ws, agent, written object, agents []any) string {
+func proposed(ws, current, written object, agents []any) string {
 	id, label := str(ws["workspace_id"]), str(ws["label"])
 	auto := written[id] == label
 	for _, a := range agents {
@@ -131,16 +131,16 @@ func proposed(ws, agent, written object, agents []any) string {
 	if !auto {
 		return ""
 	}
-	title := str(agent["terminal_title_stripped"])
+	title := str(current["terminal_title_stripped"])
 	if title == "" {
-		title = str(agent["terminal_title"])
+		title = str(current["terminal_title"])
 	}
 	title = strings.Join(strings.Fields(titlePrefix.ReplaceAllString(strings.TrimSpace(title), "")), " ")
 	if title == "" {
 		return ""
 	}
-	for _, id := range adapter.Native() {
-		if strings.EqualFold(title, id) || strings.EqualFold(title, adapter.Lookup(id).Title) {
+	for _, id := range agent.BuiltIn() {
+		if strings.EqualFold(title, id) || strings.EqualFold(title, agent.Lookup(id).Title) {
 			return ""
 		}
 	}

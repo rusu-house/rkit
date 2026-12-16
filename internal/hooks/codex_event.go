@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"regexp"
 	assets "rkit"
-	"rkit/internal/agents"
 	"rkit/internal/core"
+	"rkit/internal/shell"
 	"slices"
 	"strconv"
 	"strings"
@@ -130,7 +130,7 @@ var required = []string{"SessionStart", "UserPromptSubmit", "PreToolUse", "PostT
 func recordProbe(dir, eventName, exe string, event object) (string, error) {
 	if eventName == "PreToolUse" || eventName == "PostToolUse" {
 		cmd := str(obj(event["tool_input"])["command"])
-		words, ok := agents.Words(cmd)
+		words, ok := shell.Words(cmd)
 		if event["tool_name"] != "Bash" || strings.ContainsAny(cmd, "\n\r`$;&|<>()") || !ok || !slices.Equal(words, []string{"printf", "RKIT_PROBE"}) {
 			if eventName == "PreToolUse" {
 				return "Readiness probe only allows printf RKIT_PROBE", nil

@@ -1,0 +1,87 @@
+package launch
+
+import (
+	"path/filepath"
+	"rkit/internal/agent"
+	"rkit/internal/config"
+	"rkit/internal/core"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestAdapterLaunch(t *testing.T) {
+	t.Setenv("RKIT_FAKE_AGENT", "1")
+	t.Setenv("HERDR_ENV", "1")
+	for _, id := range agent.Names() {
+		argv, _, _, err := (launcher{}).native(map[string]any{"agent": id})
+		if err != nil || len(argv) == 0 || argv[0] != agent.Lookup(id).Program {
+			t.Fatalf("%s: %v %v", id, argv, err)
+		}
+	}
+	for _, test := range []struct {
+		id         string
+		rest, want []string
+	}{
+		{"claude", []string{"--model", "m"}, []string{"claude", "--model", "m", "--effort", "high", "--resume", "session"}},
+		{"codex", []string{"-mm", "--", "--model", "user value"}, []string{"codex", "--model", "m", "-c", "model_reasoning_effort=\"high\"", "--no-daemon", "--enable", "hooks", "-s", "workspace-write", "-a", "on-request", "resume", "session", "--", "--model", "user value"}},
+	} {
+		got, _, _, err := (launcher{rest: test.rest, resume: "session"}).native(map[string]any{"agent": test.id, "effort": "high"})
+		if err != nil || !slices.Equal(got, test.want) {
+			t.Errorf("%s: got %q %v", test.id, got, err)
+		}
+	}
+	if _, _, _, err := (launcher{}).native(map[string]any{"agent": "unregistered"}); err == nil {
+		t.Fatal("unknown program accepted")
+	}
+}
+
+func TestAdapterProfiles(t *testing.T) {
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("RKIT_ROOT", root)
+	for _, tc := range []struct{ name, lead, implement, review, advise, adviser string }{
+		{"codex", "codex", "codex", "codex", "codex", "gpt-6.3-astra"},
+		{"claude", "claude", "claude", "claude", "claude", "fable"},
+		{"mixed", "claude", "codex", "codex claude", "codex", "gpt-6.3-astra"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("RKIT_CONFIG", filepath.Join(root, "examples", tc.name+".json"))
+			local, err := config.Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			args, _, _, err := (launcher{}).native(config.Orchestrator(local))
+			if err != nil || args[0] != tc.lead {
+				t.Fatalf("launch: %q %v", args, err)
+			}
+			for _, profile := range []string{"plan", "integrate", "investigate", "implement", "migrate", "review", "monitor", "advise"} {
+				seats, err := config.Resolve("", profile, "", "", "", true)
+				if err != nil {
+					t.Fatal(err)
+				}
+				want := tc.lead
+				switch profile {
+				case "implement":
+					want = tc.implement
+				case "review":
+					want = tc.review
+				case "advise":
+					want = tc.advise
+				}
+				var got []string
+				for _, seat := range seats {
+					got = append(got, core.Str(seat["kind"]))
+				}
+				if strings.Join(got, " ") != want {
+					t.Errorf("%s: got %v, want %s", profile, got, want)
+				}
+				if profile == "advise" && (len(seats) != 1 || core.Str(seats[0]["model"]) != tc.adviser || core.Str(seats[0]["effort"]) != "high") {
+					t.Errorf("advise: got %v, want %s high", seats, tc.adviser)
+				}
+			}
+		})
+	}
+}

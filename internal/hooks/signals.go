@@ -8,7 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"rkit/internal/adapter"
+	"rkit/internal/agent"
 	"rkit/internal/core"
 	"rkit/internal/memory"
 	"slices"
@@ -25,7 +25,7 @@ func learnDir() (string, error) {
 	if home == "" {
 		return "", errors.New(noHome)
 	}
-	target := adapter.HookHost()
+	target := agent.HookHost()
 	if target.Learnings == nil {
 		return "", errors.New("Missing learning ledger path")
 	}

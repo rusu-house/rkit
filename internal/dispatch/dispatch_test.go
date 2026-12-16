@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"rkit/internal/core"
+	"rkit/internal/shell"
 )
 
 // No inherited executable can act on a real session. Tests opt into
@@ -214,7 +215,7 @@ func TestPromptRejectsUnrelatedRkit(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := quotedExe()
-	if err != nil || got != quote(self) {
+	if err != nil || got != shell.Quote(self) {
 		t.Fatalf("quotedExe: %q, %v", got, err)
 	}
 }

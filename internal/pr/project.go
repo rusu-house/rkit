@@ -4,7 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"rkit/internal/adapter"
+	"rkit/internal/agent"
 	"strings"
 
 	"rkit/internal/run"
@@ -28,7 +28,7 @@ var githubRemote = regexp.MustCompile(`^(?:https?://|ssh://)?(?:git@)?github\.co
 
 func currentProject() project {
 	cwd, _ := os.Getwd()
-	path := run.Resolve(fallback(adapter.ProjectDir(), cwd))
+	path := run.Resolve(fallback(agent.ProjectDir(), cwd))
 	top := git(path, "rev-parse", "--show-toplevel")
 	remote := git(path, "remote", "get-url", "origin")
 	p := project{root: path}

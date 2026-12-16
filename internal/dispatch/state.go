@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"rkit/internal/core"
 	"rkit/internal/run"
+	"rkit/internal/shell"
 	"strings"
 	"time"
 )
@@ -184,7 +185,7 @@ func failureNote(dir string, w object, expected *int64, summary, next, reason st
 	return false, nil
 }
 func failedStart(dir string, expected *int64, summary string, reason error) {
-	next := "Fix the cause, then retry rkit worker start " + quote(dir) + " with the same arguments."
+	next := "Fix the cause, then retry rkit worker start " + shell.Quote(dir) + " with the same arguments."
 	if _, err := failureNote(dir, nil, expected, summary, next, reason.Error()); err != nil {
 		fmt.Fprintln(os.Stderr, "Cannot record startup failure:", core.Sanitize(err.Error(), 300))
 	}

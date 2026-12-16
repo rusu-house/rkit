@@ -4,9 +4,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"rkit/internal/adapter"
+	"rkit/internal/agent"
 	"rkit/internal/config"
 	"rkit/internal/core"
+	"rkit/internal/shell"
 	"slices"
 	"sort"
 	"strings"
@@ -60,7 +61,7 @@ func coordinatorStop(data obj) int {
 		return 0
 	}
 	var sessions []string
-	for _, id := range append([]string{str(data["session_id"]), core.CallerSession()}, adapter.Sessions()...) {
+	for _, id := range append([]string{str(data["session_id"]), core.CallerSession()}, agent.Sessions()...) {
 		if id != "" && !slices.Contains(sessions, id) {
 			sessions = append(sessions, id)
 		}
@@ -116,7 +117,7 @@ func coordinatorStop(data obj) int {
 	if len(items) > 5 {
 		fmt.Fprintf(os.Stderr, "- and %d more\n", len(items)-5)
 	}
-	fmt.Fprintf(os.Stderr, "Run `%s worker wait` in the foreground (timeout 600000 ms). Handle reports and questions. On no-runs, pass the directories above.\n", quote(executable()))
+	fmt.Fprintf(os.Stderr, "Run `%s worker wait` in the foreground (timeout 600000 ms). Handle reports and questions. On no-runs, pass the directories above.\n", shell.Quote(executable()))
 	fmt.Fprintln(os.Stderr, "If only the user can decide, state the blocker and your recommendation, then stop again.")
 	return 2
 }

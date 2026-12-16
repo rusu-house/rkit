@@ -3,17 +3,17 @@ package dispatch
 import (
 	"errors"
 	"fmt"
-	"rkit/internal/adapter"
-	"rkit/internal/agents"
+	"rkit/internal/agent"
+	"rkit/internal/worker"
 )
 
 const channelFlag = "--claude-channel"
 
 func init() {
-	hosts.Register(adapter.Claude, host{
+	hosts.Register(agent.Claude, host{
 		reviewerPrompt: true,
 		notify: func(dir, assignment, session, prompt string) object {
-			if agents.Send(dir, assignment, session, prompt) != nil {
+			if worker.Send(dir, assignment, session, prompt) != nil {
 				return pending("Cannot notify the local Claude Code channel")
 			}
 			return object{"state": "sent"}
@@ -23,9 +23,9 @@ func init() {
 
 func (r request) applyOverrides(chosen object, existing bool) error {
 	kind := str(chosen["kind"])
-	key := adapter.Lookup(kind).ChannelKey
+	key := agent.Lookup(kind).ChannelKey
 	if r.Has(channelFlag) {
-		if kind != adapter.Claude {
+		if kind != agent.Claude {
 			return errors.New("--claude-channel requires a Claude Code worker")
 		}
 		if existing && !truth(chosen[key]) {
@@ -34,7 +34,7 @@ func (r request) applyOverrides(chosen object, existing bool) error {
 		chosen[key] = true
 	}
 	if r.settings != "" {
-		if kind != adapter.Claude {
+		if kind != agent.Claude {
 			return fmt.Errorf("--settings requires a Claude worker. Selected worker: %s", kind)
 		}
 		chosen["settings"] = r.settings

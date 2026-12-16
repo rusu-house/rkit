@@ -7,17 +7,18 @@ import (
 	"os"
 	"os/exec"
 	"reflect"
-	"rkit/internal/adapter"
+	"rkit/internal/agent"
 	"rkit/internal/args"
 	"rkit/internal/core"
 	"rkit/internal/run"
+	"rkit/internal/shell"
 	"strconv"
 	"strings"
 	"time"
 )
 
 func needsProbe(w object, role string) bool {
-	return adapter.Lookup(str(w["kind"])).Ready != "" && (truth(w["hooks_required"]) || role == "ci-manager")
+	return agent.Lookup(str(w["kind"])).Ready != "" && (truth(w["hooks_required"]) || role == "ci-manager")
 }
 func readiness(w object, role string) error {
 	if !needsProbe(w, role) {
@@ -27,7 +28,7 @@ func readiness(w object, role string) error {
 	if err != nil {
 		return err
 	}
-	argv := []string{adapter.Lookup(str(w["kind"])).Ready}
+	argv := []string{agent.Lookup(str(w["kind"])).Ready}
 	if model := str(w["model"]); model != "" {
 		argv = append(argv, "--model", model)
 	}
@@ -168,7 +169,7 @@ func accept(dir string, w object) (object, error) {
 }
 func undelivered(dir string, w object, role string, reason error) (object, error) {
 	summary := str(w["name"]) + " did not receive the assignment"
-	next := "Check the pane, fix the cause, then run rkit worker start " + quote(dir) + " --role " + role + " again."
+	next := "Check the pane, fix the cause, then run rkit worker start " + shell.Quote(dir) + " --role " + role + " again."
 	received, err := failureNote(dir, w, nil, summary, next, reason.Error())
 	if err != nil {
 		return nil, fmt.Errorf("%w\nCannot mark session as blocked: %s", reason, core.Sanitize(err.Error(), 300))

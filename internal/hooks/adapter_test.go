@@ -1,20 +1,20 @@
 package hooks
 
 import (
-	"rkit/internal/adapter"
+	"rkit/internal/agent"
 	"testing"
 )
 
 func TestAdapterHooks(t *testing.T) {
 	seen := map[string]bool{}
-	for _, cmd := range nativeCommands {
+	for _, cmd := range agentCommands {
 		if cmd.name == "" || cmd.run == nil || seen[cmd.name] {
 			t.Fatalf("invalid command %q", cmd.name)
 		}
 		seen[cmd.name] = true
 	}
-	for _, id := range adapter.Native() {
-		host := adapter.Lookup(id)
+	for _, id := range agent.BuiltIn() {
+		host := agent.Lookup(id)
 		if host.Ready != "" && !seen[host.Ready] {
 			t.Errorf("missing readiness probe for %s", id)
 		}

@@ -11,7 +11,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"rkit/internal/adapter"
+	"rkit/internal/agent"
 	"strings"
 	"syscall"
 	"time"
@@ -81,6 +81,13 @@ func EncodeJSON(v any, pretty bool) ([]byte, error) {
 	return buf.Bytes(), err
 }
 
+func PrintJSON(v any, pretty bool) error {
+	data, err := EncodeJSON(v, pretty)
+	if err == nil {
+		_, err = os.Stdout.Write(data)
+	}
+	return err
+}
 func AtomicJSON(path string, v any) error {
 	data, err := EncodeJSON(v, true)
 	if err != nil {
@@ -210,7 +217,7 @@ func StateRoot() string {
 }
 
 func CallerSession() string {
-	for _, key := range append([]string{"RKIT_CALLER_SESSION"}, adapter.SessionKeys()...) {
+	for _, key := range append([]string{"RKIT_CALLER_SESSION"}, agent.SessionKeys()...) {
 		if s := os.Getenv(key); s != "" {
 			return s
 		}

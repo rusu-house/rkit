@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"os/exec"
-	"rkit/internal/adapter"
+	"rkit/internal/agent"
 	"time"
 )
 
 func init() {
-	hosts.Register(adapter.Codex, host{
+	hosts.Register(agent.Codex, host{
 		validateCI:     validateRunDir,
 		ciPrompt:       monitorPrompt,
 		workingReceipt: true,

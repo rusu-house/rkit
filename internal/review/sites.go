@@ -3,8 +3,8 @@ package review
 import (
 	"path/filepath"
 	"regexp"
-	"rkit/internal/agents"
 	"rkit/internal/core"
+	"rkit/internal/shell"
 	"slices"
 	"strings"
 )
@@ -24,9 +24,9 @@ type site struct {
 }
 
 func sites(command, cwd string) []site {
-	push, ok := agents.ReadPush(command)
+	push, ok := shell.ReadPush(command)
 	if !ok {
-		return []site{{verb: "git push", cwd: cwd, refusal: agents.UnreadablePush}}
+		return []site{{verb: "git push", cwd: cwd, refusal: shell.UnreadablePush}}
 	}
 	if push != nil {
 		return pushSites(push, command, cwd)
@@ -68,7 +68,7 @@ func sites(command, cwd string) []site {
 	return found
 }
 
-func pushSites(p *agents.Push, command, cwd string) []site {
+func pushSites(p *shell.Push, command, cwd string) []site {
 	if p.DryRun || p.Delete {
 		return nil
 	}
@@ -116,7 +116,7 @@ func pushSites(p *agents.Push, command, cwd string) []site {
 
 // Options taking values can consume a word that looks like --head.
 func createdHead(command string) (string, bool) {
-	words, ok := agents.SimpleLine(command)
+	words, ok := shell.SimpleLine(command)
 	if !ok {
 		return "", false
 	}
@@ -132,9 +132,9 @@ func createdHead(command string) (string, bool) {
 	}
 	before := words[:create]
 	isGH := func(name string) bool {
-		return !agents.Assignment(name) && strings.EqualFold(filepath.Base(name), "gh")
+		return !shell.Assignment(name) && strings.EqualFold(filepath.Base(name), "gh")
 	}
-	index := slices.IndexFunc(before, func(word string) bool { return !agents.Assignment(word) })
+	index := slices.IndexFunc(before, func(word string) bool { return !shell.Assignment(word) })
 	if index < 0 {
 		return "", false
 	}

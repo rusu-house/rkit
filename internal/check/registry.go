@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"rkit/internal/shell"
 	"strings"
 	"time"
 	"unicode"
@@ -42,7 +43,7 @@ func (r *runner) steps(span string) []step {
 		code("catalog-roles", "inventory", "Hook role coverage", r.catalogRoles),
 		code("catalog", "boundary", "List skills, agents, and hooks (--check validates definitions)", func() (outcome, error) { return r.catalog(true) }),
 		code("gitignore", "boundary", "Tracked files, exclusions, and skill allowlist", r.gitignore),
-		code("agent-names", "boundary", "Product names outside adapters", r.agentNames),
+		code("agent-names", "boundary", "Agent names outside adapters", r.agentNames),
 		code("env-names", "boundary", "Environment variable prefixes and exceptions", r.envNames),
 		code("check-public", "lint", "Organization-specific text, paths, and links", r.checkPublic),
 		code("issue-refs", "boundary", "Issue and PR numbers and URLs", r.issueRefs),
@@ -69,9 +70,9 @@ func (s step) command(span string) string {
 	case "catalog":
 		return cmd + " --check"
 	case "internal-refs":
-		return "RKIT_SCAN_RANGE=" + quote(span) + " " + cmd
+		return "RKIT_SCAN_RANGE=" + shell.Quote(span) + " " + cmd
 	case "gitleaks":
-		return "gitleaks git --redact " + quote("--log-opts=-m "+span) + " ."
+		return "gitleaks git --redact " + shell.Quote("--log-opts=-m "+span) + " ."
 	}
 	return cmd
 }

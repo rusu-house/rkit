@@ -6,11 +6,12 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"rkit/internal/adapter"
-	"rkit/internal/agents"
+	"rkit/internal/agent"
 	"rkit/internal/config"
 	"rkit/internal/origin"
 	"rkit/internal/run"
+	"rkit/internal/shell"
+	"rkit/internal/worker"
 	"slices"
 	"strings"
 	"time"
@@ -44,7 +45,7 @@ func workerEnv(dir string, w object, attempt int64) (bindings, error) {
 	if path != "" {
 		env["RKIT_CONFIG"] = path
 	}
-	extra, err := agents.PaneEnv(str(w["kind"]), w["private_review_copy"] == true || truth(w["worktree"]))
+	extra, err := worker.PaneEnv(str(w["kind"]), w["private_review_copy"] == true || truth(w["worktree"]))
 	maps.Copy(env, extra)
 	return env, err
 }
@@ -58,14 +59,14 @@ func bind(pane, cwd string, env bindings) error {
 		keys = append(keys, k)
 	}
 	slices.Sort(keys)
-	line := "cd " + quote(cwd) + " && "
-	for _, key := range adapter.SandboxKeys() {
+	line := "cd " + shell.Quote(cwd) + " && "
+	for _, key := range agent.SandboxKeys() {
 		if _, ok := env[key]; !ok {
 			line += "unset " + key + "; "
 		}
 	}
 	for _, k := range keys {
-		line += "export " + k + "=" + quote(env[k]) + "; "
+		line += "export " + k + "=" + shell.Quote(env[k]) + "; "
 	}
 	if _, err := herdr("pane", "run", pane, line+"clear"); err != nil {
 		return err
