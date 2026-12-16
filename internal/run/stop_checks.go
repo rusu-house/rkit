@@ -38,20 +38,24 @@ func stopChecks(data object) int {
 	if err != nil || len(bytes.TrimSpace(changes)) == 0 {
 		return 0
 	}
-	if mode == "shadow" || p.mode == "observe" {
-		core.ComponentFired("stop-checks", "unverified", top, "shadow")
-		return 0
-	}
 	fp, err := core.VerificationFingerprint(top)
 	if err != nil {
 		return 0
 	}
-	path := filepath.Join(core.StateRoot(), "stop-checks", core.Digest(top)[:16]+".json")
+	dir, name := filepath.Join(core.StateRoot(), "stop-checks"), core.Digest(top)[:16]
+	key := fmt.Sprint(fp, " ", policy["ref"], " ", policy["blob"], " ", policy["inputs"])
+	if mode == "shadow" || p.mode == "observe" {
+		seen := filepath.Join(dir, name+".seen")
+		if last, _ := os.ReadFile(seen); string(last) != key && os.MkdirAll(dir, 0o700) == nil && core.ComponentFired("stop-checks", "unverified", top, "shadow") == nil {
+			_ = os.WriteFile(seen, []byte(key), 0o600)
+		}
+		return 0
+	}
+	path := filepath.Join(dir, name+".json")
 	state, _ := core.Object(path)
 	if state == nil {
 		state = object{}
 	}
-	key := fmt.Sprint(fp, " ", policy["ref"], " ", policy["blob"], " ", policy["inputs"])
 	if state["passed"] == key {
 		return 0
 	}

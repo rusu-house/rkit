@@ -15,6 +15,7 @@ import (
 	"rkit/internal/run"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -46,7 +47,7 @@ func ship(a args.Args) error {
 	if core.RealPath(".") != l.cwd {
 		return errors.New("Run pr ship at the repository root")
 	}
-	lock, err := core.Lock(filepath.Join(l.common, "rkit-ship.lock"), false)
+	lock, err := lockWorktree(l.cwd)
 	if err != nil {
 		return err
 	}
@@ -56,7 +57,7 @@ func ship(a args.Args) error {
 		return err
 	}
 	if a.Has("--publish") {
-		if _, err = gitText(l.cwd, "fetch", "--no-tags", "origin", "refs/heads/main:refs/remotes/origin/main"); err != nil {
+		if err = s.fetchMain(); err != nil {
 			return err
 		}
 	}
@@ -99,6 +100,31 @@ func ship(a args.Args) error {
 		return nil
 	}
 	return s.merge(p, time.Now().Add(time.Duration(timeout)*time.Second), a.Has("--allow-no-ci"))
+}
+
+// Git checks out a branch in one worktree at a time, so this also keeps two
+// runs from reviewing or publishing the same branch.
+func lockWorktree(cwd string) (*os.File, error) {
+	dir, err := gitText(cwd, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return nil, err
+	}
+	lock, err := core.Lock(filepath.Join(dir, "rkit-ship.lock"), false)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return nil, fmt.Errorf("Another pr ship is running in %s. Wait for it to finish", cwd)
+	}
+	return lock, err
+}
+
+// Worktrees share origin/main, and Git refuses two updates of it at a time.
+func (s shipment) fetchMain() error {
+	lock, err := core.Lock(filepath.Join(s.common, "rkit-fetch.lock"), true)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	_, err = gitText(s.cwd, "fetch", "--no-tags", "origin", "refs/heads/main:refs/remotes/origin/main")
+	return err
 }
 
 func (s shipment) origin() error {
@@ -298,24 +324,44 @@ func (s shipment) merge(p pull, until time.Time, allowEmpty bool) error {
 				consecutive = 0
 			}
 			if consecutive >= 2 && time.Now().Before(until) {
-				if err = s.current(); err != nil {
+				if merged, err := s.mergeNow(p); merged || err != nil {
 					return err
 				}
-				if _, err = shipGH("pr", "merge", p.number, "--repo", s.repo, "--merge", "--match-head-commit", s.head); err != nil {
-					return err
-				}
-				final, err := p.reviews()
-				if err != nil {
-					return err
-				}
-				if final["state"] != "MERGED" || final["head"] != s.head || final["base_name"] != "main" {
-					return errors.New("Merge not confirmed. Inspect " + p.url)
-				}
-				fmt.Println("Merged", s.head)
-				return nil
 			}
 		}
 		time.Sleep(min(10*time.Second, time.Until(until)))
 	}
 	return fmt.Errorf("Timed out waiting for checks and approvals on %s. Rerun pr ship to resume", p.url)
+}
+
+// Merge one PR at a time. Another merge moves main, and this commit was only
+// checked and reviewed against the previous one. While another merge runs,
+// return false so that the caller reads approvals and checks again.
+func (s shipment) mergeNow(p pull) (bool, error) {
+	lock, err := core.Lock(filepath.Join(s.common, "rkit-merge.lock"), false)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer lock.Close()
+	if err = s.fetchMain(); err != nil {
+		return false, err
+	}
+	if err = s.current(); err != nil {
+		return false, err
+	}
+	if _, err = shipGH("pr", "merge", p.number, "--repo", s.repo, "--merge", "--match-head-commit", s.head); err != nil {
+		return false, err
+	}
+	final, err := p.reviews()
+	if err != nil {
+		return false, err
+	}
+	if final["state"] != "MERGED" || final["head"] != s.head || final["base_name"] != "main" {
+		return false, errors.New("Merge not confirmed. Inspect " + p.url)
+	}
+	fmt.Println("Merged", s.head)
+	return true, nil
 }

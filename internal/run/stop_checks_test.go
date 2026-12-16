@@ -94,23 +94,58 @@ func TestStopChecksObservePolicyOnlyRecords(t *testing.T) {
 
 func TestStopChecksShadowAndQuietCases(t *testing.T) {
 	work := stopChecksRepo(t, `{"mode":"enforce","checks":["false"],"inputs":[]}`)
-	t.Setenv("RKIT_STOP_CHECKS", "shadow")
-	if stopChecks(object{"cwd": work, "session_id": "s"}) != 0 {
+	state := filepath.Join(os.Getenv("RKIT_STATE_DIR"), "state")
+	t.Setenv("RKIT_STATE_DIR", state)
+	events := filepath.Join(state, "events.jsonl")
+	stop := func(mode string) int {
+		t.Setenv("RKIT_STOP_CHECKS", mode)
+		return stopChecks(object{"cwd": work, "session_id": "s"})
+	}
+	recorded := func() int {
+		data, _ := os.ReadFile(events)
+		return strings.Count(string(data), `"unverified"`)
+	}
+	edit := func(text string) {
+		if err := os.WriteFile(filepath.Join(work, "change.txt"), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if stop("shadow") != 0 || stop("shadow") != 0 {
 		t.Fatal("shadow blocked")
 	}
-	data, err := os.ReadFile(filepath.Join(os.Getenv("RKIT_STATE_DIR"), "events.jsonl"))
-	if err != nil || !strings.Contains(string(data), "stop-checks") {
-		t.Fatalf("shadow did not record: %v", err)
+	if n := recorded(); n != 1 {
+		t.Fatalf("shadow recorded the same worktree %d times, want 1", n)
 	}
-	t.Setenv("RKIT_STOP_CHECKS", "off")
-	if stopChecks(object{"cwd": work, "session_id": "s"}) != 0 {
+	if stop("off") != 0 {
 		t.Fatal("off blocked")
 	}
-	t.Setenv("RKIT_STOP_CHECKS", "on")
+	if err := os.Rename(events, events+".kept"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(events, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	edit("y")
+	if stop("shadow") != 0 {
+		t.Fatal("shadow blocked")
+	}
+	if err := os.Remove(events); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(events+".kept", events); err != nil {
+		t.Fatal(err)
+	}
+	if stop("shadow") != 0 || recorded() != 2 {
+		t.Fatal("shadow skipped a worktree it failed to record")
+	}
+	edit("x")
+	if stop("shadow") != 0 || recorded() != 3 {
+		t.Fatal("shadow skipped a worktree it recorded before the last one")
+	}
 	if err := os.Remove(filepath.Join(work, "change.txt")); err != nil {
 		t.Fatal(err)
 	}
-	if stopChecks(object{"cwd": work, "session_id": "s"}) != 0 {
+	if stop("on") != 0 {
 		t.Fatal("ran checks on a clean worktree")
 	}
 	if stopChecks(object{"cwd": t.TempDir(), "session_id": "s"}) != 0 {
