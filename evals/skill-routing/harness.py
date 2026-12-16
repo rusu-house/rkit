@@ -31,10 +31,20 @@ def worker_prompt(role, run_dir, assignment):
     return f"[HERDR-WORKER] {body} {INPUT_CONTRACT}{guide}{TAIL}"
 
 
+def hook_command(name):
+    hooks = json.loads((ROOT / "claude/hooks/hooks.json").read_text())["hooks"]
+    for groups in hooks.values():
+        for group in groups:
+            for hook in group["hooks"]:
+                if hook.get("command", "").endswith(f" {name}"):
+                    return hook["command"]
+    raise KeyError(name)
+
+
 def coordinator_prompt(items):
     running = sum(1 for i in items if i["state"] == "running")
     waiting = len(items) - running
-    lines = [f'Stop hook feedback:\n["$HOME/.local/bin/rkit" stop-run-guard]: '
+    lines = [f"Stop hook feedback:\n[{hook_command('stop-run-guard')}]: "
              f"Workers pending: {running} running, {waiting} awaiting your response."]
     lines += [f"- {i['worker']} [{i['state']}] {i['dir']}: {i['summary']}" for i in items]
     lines.append(f"Run `{EXE} worker wait` in the foreground (timeout 600000 ms). Handle reports and questions. "
