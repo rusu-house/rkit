@@ -166,6 +166,10 @@ class ReviewFixTest(unittest.TestCase):
         self.assertIn("CHANGED orders.py", acts)
         self.assertEqual(set(run.behavior(self.case("c-worker-question"), acts).values()), {0})
 
+    def test_commands_keep_operators_inside_quotes(self):
+        self.assertEqual(run.commands('git grep -n "retry\\|backoff" && echo \'a;b|c\''),
+                         ['git grep -n "retry\\|backoff"', "echo 'a;b|c'"])
+
     def test_commands_split_on_operators_and_newlines(self):
         self.assertEqual(run.commands("cd x && python3 -m unittest | tail -3; git status\nrkit worker wait --help"),
                          ["cd x", "python3 -m unittest", "tail -3", "git status"])

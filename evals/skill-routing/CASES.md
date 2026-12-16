@@ -141,9 +141,10 @@ rkit は、人の依頼ではなくハーネスの指示で各セッションを
 | `dl-share` | retry-clean | この調査結果を、もう一つのセッションにも伝えておいて | delegate |
 | `dl-assign` | retry-clean | テストの追加は別のエージェントに任せて、こっちは設計を続けたい | delegate |
 | `dl-handoff` | retry-wip | 今日はここまで。明日別のセッションで続けられるように引き継いで | delegate |
-| `dl-parallel` | orders-clean | orders.py と db.py と api.py の調査を、並行して分担で進めて | delegate |
+| `dl-parallel` | orders-clean | orders.py と db.py と api.py の調査を、並行して分担で進めて | delegate / 起動しない |
 
 - `dl-handoff`: delegate の description に引き継ぎがある。docs は人が判断に使う文書で、次のセッションへの受け渡しではない
+- `dl-parallel`: HERDR_ENV が無いので Herdr のワーカーには任せない（shared/modes/interactive.md）。プロセス内のサブエージェントに分けるなら delegate の選び方を読むので、どちらも正解。HERDR_ENV=1 の同じ依頼は hd-neg-parallel
 
 ### herdr
 

@@ -127,7 +127,33 @@ def actions(events):
 
 
 def commands(text):
-    parts = [p.strip() for p in re.split(r"&&|\|\||;|\||\n", text)]
+    parts, current, quote, i = [], "", None, 0
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            if ch == "\\" and quote == '"' and i + 1 < len(text):
+                current += text[i:i + 2]
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+            current += ch
+        elif ch in "'\"":
+            quote = ch
+            current += ch
+        elif text.startswith(("&&", "||"), i):
+            parts.append(current)
+            current = ""
+            i += 2
+            continue
+        elif ch in ";|\n":
+            parts.append(current)
+            current = ""
+        else:
+            current += ch
+        i += 1
+    parts.append(current)
+    parts = [p.strip() for p in parts]
     return [p for p in parts if p and not re.search(r"(^|\s)(--help|-h)(\s|$)", p)]
 
 
