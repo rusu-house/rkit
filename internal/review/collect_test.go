@@ -1,6 +1,7 @@
 package review
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"rkit/internal/core"
@@ -388,6 +389,35 @@ func TestRereviewTeam(t *testing.T) {
 			t.Fatal(msg)
 		}
 	}
+}
+
+// A single reviewer is not enough once the branch touches a protected path.
+func TestPushNeedsWholeTeam(t *testing.T) {
+	t.Parallel()
+	s := teamFixture(t, `"codex","claude"`)
+	event, err := json.Marshal(object{"tool_name": "Bash", "cwd": s.repo, "tool_input": object{"command": "git push -u origin feature"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(s.bin, "gh"), []byte("#!/bin/sh\necho 'no pull requests found' >&2\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	push := func(code int) string {
+		_, msg := s.invoke(t, code, string(event), nil, "rkit", "review-gate")
+		return msg
+	}
+	parent := core.Str(core.Obj(decode(t, s.review(t, 0, "start")))["review_run"])
+	s.review(t, 0, "finish", parent, "--summary", "verified")
+	push(0)
+	s.commitFile(t, "auth/login.txt", "changed\n")
+	s.review(t, 0, "rereview", parent)
+	s.review(t, 0, "finish", parent, "--summary", "verified again")
+	if msg := push(2); !strings.Contains(msg, "review start --full") {
+		t.Fatal(msg)
+	}
+	parent = core.Str(core.Obj(decode(t, s.review(t, 0, "start", "--full")))["review_run"])
+	s.review(t, 0, "finish", parent, "--summary", "whole team")
+	push(0)
 }
 
 func TestRereviewOptionalFix(t *testing.T) {

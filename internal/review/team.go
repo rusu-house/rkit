@@ -1,6 +1,9 @@
 package review
 
-import "rkit/internal/config"
+import (
+	"rkit/internal/config"
+	"rkit/internal/core"
+)
 
 // ordinary changes need one reviewer. Protected paths and diffs that could not
 // be inspected need all of them.
@@ -19,6 +22,21 @@ func selectTeam(human object, all bool) ([]object, error) {
 		return team, err
 	}
 	return team[:min(1, len(team))], nil
+}
+
+// shortTeam reports whether the change came to need more reviewers than the
+// review started with.
+func shortTeam(cwd string, trigger object, head string) bool {
+	slots, explicit := trigger["reviewer_slots"]
+	if !explicit {
+		return false
+	}
+	human, err := Assess(cwd, core.Str(trigger["base_sha"]), head)
+	if err != nil {
+		return true
+	}
+	team, err := selectTeam(human, false)
+	return err != nil || len(core.Array(slots)) < len(team)
 }
 
 // Advice never relaxes project checks, review or publication permissions.
