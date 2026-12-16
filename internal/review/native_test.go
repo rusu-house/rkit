@@ -45,6 +45,7 @@ esac
 `
 
 func TestNativeReview(t *testing.T) {
+	t.Parallel()
 	s := newSandbox(t)
 	s.env = append(s.env, "HERDR_ENV=1", "HERDR_PANE_ID=unused")
 	write(t, filepath.Join(s.root, "shared/agents/worker-roles.json"), `{
@@ -147,6 +148,7 @@ func TestNativeReview(t *testing.T) {
 }
 
 func TestShipLocal(t *testing.T) {
+	t.Parallel()
 	s := newSandbox(t)
 	if err := os.WriteFile(filepath.Join(s.bin, "claude"), []byte(fakeReviewCLI), 0700); err != nil {
 		t.Fatal(err)
@@ -216,6 +218,7 @@ func shipFixture(t *testing.T) sandbox {
 }
 
 func TestShipContext(t *testing.T) {
+	t.Parallel()
 	s := shipFixture(t)
 	path := filepath.Join(s.root, "brief.md")
 	for _, criteria := range []string{"first scope", "revised scope"} {
@@ -229,6 +232,7 @@ func TestShipContext(t *testing.T) {
 }
 
 func TestShipOpenFinding(t *testing.T) {
+	t.Parallel()
 	s := shipFixture(t)
 	path := filepath.Join(s.bin, "claude")
 	failed := strings.Replace(fakeReviewCLI, "判定: 合格 — 対象 %s", `判定: 要修正 — 対象 %s\\n**R1 / 普段の操作 / 必ず直す / sample.txt:1**\\nincorrect result`, 1)
@@ -252,19 +256,16 @@ func TestShipOpenFinding(t *testing.T) {
 }
 
 func TestShipRecovery(t *testing.T) {
+	t.Parallel()
 	s := shipFixture(t)
 	path := filepath.Join(s.bin, "git")
-	orig, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	failing := strings.Replace(string(orig), "\n", "\ncase \"$*\" in *'--no-write-fetch-head'*) exit 1;; esac\n", 1)
-	if err = os.WriteFile(path, []byte(failing), 0700); err != nil {
+	failing := "#!/bin/sh\ncase \"$*\" in *'--no-write-fetch-head'*) exit 1;; esac\nexec '" + strings.ReplaceAll(filepath.Join(s.tools, "git"), "'", `'\''`) + "' \"$@\"\n"
+	if err := os.WriteFile(path, []byte(failing), 0700); err != nil {
 		t.Fatal(err)
 	}
 	out, _ := s.invoke(t, 1, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
 	parent := str(obj(decode(t, out))["review_run"])
-	if err = os.WriteFile(path, orig, 0700); err != nil {
+	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
 	result, _ := s.invoke(t, 0, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
@@ -286,6 +287,7 @@ func shipVerdict(t *testing.T, s sandbox, fix bool) {
 }
 
 func TestShipForkedReview(t *testing.T) {
+	t.Parallel()
 	s := shipFixture(t)
 	s.git(t, "branch", "release")
 	parent := str(obj(decode(t, s.gate(t, 0, "start", "--full")))["review_run"])
@@ -300,6 +302,7 @@ func TestShipForkedReview(t *testing.T) {
 }
 
 func TestShipRenameFix(t *testing.T) {
+	t.Parallel()
 	s := shipFixture(t)
 	s.git(t, "branch", "without-fix")
 	shipVerdict(t, s, false)
@@ -321,6 +324,7 @@ func TestShipRenameFix(t *testing.T) {
 }
 
 func TestShipIndependentFixes(t *testing.T) {
+	t.Parallel()
 	s := shipFixture(t)
 	s.git(t, "branch", "release")
 	s.git(t, "branch", "unfixed")
@@ -361,6 +365,7 @@ func TestShipIndependentFixes(t *testing.T) {
 }
 
 func TestShipWithoutOriginHEAD(t *testing.T) {
+	t.Parallel()
 	s := shipFixture(t)
 	s.git(t, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
 	old := "feature"
@@ -391,6 +396,7 @@ func teamFixture(t *testing.T, order string) sandbox {
 }
 
 func TestShipRetainsReviewTeam(t *testing.T) {
+	t.Parallel()
 	s := teamFixture(t, `"codex","claude"`)
 	ship := func(code int) string {
 		out, _ := s.invoke(t, code, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
@@ -417,6 +423,7 @@ func TestShipRetainsReviewTeam(t *testing.T) {
 }
 
 func TestShipOriginalBranchFix(t *testing.T) {
+	t.Parallel()
 	for _, fixed := range []bool{false, true} {
 		s := shipFixture(t)
 		ship := func(code int) string {
@@ -454,6 +461,7 @@ func TestShipOriginalBranchFix(t *testing.T) {
 }
 
 func TestShipGrowingReview(t *testing.T) {
+	t.Parallel()
 	s := teamFixture(t, `"claude","codex"`)
 	s.commit(t, "small")
 	shipVerdict(t, s, false)
@@ -487,6 +495,7 @@ func TestShipGrowingReview(t *testing.T) {
 }
 
 func TestShipReopenedFinishRetry(t *testing.T) {
+	t.Parallel()
 	s := shipFixture(t)
 	p := str(obj(decode(t, s.gate(t, 0, "start", "--full")))["review_run"])
 	s.gate(t, 0, "finish", p, "--summary", "verified")
@@ -497,6 +506,7 @@ func TestShipReopenedFinishRetry(t *testing.T) {
 }
 
 func TestShipFinishRetry(t *testing.T) {
+	t.Parallel()
 	s := shipFixture(t)
 	shipVerdict(t, s, false)
 	out, _ := s.invoke(t, 1, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")

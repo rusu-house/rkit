@@ -32,6 +32,7 @@ func TestSameSecondReviewOrder(t *testing.T) {
 }
 
 func TestAssessmentFollowsSelection(t *testing.T) {
+	t.Parallel()
 	s := teamFixture(t, `"codex","claude"`)
 	s.commit(t, "small")
 	for _, tc := range []struct{ selection, team, models string }{
