@@ -21,6 +21,10 @@ var guardRules = []guardRule{
 	{"exfiltration", "send", "Destination flagged for possible data exfiltration", regexp.MustCompile(`(?i)\b(?:curl|wget|nc|ncat|telnet)\b[^\n]*\b(?:ngrok|requestbin|webhook\.site|hookbin|pipedream|canarytokens|burpcollaborator)\b`)},
 }
 
+// The code must be a whole literal argument. A substitution could put the download itself in it.
+var responseReader = regexp.MustCompile("\\|\\s*python3?\\s+(?:-m\\s+json\\.tool|-c\\s*(?:'[^']*'|\"(?:[^\"\\\\$`]|\\\\.)*\"))(\\s|[;&|)]|$)")
+var runsCode = regexp.MustCompile(`(?i)exec|eval|system|popen|spawn|subprocess|runpy|pickle|marshal|__import__`)
+
 // The beginning of a command includes shell keywords, assignments, redirections,
 // wrappers and command strings passed to an interpreter.
 const commandStart = "(?:^|[\\n;&|(`{!]|\\$\\(|(?:^|[\\s;|])\\(?[^\\s()]*\\)|\\b(?:ba|z|da|k)?sh\\s+(?:-\\w+\\s+)*-\\w*c\\s*['\\\"]?|\\beval\\s*['\\\"]?)\\s*(?:(?:if|elif|while|until|then|do|else)\\s+)*(?:(?:\\w+=(?:'[^']*'|\\\"[^\\\"]*\\\"|[^\\s;&|]*)|(?:\\d*|\\{[A-Za-z_]\\w*\\})(?:&>>?|<<<?|>>|<&|>&|<>|>\\||[<>])\\s*(?:'[^']*'|\\\"[^\\\"]*\\\"|\\$\\([^()]*\\)|`[^`]*`|\\\\.|[^\\s;&|<>()'\\\"`\\\\])+)\\s+)*"
