@@ -496,7 +496,7 @@ class ExecuteTest(unittest.TestCase):
 
     def test_heldout_ids_given_to_only_stay_out_of_the_report(self):
         self.quiet(execute.approve, ["fake"])
-        out, printed = self.quiet(execute.start, ["fake"], self.arms, dict(self.opts, only={"fixed", "h1"}, reps=1))
+        out, printed = self.quiet(execute.start, ["fake"], self.arms, dict(self.opts, only={"fixed", "h1", "missing"}, reps=1))
         text = (out / "report.md").read_text()
         self.assertIn("ケースを絞った: id=fixed（ほかに保留ケース 1 件）", text)
         self.assertNotIn("h1", printed)
@@ -504,10 +504,17 @@ class ExecuteTest(unittest.TestCase):
     def test_usage_counts_failed_attempts(self):
         ok = {"arm": "a", "usage": {"input_tokens": 10, "output_tokens": 1}, "cost_usd": 0.5, "latency_s": 2,
               "usage_partial": False, "turn_cap_hit": False}
-        failed = {"arm": "a", "kind": "serving", "usage": {"input_tokens": 5, "output_tokens": 2}, "cost_usd": 0.25}
+        failed = {"arm": "a", "kind": "serving", "usage": {"input_tokens": 5, "output_tokens": 2}, "cost_usd": 0.25,
+                  "usage_partial": True}
         other = dict(failed, arm="b")
         lines = report._usage(["a"], [ok], [failed, other, {"arm": "a", "kind": "eval_error"}])
-        self.assertIn("| a | 1 | 15 | 3 | $0.75 | 2", lines[2])
+        self.assertEqual(lines[2], "| a | 1 | 15 | 3 | $0.75 | 2s | 1 | 0 |")
+
+    def test_usage_of_an_arm_whose_attempts_all_failed_is_shown(self):
+        failed = {"arm": "a", "kind": "serving", "usage": {"input_tokens": 5, "output_tokens": 2}, "cost_usd": 0.25,
+                  "usage_partial": True, "turn_cap_hit": False}
+        lines = report._usage(["a"], [], [failed] * 3)
+        self.assertEqual(lines[2], "| a | 0 | 15 | 6 | $0.75 | - | 3 | 0 |")
 
     def test_regrade_reports_changed_verdicts(self):
         self.quiet(execute.approve, ["fake"])
