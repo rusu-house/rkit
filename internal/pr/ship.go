@@ -115,8 +115,14 @@ func lockWorktree(cwd string) (*os.File, error) {
 	return lock, err
 }
 
+// Worktrees share origin/main, and Git refuses two updates of it at a time.
 func (s shipment) fetchMain() error {
-	_, err := gitText(s.cwd, "fetch", "--no-tags", "origin", "refs/heads/main:refs/remotes/origin/main")
+	lock, err := core.Lock(filepath.Join(s.common, "rkit-fetch.lock"), true)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	_, err = gitText(s.cwd, "fetch", "--no-tags", "origin", "refs/heads/main:refs/remotes/origin/main")
 	return err
 }
 

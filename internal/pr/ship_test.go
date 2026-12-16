@@ -134,6 +134,20 @@ func TestShipRefusesMovedMain(t *testing.T) {
 		t.Fatal("did not yield to another merge:", merged, err)
 	}
 	lock.Close()
+	run("config", "core.hooksPath", dir)
+	hook := "#!/bin/sh\n[ \"$1\" != prepared ] || sleep 0.2\n"
+	if err := os.WriteFile(filepath.Join(dir, "reference-transaction"), []byte(hook), 0700); err != nil {
+		t.Fatal(err)
+	}
+	fetched := make(chan error, 2)
+	for range 2 {
+		go func() { fetched <- s.fetchMain() }()
+	}
+	for range 2 {
+		if err := <-fetched; err != nil {
+			t.Fatal("two runs fetched main at the same time:", err)
+		}
+	}
 	if _, err := s.mergeNow(pull{number: "1"}); err == nil || !strings.Contains(err.Error(), "Branch or base changed") {
 		t.Fatal("expected a refusal because main moved:", err)
 	}
