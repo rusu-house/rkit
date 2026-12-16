@@ -11,14 +11,16 @@ import (
 
 type object = map[string]any
 
+const checkNotes = `Runs the checks in .rkit/verification.json (mode enforce) on the default branch, then each --check.
+Without --check, uses git config rkit.check instead. Prints each check and its source, and stops if there are none.`
+
 var PR = args.Topic{Name: "pr", Summary: "Verify, publish and monitor pull requests",
 	Notes:   "Requires an authenticated GitHub CLI (gh). Use the full pull request URL.",
 	Example: `rkit pr threads "$url" --unreplied`,
 	Children: []args.Topic{
 		{Name: "ship", Summary: "Run checks and independent review, optionally open or merge a PR",
 			Values: "--check --context --title --body-file --timeout --ci-workflow", Switches: "--publish --merge --allow-no-ci",
-			Notes: `Run at the root of a trusted, clean feature branch based on origin/main.
-Runs make check by default. Repeat --check to specify trusted commands, including all required checks.
+			Notes: "Run at the root of a trusted, clean feature branch based on origin/main.\n" + checkNotes + `
 Starts configured reviewers (may incur charges). Rerun to resume after a failure.
 --publish pushes the reviewed commit and opens or reuses a PR. --merge also waits for CI
 (default timeout 600 seconds) and merges that commit. Require a successful check from the named GitHub Actions workflow
@@ -37,9 +39,9 @@ Starts configured reviewers (may incur charges). Rerun to resume after a failure
 	}}
 
 var Land = args.Topic{Name: "land", Summary: "Check a reviewed feature worktree and push to main", Pos: "WORKTREE",
-	Switches: "--dry-run",
-	Notes:    "Use a clean feature branch with origin configured. --dry-run runs the checks without pushing.",
-	Example:  "rkit land . --dry-run",
+	Values: "--check", Switches: "--dry-run",
+	Notes:   "Use a clean feature branch with origin configured. --dry-run runs the checks without pushing.\n" + checkNotes,
+	Example: "rkit land . --dry-run",
 }
 
 func Run(name string, argv []string) int {

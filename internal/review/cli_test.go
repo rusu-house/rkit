@@ -296,14 +296,14 @@ printf 'checked reviewed worktree\n'
 	testkit.Command(t, filepath.Join(s.bin, "srt"), check)
 	flag := filepath.Join(s.root, "fail-check")
 	write(t, flag, "fail")
-	_, stderr := s.invoke(t, 1, "", nil, "rkit", "land", s.repo, "--dry-run")
-	if !strings.Contains(stderr, "make check") {
+	_, stderr := s.invoke(t, 1, "", nil, "rkit", "land", s.repo, "--dry-run", "--check", "make check")
+	if !strings.Contains(stderr, "Check: make check (--check)") {
 		t.Fatal(stderr)
 	}
 	if err := os.Remove(flag); err != nil {
 		t.Fatal(err)
 	}
-	out, _ := s.invoke(t, 0, "", nil, "rkit", "land", s.repo, "--dry-run")
+	out, _ := s.invoke(t, 0, "", nil, "rkit", "land", s.repo, "--dry-run", "--check", "make check")
 	if !strings.Contains(out, "dry-run:") || !strings.Contains(out, head) {
 		t.Fatal(out)
 	}

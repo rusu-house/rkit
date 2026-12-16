@@ -89,6 +89,14 @@ cp -n examples/codex.json rkit.local.json
 {"mode":"enforce","checks":["make check"],"inputs":["Makefile"]}
 ```
 
+`rkit pr ship` と `rkit land` は、`mode` が `enforce` ならこの検査を必ず実行します。検査を足すときは `--check 'make e2e'` を付けます。毎回同じなら、手元のリポジトリに保存できます。
+
+```console
+git config rkit.check 'make e2e'
+```
+
+`--check` を付けた回は、保存した検査の代わりにそちらを使います。実行した検査と、どこで指定したものかは毎回表示します。どこにも指定がなければ、検査せずに進むことはなく、指定方法を示して止まります。
+
 作業開始前に `git fetch origin` で更新してください。`rkit` は手元の `origin/HEAD`、未設定なら `origin/main` を参照します。どちらもない場合、共通の検査は適用されません。
 
 `inputs` のファイルを変更すると検査と完了を保留します。検査の定義を変更するときは、先にその変更を既定ブランチに取り込んでください。検査コマンドは作業環境で実行され、引数も記録されます。信頼できるリポジトリで使い、秘密情報は引数に含めないでください。

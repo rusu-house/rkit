@@ -22,6 +22,7 @@ import (
 type shipment struct {
 	landing
 	repo, base, verification, approval string
+	checks                             []run.DeliveryCheck
 	human                              bool
 	workflow                           string
 }
@@ -52,7 +53,7 @@ func ship(a args.Args) error {
 		return err
 	}
 	if !a.Has("--publish") {
-		core.PrintJSON(object{"head": s.head, "review": s.approval, "verification": s.verification, "human_review": risk, "published": false}, true)
+		core.PrintJSON(object{"head": s.head, "review": s.approval, "checks": s.checks, "verification": s.verification, "human_review": risk, "published": false}, true)
 		return nil
 	}
 	p, err := s.publish(a)
@@ -97,10 +98,7 @@ func (s *shipment) findBase(fetch bool) error {
 	if err != nil || s.base == s.head || core.Git(s.cwd, "merge-base", s.base, s.head) != s.base {
 		return errors.New("Update the feature branch with origin/main first")
 	}
-	if ref := core.Git(s.cwd, "symbolic-ref", "-q", "refs/remotes/origin/HEAD"); ref != "" && ref != "refs/remotes/origin/main" {
-		return errors.New("pr ship requires main as the default branch")
-	}
-	return nil
+	return mainIsDefault(s.cwd)
 }
 
 func (s *shipment) checkAndReview(a args.Args) (object, error) {
@@ -109,7 +107,11 @@ func (s *shipment) checkAndReview(a args.Args) (object, error) {
 		return nil, err
 	}
 	s.human = risk["required"] == true && risk["enforced"] == true
-	s.verification, err = run.VerifyShip(s.head, a.Values["--check"])
+	s.checks, err = run.DeliveryChecks(s.cwd, a.Values["--check"])
+	if err != nil {
+		return nil, err
+	}
+	s.verification, err = run.VerifyShip(s.head, s.checks)
 	if err != nil {
 		return nil, err
 	}

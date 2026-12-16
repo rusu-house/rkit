@@ -11,6 +11,7 @@ import (
 
 	"rkit/internal/core"
 	"rkit/internal/review"
+	"rkit/internal/run"
 )
 
 func landCLI(argv []string) (int, error) {
@@ -23,7 +24,7 @@ func landCLI(argv []string) (int, error) {
 	}
 	l, err := preflight(a.Pos[0], a.Has("--dry-run"))
 	if err == nil {
-		err = l.run()
+		err = l.run(a.Values["--check"])
 	}
 	if err != nil {
 		return 1, fmt.Errorf("land: %w", err)
@@ -32,9 +33,9 @@ func landCLI(argv []string) (int, error) {
 }
 
 type landing struct {
-	cwd, branch, head       string
-	ledger, common, command string
-	dry                     bool
+	cwd, branch, head string
+	ledger, common    string
+	dry               bool
 }
 
 func preflight(path string, dry bool) (landing, error) {
@@ -69,13 +70,11 @@ func preflight(path string, dry bool) (landing, error) {
 	if l.ledger == "" {
 		return l, errors.New("Cannot identify the origin repository")
 	}
-	command, _ := gitText(cwd, "config", "--get", "rkit.landCheck")
-	l.command = cmp.Or(command, "make check")
 	l.common, err = landGit(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	return l, err
 }
 
-func (l landing) run() error {
+func (l landing) run(flags []string) error {
 	lock, err := core.Lock(filepath.Join(l.common, "rkit-land.lock"), true)
 	if err != nil {
 		return err
@@ -83,12 +82,20 @@ func (l landing) run() error {
 	defer lock.Close()
 	const attempts = 3
 	for n := 1; n <= attempts; n++ {
-		moved, err := l.attempt(n)
+		moved, err := l.attempt(n, flags)
 		if err != nil || !moved {
 			return err
 		}
 	}
 	return fmt.Errorf("main advanced during all %d push attempts. Retry later.", attempts)
+}
+
+// Required checks come from the default branch, and delivery goes to main.
+func mainIsDefault(cwd string) error {
+	if ref := core.Git(cwd, "symbolic-ref", "-q", "refs/remotes/origin/HEAD"); ref != "" && ref != "refs/remotes/origin/main" {
+		return errors.New("Delivery requires main as the default branch. If it was renamed, run git remote set-head origin --auto")
+	}
+	return nil
 }
 
 func (l landing) reviews(base string) ([]review.Review, error) {
@@ -109,8 +116,11 @@ func (l landing) reviews(base string) ([]review.Review, error) {
 	return nil, errors.New(message + "Run review start.")
 }
 
-func (l landing) attempt(n int) (bool, error) {
+func (l landing) attempt(n int, flags []string) (bool, error) {
 	if _, err := landGit(l.cwd, "fetch", "--quiet", "origin", "main"); err != nil {
+		return false, err
+	}
+	if err := mainIsDefault(l.cwd); err != nil {
 		return false, err
 	}
 	base, err := landGit(l.cwd, "rev-parse", "origin/main")
@@ -119,6 +129,10 @@ func (l landing) attempt(n int) (bool, error) {
 	}
 	if landCommand(l.cwd, "merge-base", "--is-ancestor", l.head, base).Run() == nil {
 		return false, fmt.Errorf("Changes from %s are already on main", l.branch)
+	}
+	checks, err := run.DeliveryChecks(l.cwd, flags)
+	if err != nil {
+		return false, err
 	}
 	reviews, err := l.reviews(base)
 	if err != nil {
@@ -135,9 +149,9 @@ func (l landing) attempt(n int) (bool, error) {
 	entry := object{
 		"branch": l.branch, "original_head": l.head, "base": base, "attempt": n,
 		"documents_only": reviews == nil, "human_review": nil, "review_candidates": dirs,
-		"check_command": l.command, "check_log": filepath.Join(w.dir, "check.log"), "dry_run": l.dry,
+		"checks": checks, "check_log": filepath.Join(w.dir, "check.log"), "dry_run": l.dry,
 	}
-	sha, err := l.verify(w, base, reviews, entry)
+	sha, err := l.verify(w, base, reviews, checks, entry)
 	var moved bool
 	if err == nil && !l.dry {
 		moved, err = pushMain(l.cwd, sha)
@@ -168,7 +182,7 @@ func (l landing) attempt(n int) (bool, error) {
 	return moved, err
 }
 
-func (l landing) verify(w workspace, base string, reviews []review.Review, entry object) (string, error) {
+func (l landing) verify(w workspace, base string, reviews []review.Review, checks []run.DeliveryCheck, entry object) (string, error) {
 	if _, err := landGit(w.tree, "rebase", "--quiet", base); err != nil {
 		landCommand(w.tree, "rebase", "--abort").Run()
 		return "", errors.New("Rebase conflict. Update the worker branch against main and run review start.")
@@ -198,7 +212,11 @@ func (l landing) verify(w workspace, base string, reviews []review.Review, entry
 		}
 		entry["review_run"], entry["reviewed_base"] = chosen.Dir, chosen.Base
 	}
-	return sha, w.check(l.command)
+	unchanged, err := run.RequiredInputs(w.tree)
+	if err != nil {
+		return "", err
+	}
+	return sha, w.check(checks, unchanged)
 }
 
 func (l landing) match(tree, base, sha string, reviews []review.Review) (review.Review, error) {
