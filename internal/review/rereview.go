@@ -15,12 +15,12 @@ import (
 
 type recheck struct {
 	reviewer
-	round                    int
-	since, head, diff, table string
+	round                          int
+	since, base, head, diff, table string
 }
 
 func (r reviewRun) rechecks(head string) ([]recheck, error) {
-	l := r.project(r.buildFor(nil), head)
+	l := r.project(r.recorded(), head)
 	named := map[string]bool{}
 	for _, reason := range l.blockers() {
 		if reason.Code == "open-must-fix" {
@@ -35,6 +35,7 @@ func (r reviewRun) rechecks(head string) ([]recheck, error) {
 			}
 		}
 	}
+	covered := r.covers(head)
 	var wanted []recheck
 	requests := core.Array(read(r.dir, requestsFile)["requests"])
 	for _, rv := range l.Reviewers {
@@ -49,10 +50,11 @@ func (r reviewRun) rechecks(head string) ([]recheck, error) {
 				break
 			}
 		}
-		if since == head && !named[rv.ID] {
+		if (since == head || covered) && !named[rv.ID] {
 			continue
 		}
-		wanted = append(wanted, recheck{rv, len(rv.Rounds) + 1, since, head, diffCommand(since, head), l.table(rv.ID)})
+		base := r.mergedBase(since, head)
+		wanted = append(wanted, recheck{rv, len(rv.Rounds) + 1, since, base, head, diffCommand(since, base, head), l.table(rv.ID)})
 	}
 	return wanted, nil
 }
@@ -186,7 +188,7 @@ func (c recheck) ask(cwd, branch, path, note string, record func(string) error) 
 		if err != nil {
 			return nil, err
 		}
-		next["review_since"] = c.since
+		next["review_since"], next["review_base"] = c.since, c.base
 		// A pending request must always have a durable coverage record.
 		// An interrupted preparation without a report cannot establish coverage.
 		if err = record(core.Str(next["report_header"])); err != nil {

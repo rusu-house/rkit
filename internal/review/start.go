@@ -3,16 +3,13 @@ package review
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"rkit/internal/args"
 	"rkit/internal/config"
 	"rkit/internal/core"
 	"rkit/internal/origin"
-	"slices"
 	"strings"
 	"time"
 )
@@ -87,7 +84,6 @@ type request struct {
 	diff
 	human                              object
 	root, pane, session, over, context string
-	forkChecks                         string
 	team                               []object
 	focus                              []string
 }
@@ -204,39 +200,10 @@ func (q *request) pickTeam(a args.Args) error {
 	return nil
 }
 
-// An unfinished review of this exact range keeps every requested seat,
-// including duplicate products with distinct models or effort settings.
-func (q request) checkPending() error {
-	for _, prev := range branchReviews(q.root, q.branch) {
-		if prev.trigger["head"] != q.head || prev.trigger["base_sha"] != q.fork || read(prev.dir, "status.json")["state"] == "completed" {
-			continue
-		}
-		slots, explicit := prev.trigger["reviewer_slots"]
-		if !explicit {
-			slots = prev.trigger["reviewers"]
-		}
-		available := slices.Clone(q.team)
-		for _, seat := range core.Array(slots) {
-			route := core.Obj(core.Obj(seat)["routing"])
-			kind := seat
-			if explicit {
-				kind = route["kind"]
-			}
-			model, hasModel := route["model"]
-			effort, hasEffort := route["effort"].(string)
-			i := slices.IndexFunc(available, func(candidate object) bool {
-				return reflect.DeepEqual(candidate["kind"], kind) && (!hasModel || reflect.DeepEqual(candidate["model"], model)) && (!hasEffort || candidate["effort"] == effort)
-			})
-			if i < 0 {
-				name := core.Str(kind)
-				if s, ok := model.(string); ok {
-					name += " (" + s + ")"
-				}
-				return refuse("Unfinished review of this diff. For %s, include all original %s reviewers at the same reasoning effort.", prev.dir, name)
-			}
-			available[i] = available[len(available)-1]
-			available = available[:len(available)-1]
-		}
+// A second review must not hide the findings of an open one.
+func (q request) checkOpen() error {
+	if prev, _ := counted(q.root, q.cwd, q.branch, q.head); prev.dir != "" && !prev.completed() {
+		return refuse("Finish the open review of this branch first: %s. Use review retry for missing reports, or rereview after fixes.", prev.dir)
 	}
 	return nil
 }
@@ -250,12 +217,8 @@ func (q request) create() (string, error) {
 		return "", err
 	}
 	defer lock.Close()
-	if err := q.checkPending(); err != nil {
+	if err := q.checkOpen(); err != nil {
 		return "", err
 	}
 	return q.parent()
-}
-
-func diffCommand(from, to string) string {
-	return fmt.Sprintf("git diff %s..%s", core.Clip(from, 12), core.Clip(to, 12))
 }
