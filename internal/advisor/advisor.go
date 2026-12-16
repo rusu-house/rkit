@@ -80,10 +80,6 @@ func Run(name string, argv []string) int {
 		}
 		session = core.Str(event["session_id"])
 	} else {
-		if len(argv) > 0 && (argv[0] == "-h" || argv[0] == "--help") {
-			fmt.Print(Advisor.Help(argv))
-			return 0
-		}
 		if len(argv) == 0 || argv[0] != "ask" {
 			fmt.Fprintln(os.Stderr, "usage:", usage)
 			return 2

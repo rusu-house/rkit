@@ -50,7 +50,7 @@ func TestSetupHerdrOptIn(t *testing.T) {
 	t.Setenv("PATH", home)
 	log := filepath.Join(home, "actions")
 	stubAt(t, filepath.Join(home, "brew"), `echo "$*" >> "$HOME/actions"; exit 1`)
-	for _, flag := range []string{"--dry-run", "--list", "--help", "--bad-option"} {
+	for _, flag := range []string{"--dry-run", "--list", "--bad-option"} {
 		code := Run("setup", []string{"--with-herdr", "--agent", "codex", flag})
 		if (code != 0) != (flag == "--bad-option") {
 			t.Fatalf("%s: %d", flag, code)

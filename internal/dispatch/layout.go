@@ -22,10 +22,6 @@ const layoutUsage = "rkit layout task <open|close|check|list>\nrkit layout sessi
 var taskID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,26}$`)
 
 func layout(argv []string) int {
-	if has("--help", argv...) || has("-h", argv...) {
-		fmt.Print(Layout.Help(argv))
-		return 0
-	}
 	if len(argv) >= 2 && argv[0] == "session" && argv[1] == "bind" {
 		parsed, err := args.Parse(argv[2:], "", "")
 		if err != nil {

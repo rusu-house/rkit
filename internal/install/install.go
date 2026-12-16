@@ -75,7 +75,7 @@ func Run(name string, args []string) int {
 	case "setup", "install", "uninstall":
 		opts := options{agent: "configured", remove: name == "uninstall"}
 		err = opts.parse(args)
-		if err == nil && !opts.help {
+		if err == nil {
 			if opts.instructions != "" {
 				status = 1
 				err = opts.place()
@@ -96,7 +96,7 @@ func Run(name string, args []string) int {
 type options struct {
 	agent, instructions, skills, mode, components string
 	targets                                       []string
-	dry, list, plugin, herdr, remove, help        bool
+	dry, list, plugin, herdr, remove              bool
 }
 
 func (o *options) parse(args []string) error {
@@ -116,14 +116,6 @@ func (o *options) parse(args []string) error {
 			}
 			o.herdr = o.herdr || a == herdrFlag
 			o.plugin = o.plugin || a == pluginFlag
-		case "-h", "--help":
-			topic := Setup
-			if o.remove {
-				topic = Uninstall
-			}
-			fmt.Print(topic.Help(nil))
-			o.help = true
-			return nil
 		case agentFlag, configFlag, instructionsFlag, skillsFlag, componentsFlag, targetFlag, modeFlag:
 			if a == modeFlag && provided[a] {
 				return errors.New("Specify --mode only once")

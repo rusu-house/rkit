@@ -6,7 +6,6 @@ import (
 	"os"
 	"rkit/internal/args"
 	"rkit/internal/core"
-	"slices"
 	"strings"
 )
 
@@ -61,7 +60,7 @@ func Run(name string, argv []string) int {
 		}
 		return hook()
 	}
-	if len(argv) == 0 || slices.Contains(argv, "--help") || slices.Contains(argv, "-h") {
+	if len(argv) == 0 {
 		fmt.Print(ReviewCLI.Help(argv))
 		return 0
 	}

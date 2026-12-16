@@ -88,15 +88,15 @@ func parse(argv []string) (args.Args, error) {
 	if len(a.Pos) > 0 {
 		return a, errors.New("Unexpected positional arguments")
 	}
+	for k, vs := range a.Values {
+		if len(vs) != 1 || slices.Contains(strings.Fields(topic.Values), k) && strings.TrimSpace(vs[0]) == "" {
+			return a, fmt.Errorf("Specify %s once with a value", k)
+		}
+	}
 	return a, topic.CheckRequired(a)
 }
 
 func execute(op string, a args.Args, out io.Writer, confirm func(string) bool) error {
-	for k, vs := range a.Values {
-		if len(vs) != 1 || k != "--personal" && k != "--agent" && strings.TrimSpace(vs[0]) == "" {
-			return invalid
-		}
-	}
 	emit := json.NewEncoder(out).Encode
 	if op == "catalog" {
 		if !a.Has("--issue") {

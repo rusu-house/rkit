@@ -39,7 +39,7 @@ func Run(name string, argv []string) int {
 	if name == "layout" {
 		return layout(argv)
 	}
-	if len(argv) == 0 || has("--help", argv...) || has("-h", argv...) {
+	if len(argv) == 0 {
 		fmt.Print(Worker.Help(argv))
 		return 0
 	}

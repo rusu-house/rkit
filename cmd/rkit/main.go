@@ -101,11 +101,7 @@ var commands = slices.Concat([]command{
 	public(reviewGroup, review.ReviewCLI, review.Run),
 	public(reviewGroup, pr.PR, pr.Run),
 	public(coordinationGroup, dispatch.Layout, dispatch.Run),
-	public(setupGroup, args.Topic{
-		Name: "doctor", Summary: hooks.DoctorSummary, Values: "--model",
-		Notes:   "Runs a live check in a temporary directory. This uses model tokens. Normal launch checks local settings only.",
-		Example: "rkit doctor",
-	}, hooks.Doctor),
+	public(setupGroup, hooks.Doctor, hooks.RunDoctor),
 	public(workGroup, memory.Topic, memory.Run),
 })
 

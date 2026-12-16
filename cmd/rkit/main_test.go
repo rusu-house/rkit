@@ -276,6 +276,8 @@ func TestCLIDiagnostics(t *testing.T) {
 		{"launch --resume", "--resume requires a session ID"},
 		{"worker unknown", "Unknown subcommand: unknown"},
 		{"pr-monitor unknown", "Usage: rkit pr-monitor supervise DIR PANE | follow-push DIR"},
+		{"doctor --model -x", "Usage: rkit doctor [--model MODEL]"},
+		{"memory catalog --issue=a --issue=b", "Specify --issue once with a value"},
 		{"review fingerprint --bad", "Unknown option: --bad"},
 		{"review-gate fingerprint", "review-gate is a hook and takes no arguments. Use rkit review."},
 		{"signals-reclassify --days nope", "--days requires an integer, got nope"},
@@ -316,13 +318,16 @@ func TestUnknownOptions(t *testing.T) {
 
 func TestDashDirectory(t *testing.T) {
 	dir := t.TempDir()
-	for _, input := range []string{
-		"session show -- -x", "session verify -- -x", "session verify -- -x -- true",
-		"session baseline -- -x -- true", "inbox -- -x list", "worker guide -- -x",
-	} {
-		got := invoke(t, dir, rkitBinary, "", strings.Fields(input)...)
-		if got.code == 0 || !strings.Contains(got.stderr, "-x/") {
-			t.Errorf("%s: %+v", input, got)
+	for _, name := range []string{"-x", "-h", "--help"} {
+		for _, input := range []string{
+			"session show -- DIR", "session verify -- DIR", "session verify -- DIR -- true",
+			"session baseline -- DIR -- true", "inbox -- DIR list", "worker guide -- DIR",
+			"worker plan -- DIR", "land --dry-run -- DIR",
+		} {
+			got := invoke(t, dir, rkitBinary, "", strings.Fields(strings.ReplaceAll(input, "DIR", name))...)
+			if got.code == 0 || strings.Contains(got.stdout, "Usage:") || !strings.Contains(got.stderr, name) {
+				t.Errorf("%s %s: %+v", input, name, got)
+			}
 		}
 	}
 }

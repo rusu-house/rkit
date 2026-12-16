@@ -78,7 +78,6 @@ func parseCommand(args []string, spec argparser.Topic) (string, []string, error)
 	return dir, command, err
 }
 
-func help(args []string) bool { return argparser.WantsHelp(args) }
 func Run(name string, args []string) int {
 	var v any
 	var err error
@@ -88,7 +87,7 @@ func Run(name string, args []string) int {
 	case "stop-run-guard", "run-lifecycle":
 		return readHook(name)
 	case "inbox":
-		if len(args) == 0 || help(args) {
+		if len(args) == 0 {
 			fmt.Print(Inbox.Help(args))
 			return 0
 		}
@@ -98,10 +97,6 @@ func Run(name string, args []string) int {
 			return 2
 		}
 	case "session":
-		if help(args) {
-			fmt.Print(Session.Help(args))
-			return 0
-		}
 		cmd := ""
 		if len(args) > 0 {
 			cmd, args = args[0], args[1:]

@@ -14,10 +14,6 @@ import (
 )
 
 func landCLI(argv []string) (int, error) {
-	if slices.Contains(argv, "-h") || slices.Contains(argv, "--help") {
-		fmt.Print(Land.Help(argv))
-		return 0, nil
-	}
 	a, err := Land.Parse(argv)
 	if err != nil {
 		return 2, err

@@ -18,18 +18,23 @@ import (
 )
 
 const reinstall = "Check /hooks or run rkit setup --agent codex."
-const DoctorSummary = "Test Codex hooks with a live model request"
 
-func Doctor(_ string, argv []string) int {
-	a, err := args.Parse(argv, "--model", "")
-	if err == nil && (len(a.Pos) > 0 || a.Has("--model") && a.Get("--model") == "") {
+var Doctor = args.Topic{
+	Name: "doctor", Summary: "Test Codex hooks with a live model request", Values: "--model",
+	Notes:   "Runs a live check in a temporary directory. This uses model tokens. Normal launch checks local settings only.",
+	Example: "rkit doctor",
+}
+
+func RunDoctor(_ string, argv []string) int {
+	a, err := Doctor.Parse(argv)
+	model := a.Get("--model")
+	if err == nil && (len(a.Pos) > 0 || a.Has("--model") && model == "" || strings.HasPrefix(model, "-")) {
 		err = errors.New("Usage: rkit doctor [--model MODEL]")
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 2
 	}
-	model := a.Get("--model")
 	if model == "" {
 		local, err := config.Load()
 		if err != nil {
