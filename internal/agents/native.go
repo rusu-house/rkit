@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"os"
 	"os/exec"
 	"rkit/internal/adapter"
 	"rkit/internal/core"
@@ -68,14 +67,7 @@ func RunMetered(ctx context.Context, route object, dir, repo string, w object, p
 	cmd.Stdin = strings.NewReader(prompt)
 	var out, diagnostic boundedOutput
 	cmd.Stdout, cmd.Stderr = &out, &diagnostic
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error {
-		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		if err == syscall.ESRCH {
-			return os.ErrProcessDone
-		}
-		return err
-	}
+	core.KillTreeOnCancel(cmd)
 	cmd.WaitDelay = 2 * time.Second
 	started := time.Now()
 	err = cmd.Run()

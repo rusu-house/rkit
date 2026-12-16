@@ -9,9 +9,9 @@ import (
 	"os"
 	"os/exec"
 	"rkit/internal/adapter"
+	"rkit/internal/core"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -47,8 +47,7 @@ func (q Question) invoke(argv []string, input string) ([]byte, error) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, q.Kind, argv...)
 	cmd.Dir = q.Cwd
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	core.KillTreeOnCancel(cmd)
 	cmd.WaitDelay = time.Second
 	cmd.Stdin = strings.NewReader(input)
 	cmd.Env = []string{"HERDR_ENV=0", "RKIT_ADVISOR=1"}
