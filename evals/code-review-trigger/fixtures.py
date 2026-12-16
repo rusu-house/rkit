@@ -148,9 +148,9 @@ BASE = {"README.md": README, "retry.py": RETRY, "test_retry.py": TEST_RETRY}
 
 
 def git_env():
-    """操作先を変える GIT_DIR などを外し、固定の作者と日時だけを足す。"""
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    env.update(GIT_ENV)
+    """操作先を変える GIT_DIR や GitHub の認証を外し、利用者とシステムの Git 設定（フックを含む）を読まず、固定の作者と日時だけを足す。"""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "GH_", "GITHUB_"))}
+    env.update(GIT_ENV, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
     return env
 
 

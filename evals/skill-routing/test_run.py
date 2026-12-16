@@ -211,6 +211,31 @@ class ReviewFixTest(unittest.TestCase):
             os.environ.clear()
             os.environ.update(saved)
 
+    def test_fixture_and_child_git_ignore_user_config_and_hooks(self):
+        import os
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / "home"
+            hooks = home / "hooks"
+            hooks.mkdir(parents=True)
+            marker = Path(tmp) / "hook-ran"
+            (hooks / "pre-commit").write_text(f"#!/bin/sh\ntouch {marker}\n")
+            (hooks / "pre-commit").chmod(0o755)
+            (home / ".gitconfig").write_text(f"[core]\n\thooksPath = {hooks}\n")
+            saved = dict(os.environ)
+            try:
+                os.environ.update(HOME=str(home), GH_TOKEN="x")
+                os.environ.pop("GIT_CONFIG_GLOBAL", None)
+                repo = run.fixtures.build("retry-branch", Path(tmp) / "fx")
+                self.assertFalse(marker.exists())
+                env = run.crt.child_env(Path(tmp) / "fx")
+                got = subprocess.run(["git", "config", "--get", "core.hooksPath"], cwd=repo, env=env, capture_output=True, text=True)
+                self.assertEqual(got.returncode, 1)
+                name = subprocess.run(["git", "config", "user.name"], cwd=repo, env=env, capture_output=True, text=True)
+                self.assertEqual(name.stdout.strip(), "Fixture")
+            finally:
+                os.environ.clear()
+                os.environ.update(saved)
+
     def test_summary_keeps_artifact_behavior_out_of_coordinator(self):
         import contextlib, io
         row = lambda cat, beh: {"prompt_id": "x", "rep": 0, "grade": {"correct": 1, "behavior": beh},

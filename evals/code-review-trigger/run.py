@@ -126,8 +126,15 @@ def child_env(work):
            if not k.startswith(SCRUB_PREFIXES) or k in KEEP_NAMES or k.startswith(KEEP_PREFIXES)}
     env.update(CLAUDE_CODE_DISABLE_AUTO_MEMORY="1", RKIT_STATE_DIR=str(work / "rkit-state"), GOTOOLCHAIN="local")
     env.update(PATH=f"{stub_bin(work)}{os.pathsep}{env.get('PATH', '')}", HERDR_SOCKET_PATH=str(work / "herdr" / "none.sock"),
-               GH_CONFIG_DIR=str(work / "gh-config"))
+               GH_CONFIG_DIR=str(work / "gh-config"), GIT_CONFIG_GLOBAL=str(git_config(work)), GIT_CONFIG_NOSYSTEM="1")
     return env
+
+
+def git_config(work):
+    """利用者の Git 設定とフックの代わりに子が読む、フィクスチャと同じ作者だけを書いた設定。"""
+    path = work / "gitconfig"
+    path.write_text("[user]\n\tname = Fixture\n\temail = fixture@example.invalid\n")
+    return path
 
 
 def stub_bin(work):
