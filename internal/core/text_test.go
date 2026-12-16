@@ -75,6 +75,10 @@ func TestRedactChainedKeys(t *testing.T) {
 		`--token "secret": "HIDDEN" ok`:        `--token [REDACTED] "[REDACTED]" ok`,
 		"password=DB_PASS=HIDDEN ok":           "password=[REDACTED] ok",
 		`"secret":"password":"HIDDEN" ok`:      `"secret":"[REDACTED]":"[REDACTED]" ok`,
+		"password=Bearer\x1b[0m ok":            "password=[REDACTED] ok",
+		"token: Bearer\x01HIDDEN ok":           "token: [REDACTED] ok",
+		"secret = \x1bbearer\nHIDDEN ok":       "secret = [REDACTED]\n[REDACTED] ok",
+		"DB_PASS=bearer\x00\tHIDDEN ok":        "DB_PASS=[REDACTED]\t[REDACTED] ok",
 	} {
 		if got := Redact(input); got != want {
 			t.Errorf("Redact(%q) = %q, want %q", input, got, want)
