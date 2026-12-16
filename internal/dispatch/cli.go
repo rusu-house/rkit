@@ -50,7 +50,7 @@ func Run(name string, argv []string) int {
 	case "plan":
 		return workerPlan(argv[1:])
 	case "exec":
-		return nativeExec(argv[1:])
+		return execWorker(argv[1:])
 	case "wait":
 		return wait(argv[1:])
 	}
@@ -279,29 +279,13 @@ func (r request) route(spec, status object) (object, error) {
 	}
 	pinned := core.Truth(saved)
 	chosen := saved
-	if pinned {
-		conflict := saved["role"] != r.role || r.settings != "" && saved["settings"] != r.settings
-		for key, opt := range map[string]string{"task_class": "--task-class", "kind": "--kind", "model": "--model", "effort": "--effort"} {
-			if r.Has(opt) && saved[key] != r.Get(opt) {
-				conflict = true
-			}
-		}
-		if conflict {
-			return nil, errors.New("Worker settings differ from the saved assignment. Create a new session to switch.")
-		}
-	} else {
-		variants, err := resolve(r.Args)
-		if err != nil {
+	if !pinned {
+		var err error
+		if chosen, err = r.configured(); err != nil {
 			return nil, err
 		}
-		index := r.variant
-		if index < 0 {
-			index += int64(len(variants))
-		}
-		if index < 0 || index >= int64(len(variants)) {
-			return nil, fmt.Errorf("Role '%s' has %d variants. Invalid --variant %d.", r.role, len(variants), r.variant)
-		}
-		chosen = variants[index]
+	} else if r.conflicts(saved) {
+		return nil, errors.New("Worker settings differ from the saved assignment. Create a new session to switch.")
 	}
 	kind := core.Str(chosen["kind"])
 	if _, err := hosts.Require(kind); err != nil {
@@ -327,11 +311,31 @@ func (r request) route(spec, status object) (object, error) {
 	return chosen, nil
 }
 
-func fallback(v any, d string) string {
-	if s := core.Str(v); s != "" {
-		return s
+func (r request) conflicts(saved object) bool {
+	if saved["role"] != r.role || r.settings != "" && saved["settings"] != r.settings {
+		return true
 	}
-	return d
+	for key, opt := range map[string]string{"task_class": "--task-class", "kind": "--kind", "model": "--model", "effort": "--effort"} {
+		if r.Has(opt) && saved[key] != r.Get(opt) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r request) configured() (object, error) {
+	variants, err := resolve(r.Args)
+	if err != nil {
+		return nil, err
+	}
+	index := r.variant
+	if index < 0 {
+		index += int64(len(variants))
+	}
+	if index < 0 || index >= int64(len(variants)) {
+		return nil, fmt.Errorf("Role '%s' has %d variants. Invalid --variant %d.", r.role, len(variants), r.variant)
+	}
+	return variants[index], nil
 }
 
 func has(s string, values ...string) bool { return slices.Contains(values, s) }

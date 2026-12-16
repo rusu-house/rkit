@@ -2,6 +2,7 @@ package hooks
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -162,6 +163,7 @@ func additionalContext(output string) string {
 	return context
 }
 
+// serial runs every handler for one event in order. A refusal stops the rest.
 func serial(exe string, args []string, event object) ([]string, string, error) {
 	cwd := core.Str(event["cwd"])
 	if cwd == "" {
@@ -171,22 +173,20 @@ func serial(exe string, args []string, event object) ([]string, string, error) {
 		}
 		cwd = dir
 	}
-	role, worker := os.LookupEnv("RKIT_ROLE")
 	run, assigned := os.LookupEnv("RKIT_RUN_DIR")
 	pre := event["hook_event_name"] == "PreToolUse"
 	inbox := pre && assigned && inboxCommand(event, run, exe)
-	if pre && role == "ci-manager" && !inbox && !ciAllowed(event, run) {
+	if pre && os.Getenv("RKIT_ROLE") == "ci-manager" && !inbox && !ciAllowed(event, run) {
 		return nil, ciRefusal, nil
 	}
-	var contexts []string
-	if launch, ok := os.LookupEnv("RKIT_LAUNCH_TERMINAL"); ok && !worker && event["hook_event_name"] == "SessionStart" {
-		if err := origin.RegisterLaunch(core.Str(event["session_id"]), launch); err != nil {
-			contexts = append(contexts, err.Error())
-		}
-	}
+	contexts := registerTerminal(event)
 	for _, s := range steps(event, cwd) {
-		if s.handler == "memory-edit" {
-			for _, line := range memoryContext(event, s.file, "") {
+		if s.file != "" {
+			lines, err := s.edited(exe, cwd, args, event)
+			if err != nil {
+				return nil, "", err
+			}
+			for _, line := range lines {
 				if !slices.Contains(contexts, line) {
 					contexts = append(contexts, line)
 				}
@@ -194,31 +194,15 @@ func serial(exe string, args []string, event object) ([]string, string, error) {
 			continue
 		}
 		code, out, stderr, err := s.invoke(exe, cwd, args, event)
-		if err != nil {
+		switch {
+		case err != nil:
 			return nil, "", err
-		}
-		if s.file != "" {
-			if code == 0 {
-				for _, line := range editContexts(out) {
-					if !slices.Contains(contexts, line) {
-						contexts = append(contexts, line)
-					}
-				}
-			}
-			continue
-		}
-		if code == 2 {
-			if stderr == "" {
-				stderr = out
-			}
-			return nil, stderr, errBlocked
-		}
-		if code != 0 {
-			tail := clipTail(stderr, 500)
-			if pre {
-				return nil, fmt.Sprintf("Required guard %s failed: %s", s.handler, tail), nil
-			}
-			contexts = append(contexts, fmt.Sprintf("Harness hook %s failed: %s", s.handler, tail))
+		case code == 2:
+			return nil, cmp.Or(stderr, out), errBlocked
+		case code != 0 && pre:
+			return nil, fmt.Sprintf("Required guard %s failed: %s", s.handler, clipTail(stderr, 500)), nil
+		case code != 0:
+			contexts = append(contexts, fmt.Sprintf("Harness hook %s failed: %s", s.handler, clipTail(stderr, 500)))
 			continue
 		}
 		fmt.Fprint(os.Stderr, stderr)
@@ -233,6 +217,31 @@ func serial(exe string, args []string, event object) ([]string, string, error) {
 		contexts = append(contexts, failureMemory(event)...)
 	}
 	return append(contexts, guidance(event)...), "", nil
+}
+
+func registerTerminal(event object) []string {
+	_, worker := os.LookupEnv("RKIT_ROLE")
+	launch, ok := os.LookupEnv("RKIT_LAUNCH_TERMINAL")
+	if !ok || worker || event["hook_event_name"] != "SessionStart" {
+		return nil
+	}
+	if err := origin.RegisterLaunch(core.Str(event["session_id"]), launch); err != nil {
+		return []string{err.Error()}
+	}
+	return nil
+}
+
+// edited returns advice for one changed file. A failed formatter is ignored,
+// because the edit itself has already succeeded.
+func (s step) edited(exe, cwd string, args []string, event object) ([]string, error) {
+	if s.handler == "memory-edit" {
+		return memoryContext(event, s.file, ""), nil
+	}
+	code, out, _, err := s.invoke(exe, cwd, args, event)
+	if err != nil || code != 0 {
+		return nil, err
+	}
+	return editContexts(out), nil
 }
 
 var errBlocked = errors.New("blocked")

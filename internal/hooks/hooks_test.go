@@ -163,3 +163,18 @@ func TestMissingEditOrigin(t *testing.T) {
 		}
 	}
 }
+
+func TestPythonFailureKind(t *testing.T) {
+	for command, want := range map[string]string{
+		"python -m unittest":            "test",
+		"python3 -m pytest":             "test",
+		"python3 test_retry.py":         "test",
+		"python -c'import foo.test.py'": "",
+		"python -test.py":               "",
+		"python3 --spec.js":             "",
+	} {
+		if got, _ := failure(command, "Traceback: ModuleNotFoundError"); got != want {
+			t.Errorf("%s: got %q, want %q", command, got, want)
+		}
+	}
+}

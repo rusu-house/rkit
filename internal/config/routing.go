@@ -57,27 +57,9 @@ func ResolveWith(reg, cfg object, path, role, profile, kind, model, effort strin
 	if profile == "" {
 		return nil, errors.New("Specify a role or profile")
 	}
-	defaults := core.Array(core.Obj(reg["profiles"])[profile])
-	if defaults == nil {
-		return nil, fmt.Errorf("%s: profile '%s' must be an array", path, profile)
-	}
-	if len(defaults) == 0 {
-		return nil, fmt.Errorf("%s: profile '%s' is empty", path, profile)
-	}
-	for _, v := range defaults {
-		if v != nil && core.Obj(v) == nil {
-			return nil, fmt.Errorf("%s: each entry in profile '%s' must be an object", path, profile)
-		}
-	}
-	for _, v := range defaults {
-		if core.Str(core.Obj(v)["kind"]) == "" {
-			return nil, fmt.Errorf("%s: missing kind in profile '%s'", path, profile)
-		}
-	}
-	for _, v := range defaults {
-		if err := Require(core.Obj(v)["kind"]); err != nil {
-			return nil, fmt.Errorf("%s: profile '%s': %w", path, profile, err)
-		}
+	defaults, err := profileSeats(reg, path, profile)
+	if err != nil {
+		return nil, err
 	}
 	if kind != "" {
 		if err := Require(kind); err != nil {
@@ -93,52 +75,21 @@ func ResolveWith(reg, cfg object, path, role, profile, kind, model, effort strin
 			}
 		}
 	}
-	find := func(agent string) object {
-		for _, v := range defaults {
-			if core.Obj(v)["kind"] == agent {
-				return core.Obj(v)
-			}
-		}
-		return nil
-	}
-	switchModel := func(v object, agent string) any {
-		if m, ok := core.Obj(v["model_by_kind"])[agent]; ok {
-			return m
-		}
-		if m, ok := find(agent)["model"]; ok {
-			return m
-		}
-		return core.Obj(reg["models"])[agent]
-	}
-	seats := core.Array(core.Obj(cfg["workers"])[configRole])
-	selected := seats
-	if seats == nil {
+	configured := core.Array(core.Obj(cfg["workers"])[configRole])
+	selected := configured
+	if configured == nil {
 		selected = defaults
 	}
 	var out []object
 	for _, entry := range selected {
 		v := core.Obj(entry)
 		k, m, e := core.Str(v["kind"]), v["model"], v["effort"]
-		if seats != nil {
-			k = core.Str(v["agent"])
-			v = find(k)
-			if v == nil {
-				v = core.Obj(defaults[0])
-				m = switchModel(v, k)
-			} else {
-				m = v["model"]
-			}
-			e = v["effort"]
-			if x, ok := core.Obj(entry)["model"]; ok {
-				m = x
-			}
-			if x, ok := core.Obj(entry)["effort"]; ok {
-				e = x
-			}
+		if configured != nil {
+			v, k, m, e = configuredSeat(reg, defaults, v)
 		}
 		if kind != "" && k != kind {
 			k = kind
-			m = switchModel(v, k)
+			m = modelFor(reg, defaults, v, k)
 		}
 		if model != "" {
 			m = model
@@ -163,6 +114,69 @@ func ResolveWith(reg, cfg object, path, role, profile, kind, model, effort strin
 		})
 	}
 	return out, nil
+}
+
+func profileSeats(reg object, path, profile string) ([]any, error) {
+	seats := core.Array(core.Obj(reg["profiles"])[profile])
+	if seats == nil {
+		return nil, fmt.Errorf("%s: profile '%s' must be an array", path, profile)
+	}
+	if len(seats) == 0 {
+		return nil, fmt.Errorf("%s: profile '%s' is empty", path, profile)
+	}
+	for _, v := range seats {
+		if core.Obj(v) == nil {
+			return nil, fmt.Errorf("%s: each entry in profile '%s' must be an object", path, profile)
+		}
+		kind := core.Obj(v)["kind"]
+		if core.Str(kind) == "" {
+			return nil, fmt.Errorf("%s: missing kind in profile '%s'", path, profile)
+		}
+		if err := Require(kind); err != nil {
+			return nil, fmt.Errorf("%s: profile '%s': %w", path, profile, err)
+		}
+	}
+	return seats, nil
+}
+
+func seatFor(defaults []any, agent string) object {
+	for _, v := range defaults {
+		if core.Obj(v)["kind"] == agent {
+			return core.Obj(v)
+		}
+	}
+	return nil
+}
+
+func modelFor(reg object, defaults []any, seat object, agent string) any {
+	if m, ok := core.Obj(seat["model_by_kind"])[agent]; ok {
+		return m
+	}
+	if m, ok := seatFor(defaults, agent)["model"]; ok {
+		return m
+	}
+	return core.Obj(reg["models"])[agent]
+}
+
+// configuredSeat applies the user's choice on top of the default seat for
+// that agent, or on top of the first seat when the agent has no default.
+func configuredSeat(reg object, defaults []any, choice object) (seat object, kind string, model, effort any) {
+	kind = core.Str(choice["agent"])
+	seat = seatFor(defaults, kind)
+	if seat == nil {
+		seat = core.Obj(defaults[0])
+		model = modelFor(reg, defaults, seat, kind)
+	} else {
+		model = seat["model"]
+	}
+	effort = seat["effort"]
+	if v, ok := choice["model"]; ok {
+		model = v
+	}
+	if v, ok := choice["effort"]; ok {
+		effort = v
+	}
+	return seat, kind, model, effort
 }
 
 // DefaultReviewTeam only scales down if the user opted into one-or-all.

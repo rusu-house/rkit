@@ -65,14 +65,14 @@ func releaseAsset() string {
 	}
 	return "rkit-" + platform + "-" + arch
 }
-func installRelease(repository, tag, agent string, profile object) error {
+func installRelease(repository, version, agents, config string) error {
 	stage, err := stageDir(os.TempDir(), 0700)
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(stage)
 	asset := releaseAsset()
-	if err := execute(gh("release", "download", tag, "--repo", repository, "--pattern", asset, "--pattern", asset+".sha256", "--dir", stage), "Release download failed"); err != nil {
+	if err := execute(gh("release", "download", "v"+version, "--repo", repository, "--pattern", asset, "--pattern", asset+".sha256", "--dir", stage), "Release download failed"); err != nil {
 		return err
 	}
 	binary := filepath.Join(stage, asset)
@@ -91,13 +91,13 @@ func installRelease(repository, tag, agent string, profile object) error {
 		return err
 	}
 	output, err := exec.Command(binary, "--version").Output()
-	if err != nil || string(output) != "rkit "+tag[1:]+"\n" {
+	if err != nil || string(output) != "rkit "+version+"\n" {
 		return errors.New("Downloaded binary version does not match the release tag")
 	}
-	install := exec.Command(binary, "install", "--agent", agent)
+	install := exec.Command(binary, "install", "--agent", agents)
 	install.Env = core.EnvWithout("RKIT_ROOT", "RKIT_CONFIG")
-	if path, ok := profile["config"].(string); ok {
-		install.Args = append(install.Args, "--config", path)
+	if config != "" {
+		install.Args = append(install.Args, "--config", config)
 	}
 	return execute(install, "Install failed. Retry with rkit update.")
 }
@@ -117,16 +117,10 @@ func update(args []string) error {
 		fmt.Println("Managed by Homebrew. Run brew upgrade rkit, then rkit setup to refresh integrations.")
 		return nil
 	}
-	repo, defined := os.LookupEnv("RKIT_RELEASE_REPO")
-	if assets.ReleaseRepo != "" {
-		repo = assets.ReleaseRepo
-	} else if !defined {
-		return errors.New("No release source. Install a release or set RKIT_RELEASE_REPO to owner/repo.")
+	repository, err := releaseRepository()
+	if err != nil {
+		return err
 	}
-	if !validRepo.MatchString(repo) {
-		return errors.New("Set RKIT_RELEASE_REPO to owner/repo")
-	}
-	repository := "github.com/" + repo
 	home, share, err := homeAndShare()
 	if err != nil {
 		return err
@@ -134,9 +128,8 @@ func update(args []string) error {
 	if err := checkBinary(home); err != nil {
 		return err
 	}
-	share, err = filepath.EvalSymlinks(share)
 	first := "Run rkit install --agent " + strings.Join(agent.BuiltIn(), "|") + "|all first."
-	if err != nil {
+	if share, err = filepath.EvalSymlinks(share); err != nil {
 		return errors.New(first)
 	}
 	if !checkOnly {
@@ -150,49 +143,32 @@ func update(args []string) error {
 		}
 		defer lock.Close()
 	}
-	profile, err := core.Object(filepath.Join(share, "install-profile.json"))
+	saved, err := core.Object(profilePath(share))
 	if err != nil {
 		return errors.New("No update targets registered. " + first)
 	}
-	agents, err := stringList(profile["agents"])
+	names, err := stringList(saved["agents"])
 	if err != nil {
 		return err
 	}
-	agents, err = selectedAgents(agents)
+	names, err = selectedAgents(names)
 	if err != nil {
 		return err
 	}
-	agent := strings.Join(agents, ",")
-	output, err := exec.Command(core.InstalledBin(home), "--version").Output()
-	installed, ok := strings.CutPrefix(strings.TrimSpace(string(output)), "rkit ")
-	if err != nil || !ok {
-		return errors.New("Cannot determine installed binary version")
-	}
-	b, err := gh("release", "view", "--repo", repository, "--json", "tagName,isPrerelease,isDraft").Output()
-	parsed, decodeErr := core.DecodeJSON(b)
-	if err != nil || decodeErr != nil {
-		return errors.New("Cannot check the latest release. Check connectivity and run gh auth status.")
-	}
-	release := core.Obj(parsed)
-	tag, ok := release["tagName"].(string)
-	if !ok || release["isPrerelease"] != false || release["isDraft"] != false {
-		return errors.New("No published stable release found")
-	}
-	latest, ok := strings.CutPrefix(tag, "v")
-	if !ok {
-		return errors.New("Invalid release tag")
-	}
-	next, err := version(latest)
+	installed, err := installedVersion(home)
 	if err != nil {
 		return err
 	}
-	prev, err := version(installed)
+	latest, err := latestVersion(repository)
 	if err != nil {
 		return err
 	}
-	available := slices.Compare(next, prev) > 0
+	order, err := compareVersions(latest, installed)
+	if err != nil {
+		return err
+	}
 	expected := installed
-	if available {
+	if order > 0 {
 		expected = latest
 		fmt.Printf("rkit %s → %s\n", installed, latest)
 	} else {
@@ -201,12 +177,12 @@ func update(args []string) error {
 	if checkOnly {
 		return nil
 	}
-	after, err := prepareUpdates(agents, home, share, expected)
+	after, err := prepareUpdates(names, home, share, expected)
 	if err != nil {
 		return err
 	}
-	if available {
-		if err := installRelease(repository, tag, agent, profile); err != nil {
+	if order > 0 {
+		if err := installRelease(repository, latest, strings.Join(names, ","), core.Str(saved["config"])); err != nil {
 			return err
 		}
 	}
@@ -216,4 +192,53 @@ func update(args []string) error {
 		}
 	}
 	return nil
+}
+
+func releaseRepository() (string, error) {
+	repo, defined := os.LookupEnv("RKIT_RELEASE_REPO")
+	if assets.ReleaseRepo != "" {
+		repo = assets.ReleaseRepo
+	} else if !defined {
+		return "", errors.New("No release source. Install a release or set RKIT_RELEASE_REPO to owner/repo.")
+	}
+	if !validRepo.MatchString(repo) {
+		return "", errors.New("Set RKIT_RELEASE_REPO to owner/repo")
+	}
+	return "github.com/" + repo, nil
+}
+
+func installedVersion(home string) (string, error) {
+	output, err := exec.Command(core.InstalledBin(home), "--version").Output()
+	version, ok := strings.CutPrefix(strings.TrimSpace(string(output)), "rkit ")
+	if err != nil || !ok {
+		return "", errors.New("Cannot determine installed binary version")
+	}
+	return version, nil
+}
+
+func latestVersion(repository string) (string, error) {
+	data, err := gh("release", "view", "--repo", repository, "--json", "tagName,isPrerelease,isDraft").Output()
+	parsed, decodeErr := core.DecodeJSON(data)
+	if err != nil || decodeErr != nil {
+		return "", errors.New("Cannot check the latest release. Check connectivity and run gh auth status.")
+	}
+	release := core.Obj(parsed)
+	tag, ok := release["tagName"].(string)
+	if !ok || release["isPrerelease"] != false || release["isDraft"] != false {
+		return "", errors.New("No published stable release found")
+	}
+	version, ok := strings.CutPrefix(tag, "v")
+	if !ok {
+		return "", errors.New("Invalid release tag")
+	}
+	return version, nil
+}
+
+func compareVersions(a, b string) (int, error) {
+	x, err := version(a)
+	if err != nil {
+		return 0, err
+	}
+	y, err := version(b)
+	return slices.Compare(x, y), err
 }

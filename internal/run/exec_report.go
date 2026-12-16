@@ -13,7 +13,7 @@ import (
 
 // Fingerprint the private checkout without invoking Git in worker-controlled
 // state. Include ignored outputs and symlink targets, never follow links.
-func nativeArtifacts(tree string) (string, error) {
+func execArtifacts(tree string) (string, error) {
 	h := sha256.New()
 	err := filepath.WalkDir(tree, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -66,17 +66,17 @@ func nativeArtifacts(tree string) (string, error) {
 	return fmt.Sprintf("%x", h.Sum(nil)), nil
 }
 
-func VerifyNativeArtifacts(tree, want string) error {
-	got, err := nativeArtifacts(tree)
+func VerifyExecArtifacts(tree, want string) error {
+	got, err := execArtifacts(tree)
 	if err != nil || got != want {
 		return errors.New("Cannot verify native artifacts. Inspect the original checkout and create a new session")
 	}
 	return nil
 }
 
-// FinishNative publishes only a current assignment's report. Verification
+// FinishExec publishes only a current assignment's report. Verification
 // still runs against the coordinator's tree, after any edits are integrated.
-func FinishNative(dir, id, report string, failure error) error {
+func FinishExec(dir, id, report string, failure error) error {
 	guard, err := lock(dir)
 	if err != nil {
 		return err
@@ -103,11 +103,11 @@ func FinishNative(dir, id, report string, failure error) error {
 		if w["write"] == true {
 			tree := core.Str(w["cwd"])
 			if core.Truth(w["pending_report_sha256"]) {
-				if err := VerifyNativeArtifacts(tree, core.Str(w["artifacts_sha256"])); err != nil {
+				if err := VerifyExecArtifacts(tree, core.Str(w["artifacts_sha256"])); err != nil {
 					return err
 				}
 			} else {
-				w["artifacts_sha256"], failure = nativeArtifacts(tree)
+				w["artifacts_sha256"], failure = execArtifacts(tree)
 				if failure != nil {
 					failure = errors.New("Cannot fingerprint native artifacts")
 				}

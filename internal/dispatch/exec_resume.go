@@ -13,11 +13,11 @@ import (
 
 // A different checkout, routing decision, task or input report is new work.
 // Concurrency and timeout do not change the work being requested.
-func (j nativeJob) requestHash() string {
+func (j execJob) requestHash() string {
 	return core.Digest(core.Compact([]any{j.head, j.meta, j.route, j.source, j.contextText}))
 }
 
-func nativeReport(dir, want string) (string, error) {
+func execReport(dir, want string) (string, error) {
 	path := filepath.Join(dir, "report.md")
 	info, err := os.Lstat(path)
 	if err != nil {
@@ -33,7 +33,7 @@ func nativeReport(dir, want string) (string, error) {
 	return string(data), nil
 }
 
-func (j nativeJob) validateResume() error {
+func (j execJob) validateResume() error {
 	s := j.previous
 	w := core.Obj(s["worker"])
 	if core.Truth(s["followup_request"]) {
@@ -69,7 +69,7 @@ func (j nativeJob) validateResume() error {
 }
 
 // Preflight may have run long before this job acquired the dispatch lock.
-func (j nativeJob) unchanged() error {
+func (j execJob) unchanged() error {
 	current, err := run.Status(j.dir)
 	if err != nil {
 		return err
@@ -97,14 +97,14 @@ func savedCheckout(dir string, w object, verifyArtifacts bool) (string, error) {
 	}
 
 	if verifyArtifacts && w["write"] == true {
-		if err := run.VerifyNativeArtifacts(tree, core.Str(w["artifacts_sha256"])); err != nil {
+		if err := run.VerifyExecArtifacts(tree, core.Str(w["artifacts_sha256"])); err != nil {
 			return "", err
 		}
 	}
 	return tree, nil
 }
 
-func (j nativeJob) reuse(result object) (bool, error) {
+func (j execJob) reuse(result object) (bool, error) {
 	s := j.previous
 	w := core.Obj(s["worker"])
 	want := core.Str(w["report_sha256"])
@@ -115,8 +115,8 @@ func (j nativeJob) reuse(result object) (bool, error) {
 	if !pending && !core.Truth(w["report_sha256"]) {
 		return false, nil
 	}
-	report, err := nativeReport(j.dir, want)
-	// FinishNative verifies pending reports under the session lock.
+	report, err := execReport(j.dir, want)
+	// FinishExec verifies pending reports under the session lock.
 	tree, checkoutErr := savedCheckout(j.dir, w, !pending || err != nil)
 	if checkoutErr != nil {
 		return false, checkoutErr
@@ -131,7 +131,7 @@ func (j nativeJob) reuse(result object) (bool, error) {
 		return false, err
 	}
 	if pending {
-		if err := run.FinishNative(j.dir, core.Str(w["assignment_id"]), report, nil); err != nil {
+		if err := run.FinishExec(j.dir, core.Str(w["assignment_id"]), report, nil); err != nil {
 			return false, err
 		}
 		result["recovered"] = true
@@ -140,7 +140,7 @@ func (j nativeJob) reuse(result object) (bool, error) {
 	return true, nil
 }
 
-func (j nativeJob) recordRecovery(result object, err error) {
+func (j execJob) recordRecovery(result object, err error) {
 	if j.previous["worker"] == nil && result["retried"] != true {
 		return
 	}

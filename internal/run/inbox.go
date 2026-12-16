@@ -376,38 +376,22 @@ func Store(s object, side, kind, key, body, replyTo string) (object, bool, error
 	if _, exists := s["inbox_messages"]; exists && !ok {
 		return nil, false, errors.New("invalid inbox")
 	}
-	var original object
+	var question object
 	for _, v := range items {
 		m := core.Obj(v)
 		if m["sender"] == side && m["key"] == key && SameAssignment(s, m) {
-			for field, value := range item {
-				if old, ok := m[field]; ok && reflect.DeepEqual(old, value) {
-					continue
-				}
-				if field == "body" && kind == "question" && strings.HasPrefix(key, "hook:question:") {
-					old, e := core.DecodeJSON([]byte(core.Str(m[field])))
-					next, f := core.DecodeJSON([]byte(body))
-					if e == nil && f == nil && reflect.DeepEqual(old, next) {
-						continue
-					}
-				}
+			if !sameMessage(m, item) {
 				return nil, false, errors.New("message key already belongs to different content")
 			}
 			return view(m), false, nil
 		}
-		if m["id"] == replyTo && original == nil {
-			original = m
+		if m["id"] == replyTo && question == nil {
+			question = m
 		}
 	}
 	if replyTo != "" {
-		if original == nil {
-			return nil, false, errors.New("question not found")
-		}
-		if original["sender"] == side || original["kind"] != "question" || !SameAssignment(s, original) {
-			return nil, false, errors.New("reply must address a question from the current assignment")
-		}
-		if core.Truth(original["answered_by"]) {
-			return nil, false, errors.New("question already has an answer")
+		if err := answerable(s, question, side); err != nil {
+			return nil, false, err
 		}
 	}
 	if len(spaced(items))+len(body) > 1024*1024 {
@@ -419,10 +403,41 @@ func Store(s object, side, kind, key, body, replyTo string) (object, bool, error
 	}
 	item["id"], item["created_at"] = id, core.Timestamp()
 	if replyTo != "" {
-		original["answered_by"] = id
+		question["answered_by"] = id
 	}
 	s["inbox_messages"] = append(items, item)
 	return view(item), true, nil
+}
+
+// sameMessage accepts a question that a hook sends again with the same JSON
+// in a different layout.
+func sameMessage(saved, item object) bool {
+	for field, value := range item {
+		if old, ok := saved[field]; ok && reflect.DeepEqual(old, value) {
+			continue
+		}
+		if field != "body" || item["kind"] != "question" || !strings.HasPrefix(core.Str(item["key"]), "hook:question:") {
+			return false
+		}
+		old, oldErr := core.DecodeJSON([]byte(core.Str(saved[field])))
+		next, nextErr := core.DecodeJSON([]byte(core.Str(value)))
+		if oldErr != nil || nextErr != nil || !reflect.DeepEqual(old, next) {
+			return false
+		}
+	}
+	return true
+}
+
+func answerable(s, question object, side string) error {
+	switch {
+	case question == nil:
+		return errors.New("question not found")
+	case question["sender"] == side || question["kind"] != "question" || !SameAssignment(s, question):
+		return errors.New("reply must address a question from the current assignment")
+	case core.Truth(question["answered_by"]):
+		return errors.New("question already has an answer")
+	}
+	return nil
 }
 
 func receive(s object, c caller, parent, cmd string, o options) (any, bool, error) {

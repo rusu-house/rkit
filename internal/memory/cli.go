@@ -88,15 +88,15 @@ func execute(argv []string, out io.Writer, confirm func(string) bool) error {
 	}
 	emit := json.NewEncoder(out).Encode
 	if op == "catalog" {
-		if a.Has("--issue") {
-			hint, ok := advice[a.Get("--issue")]
-			if !ok {
-				return invalid
-			}
-			_, err := fmt.Fprintln(out, hint)
-			return err
+		if !a.Has("--issue") {
+			return emit(map[string]any{"issues": advice, "conditions": conditions})
 		}
-		return emit(map[string]any{"issues": advice, "conditions": conditions})
+		hint, ok := advice[a.Get("--issue")]
+		if !ok {
+			return invalid
+		}
+		_, err := fmt.Fprintln(out, hint)
+		return err
 	}
 	p, err := locate("")
 	if err != nil {
@@ -109,47 +109,45 @@ func execute(argv []string, out io.Writer, confirm func(string) bool) error {
 	if f := a.Get("--failure"); f != "" && !slices.Contains(conditions, f) {
 		return invalid
 	}
-	if op == "candidates" {
+	switch op {
+	case "candidates":
 		list, err := candidates(p.root)
 		if err != nil {
 			return err
 		}
 		return emit(list)
-	}
-	if op == "recall" {
+	case "recall":
 		hints, err := p.match(a.Get("--failure"), "")
 		if err != nil {
 			return err
 		}
 		return emit(hints)
-	}
-	if op == "status" {
+	case "status":
 		return p.store(personal, false, func(s *state) error { return emit(s.Rules) })
-	}
-	if op == "export" {
+	case "export":
 		return p.store(false, false, func(s *state) error {
 			return emit(map[string]any{"ledger": s.Ledger, "exposures": s.Exposures})
 		})
+	case "retro":
+		return p.store(false, true, func(s *state) error { return s.retro(p, a) })
+	case "observe":
+		return p.store(false, true, func(s *state) error { return s.observe(a) })
+	case "approve", "disable", "delete":
+		return p.changeRule(op, a, confirm)
 	}
-	if op == "retro" || op == "observe" {
-		return p.store(false, true, func(s *state) error {
-			if op == "retro" {
-				return s.retro(p, a)
-			}
-			return s.observe(a)
-		})
-	}
-	// A terminal can remain idle indefinitely. Hooks must be able to record
-	// encounters while the user is deciding whether to change this rule.
-	var before, r rule
+	return invalid
+}
+
+// changeRule releases the store while the user decides. A terminal can remain
+// idle indefinitely, and hooks must still be able to record encounters.
+func (p project) changeRule(op string, a args.Args, confirm func(string) bool) error {
+	issue, personal := a.Get("--issue"), a.Has("--personal")
+	var before rule
 	var exists bool
-	err = p.store(personal, false, func(s *state) error {
+	err := p.store(personal, false, func(s *state) error {
 		before, exists = s.Rules[issue]
-		if op == "approve" {
-			if !personal && !slices.ContainsFunc(s.Ledger, func(i incident) bool { return i.Issue == issue }) {
-				return invalid
-			}
-		} else if !exists {
+		confirmed := personal || slices.ContainsFunc(s.Ledger, func(i incident) bool { return i.Issue == issue })
+		if op == "approve" && !confirmed || op != "approve" && !exists {
 			return invalid
 		}
 		return nil
@@ -157,33 +155,18 @@ func execute(argv []string, out io.Writer, confirm func(string) bool) error {
 	if err != nil {
 		return err
 	}
-	r = before
 	scope := "repository " + strconv.Quote(p.root)
 	if personal {
 		scope = "personal (all repositories)"
 	}
 	summary := op + " " + scope + " [" + issue + "] " + advice[issue]
+	r := before
 	if op == "approve" {
-		if personal && a.Has("--agent") {
-			return invalid
+		var effect string
+		if r, effect, err = approvedRule(a); err != nil {
+			return err
 		}
-		path, f := a.Get("--path"), a.Get("--failure")
-		if (path == "") == (f == "") {
-			return invalid
-		}
-		r = rule{Enabled: true, Failure: f, TextHash: core.Digest(advice[issue]), Agent: a.Has("--agent")}
-		if r.Agent {
-			summary += " 一致時に定型ID [" + issue + "] をモデルに送信します。"
-		}
-		if path != "" {
-			if !filepath.IsLocal(path) || path == "." || filepath.Clean(path) != path {
-				return invalid
-			}
-			r.Path = core.Digest(path)
-			summary += " file=" + strconv.Quote(path)
-		} else {
-			summary += " failure=" + f
-		}
+		summary += effect
 	}
 	if !confirm(summary) {
 		return invalid
@@ -201,11 +184,30 @@ func execute(argv []string, out io.Writer, confirm func(string) bool) error {
 			s.Rules[issue] = r
 		case "delete":
 			delete(s.Rules, issue)
-		default:
-			return invalid
 		}
 		return nil
 	})
+}
+
+// approvedRule also describes when the rule applies, for the confirmation.
+func approvedRule(a args.Args) (rule, string, error) {
+	issue, path, failure := a.Get("--issue"), a.Get("--path"), a.Get("--failure")
+	if a.Has("--personal") && a.Has("--agent") || (path == "") == (failure == "") {
+		return rule{}, "", invalid
+	}
+	r := rule{Enabled: true, Failure: failure, TextHash: core.Digest(advice[issue]), Agent: a.Has("--agent")}
+	effect := ""
+	if r.Agent {
+		effect = " 一致時に定型ID [" + issue + "] をモデルに送信します。"
+	}
+	if path == "" {
+		return r, effect + " failure=" + failure, nil
+	}
+	if !filepath.IsLocal(path) || path == "." || filepath.Clean(path) != path {
+		return rule{}, "", invalid
+	}
+	r.Path = core.Digest(path)
+	return r, effect + " file=" + strconv.Quote(path), nil
 }
 
 func (s *state) retro(p project, a args.Args) error {

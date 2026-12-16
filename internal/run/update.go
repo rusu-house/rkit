@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"rkit/internal/core"
+	"slices"
 	"strconv"
 	"time"
 	"unicode/utf8"
@@ -165,31 +166,13 @@ func transition(dir string, r, s object, o options, worker any, outcome object) 
 			s["children"] = children
 		}
 	}
-	if target == "completed" && increment && r["checks"] != nil {
-		return errors.New("Start a new attempt and verify its checks before completing it")
-	}
-	if target == "completed" && r["checks"] != nil {
-		if s["state"] == target {
-			return errors.New("Verified session already completed")
-		}
-		if err := requireChecks(r, s); err != nil {
-			return err
-		}
-	}
-	if Terminal(s["state"]) && s["state"] != target {
-		return fmt.Errorf("Cannot transition a terminal session from %s to %s", s["state"], target)
+	if err := canMove(r, s, target, increment); err != nil {
+		return err
 	}
 	now := time.Now()
-	at := stamp(now)
 	owner := core.Str(s["lease_owner"])
-	if core.Truth(s["lease_expires_at"]) {
-		until := ParseTime(s["lease_expires_at"])
-		if until.IsZero() {
-			return errors.New("Cannot parse lease expiry")
-		}
-		if owner != "" && owner != actor && actor != "hook" && until.After(now) {
-			return fmt.Errorf("%s holds an active lease", owner)
-		}
+	if err := unleased(s, actor, now); err != nil {
+		return err
 	}
 	s["lease_owner"], s["lease_expires_at"] = nil, nil
 	if seconds > 0 && !Terminal(target) {
@@ -197,33 +180,13 @@ func transition(dir string, r, s object, o options, worker any, outcome object) 
 			return err
 		}
 	}
+	at := stamp(now)
 	var archived object
 	if increment {
-		next := attempt(s) + 1
-		if next > core.Int(core.Obj(r["retry_policy"])["max_attempts"], next) {
-			return ErrRetryLimit
-		}
-		entry, err := archive(dir, s, at)
-		if err != nil {
+		var err error
+		if archived, err = nextAttempt(dir, r, s, at); err != nil {
 			return err
 		}
-		if entry != nil {
-			listed := false
-			for _, a := range core.Array(s["attempts"]) {
-				if core.Int(core.Obj(a)["attempt"], -1) == core.Int(entry["attempt"], -1) {
-					listed = true
-					break
-				}
-			}
-			if !listed {
-				s["attempts"] = append(core.Array(s["attempts"]), entry)
-				archived = entry
-			}
-		}
-		for _, key := range []string{"context_release", "followup_request", "report_evidence", "outcome_prompted"} {
-			delete(s, key)
-		}
-		s["attempt"] = next
 	}
 	if worker != nil {
 		s["worker"] = worker
@@ -244,6 +207,64 @@ func transition(dir string, r, s object, o options, worker any, outcome object) 
 		}
 	}
 	return transitionEvent(dir, s, "")
+}
+
+func canMove(r, s object, target string, increment bool) error {
+	if target == "completed" && r["checks"] != nil {
+		if increment {
+			return errors.New("Start a new attempt and verify its checks before completing it")
+		}
+		if s["state"] == target {
+			return errors.New("Verified session already completed")
+		}
+		if err := requireChecks(r, s); err != nil {
+			return err
+		}
+	}
+	if Terminal(s["state"]) && s["state"] != target {
+		return fmt.Errorf("Cannot transition a terminal session from %s to %s", s["state"], target)
+	}
+	return nil
+}
+
+func unleased(s object, actor string, now time.Time) error {
+	if !core.Truth(s["lease_expires_at"]) {
+		return nil
+	}
+	until := ParseTime(s["lease_expires_at"])
+	if until.IsZero() {
+		return errors.New("Cannot parse lease expiry")
+	}
+	if owner := core.Str(s["lease_owner"]); owner != "" && owner != actor && actor != "hook" && until.After(now) {
+		return fmt.Errorf("%s holds an active lease", owner)
+	}
+	return nil
+}
+
+// nextAttempt returns the archived attempt only when it was not listed before.
+func nextAttempt(dir string, r, s object, at string) (object, error) {
+	next := attempt(s) + 1
+	if next > core.Int(core.Obj(r["retry_policy"])["max_attempts"], next) {
+		return nil, ErrRetryLimit
+	}
+	entry, err := archive(dir, s, at)
+	if err != nil {
+		return nil, err
+	}
+	listed := slices.ContainsFunc(core.Array(s["attempts"]), func(a any) bool {
+		return core.Int(core.Obj(a)["attempt"], -1) == core.Int(entry["attempt"], -1)
+	})
+	if listed {
+		entry = nil
+	}
+	if entry != nil {
+		s["attempts"] = append(core.Array(s["attempts"]), entry)
+	}
+	for _, key := range []string{"context_release", "followup_request", "report_evidence", "outcome_prompted"} {
+		delete(s, key)
+	}
+	s["attempt"] = next
+	return entry, nil
 }
 func transitionEvent(dir string, s object, blocker string) error {
 	fields := object{"state": s["state"], "summary": s["summary"], "next_action": s["next_action"], "attempt": s["attempt"], "revision": rev(s)}

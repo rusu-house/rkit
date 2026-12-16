@@ -22,7 +22,7 @@ import (
 const defaultLearnings = "~/.claude/learnings"
 
 func claudeHome(home string) string {
-	return cmp.Or(os.Getenv("CLAUDE_HOME"), cmp.Or(os.Getenv("CLAUDE_CONFIG_DIR"), filepath.Join(home, ".claude")))
+	return cmp.Or(os.Getenv("CLAUDE_HOME"), os.Getenv("CLAUDE_CONFIG_DIR"), filepath.Join(home, ".claude"))
 }
 func hookManifest(b []byte, binary string) ([]byte, error) {
 	v, err := core.DecodeJSON(b)
@@ -74,72 +74,22 @@ func (req installation) claudeFiles(p *plan, dir string) error {
 		if !strings.HasPrefix(name, "shared/rules/") && !strings.HasPrefix(name, "claude/output-styles/") && !strings.HasPrefix(name, "claude/workflows/") {
 			continue
 		}
-		_, relative, _ := strings.Cut(name, "/")
-		path := filepath.Join(dir, relative)
-		if err := check(path); err != nil {
+		if err := req.claudeFile(&files, originals, dir, name); err != nil {
 			return err
-		}
-		data := bundled(name)
-		current, err := os.ReadFile(path)
-		if err != nil && !os.IsNotExist(err) {
-			return err
-		}
-		before, tracked := originals[relative]
-		if req.remove {
-			if tracked && err == nil && bytes.Equal(current, data) {
-				if err := restoreFile(&files, path, before); err != nil {
-					return err
-				}
-				delete(originals, relative)
-			}
-		} else {
-			if !tracked {
-				// Keep bytes readable as a JSON number array instead of a base64 string.
-				originals[relative] = nil
-				if err == nil {
-					raw := make([]int, len(current))
-					for i, b := range current {
-						raw[i] = int(b)
-					}
-					originals[relative] = raw
-				}
-			}
-			files.file(path, data)
 		}
 	}
 	if !req.remove {
 		for _, name := range req.retired {
-			prefix, relative, _ := strings.Cut(name, "/")
-			if prefix != "claude" && prefix != "shared" {
-				continue
-			}
-			before, tracked := originals[relative]
-			if !tracked {
-				continue
-			}
-			delete(originals, relative)
-			path := filepath.Join(dir, relative)
-			if !core.IsFile(path) {
-				continue
-			}
-			current, err := old(path)
-			if err != nil {
+			if err := req.retireClaudeFile(&files, originals, dir, name); err != nil {
 				return err
-			}
-			previous, err := old(filepath.Join(req.share, name))
-			if err != nil {
-				return err
-			}
-			if current == previous {
-				if err := restoreFile(&files, path, before); err != nil {
-					return err
-				}
 			}
 		}
 	}
 	if files.err != nil {
 		return files.err
 	}
+	// Save the baseline before replacing files, and drop it only after
+	// restoring them, so an interrupted run can still find the originals.
 	if req.remove {
 		p.normal = append(p.normal, files.normal...)
 	}
@@ -152,6 +102,64 @@ func (req installation) claudeFiles(p *plan, dir string) error {
 		p.normal = append(p.normal, files.normal...)
 	}
 	return p.err
+}
+
+func (req installation) claudeFile(files *plan, originals object, dir, name string) error {
+	_, relative, _ := strings.Cut(name, "/")
+	path := filepath.Join(dir, relative)
+	if err := check(path); err != nil {
+		return err
+	}
+	data := bundled(name)
+	current, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	before, tracked := originals[relative]
+	if req.remove {
+		if !tracked || err != nil || !bytes.Equal(current, data) {
+			return nil
+		}
+		delete(originals, relative)
+		return restoreFile(files, path, before)
+	}
+	if !tracked {
+		// Keep bytes readable as a JSON number array instead of a base64 string.
+		originals[relative] = nil
+		if err == nil {
+			raw := make([]int, len(current))
+			for i, b := range current {
+				raw[i] = int(b)
+			}
+			originals[relative] = raw
+		}
+	}
+	files.file(path, data)
+	return nil
+}
+
+// retireClaudeFile restores the user's file only if the installed copy of a
+// dropped asset was never edited.
+func (req installation) retireClaudeFile(files *plan, originals object, dir, name string) error {
+	prefix, relative, _ := strings.Cut(name, "/")
+	before, tracked := originals[relative]
+	if prefix != "claude" && prefix != "shared" || !tracked {
+		return nil
+	}
+	delete(originals, relative)
+	path := filepath.Join(dir, relative)
+	if !core.IsFile(path) {
+		return nil
+	}
+	current, err := old(path)
+	if err != nil {
+		return err
+	}
+	previous, err := old(filepath.Join(req.share, name))
+	if err != nil || current != previous {
+		return err
+	}
+	return restoreFile(files, path, before)
 }
 func contains(list []any, item any) bool {
 	return slices.ContainsFunc(list, func(other any) bool { return reflect.DeepEqual(item, other) })
@@ -211,80 +219,100 @@ func (req installation) claude(p *plan) error {
 	if err := req.claudeFiles(p, dir); err != nil {
 		return err
 	}
-	path := filepath.Join(dir, "settings.json")
-	prefs, err := readObject(path)
+	s, err := readClaudeSettings(dir)
 	if err != nil {
 		return err
 	}
-	record := filepath.Join(dir, ".rkit-settings-baseline.json")
-	baseline, err := readObject(record)
-	if err != nil {
+	if req.remove {
+		return s.uninstall(p)
+	}
+	if err := s.install(p, req.binary); err != nil {
 		return err
 	}
-	installed, hasInstalled := baseline["installed"]
-	before, hasBefore := baseline["original"]
-	if hasInstalled != hasBefore || req.remove && exists(record) && !hasInstalled {
-		return errors.New("invalid settings baseline")
+	local := filepath.Join(dir, "CLAUDE.local.md")
+	if !exists(local) {
+		p.file(local, bundled("claude/CLAUDE.local.md.example"))
 	}
-	original := prefs
+	return p.err
+}
+
+// claudeSettings separates the user's own settings from the installed ones.
+type claudeSettings struct {
+	path, record string
+	installed    bool
+	baseline     object
+	original     object
+	withheld     []any
+}
+
+func readClaudeSettings(dir string) (claudeSettings, error) {
+	s := claudeSettings{path: filepath.Join(dir, "settings.json"), record: filepath.Join(dir, ".rkit-settings-baseline.json")}
+	prefs, err := readObject(s.path)
+	if err != nil {
+		return s, err
+	}
+	if s.baseline, err = readObject(s.record); err != nil {
+		return s, err
+	}
+	installed, hasInstalled := s.baseline["installed"]
+	before, hasBefore := s.baseline["original"]
+	if hasInstalled != hasBefore {
+		return s, errors.New("invalid settings baseline")
+	}
+	s.installed, s.original = hasInstalled, prefs
 	if hasInstalled {
 		value, _ := personal(prefs, installed, before, true)
-		original = core.Obj(value)
-		if original == nil {
-			return errors.New("invalid settings baseline")
+		if s.original = core.Obj(value); s.original == nil {
+			return s, errors.New("invalid settings baseline")
 		}
 	}
-	withheld := core.Array(baseline["withheld"])
-	if withheld == nil {
-		withheld = []any{}
+	s.withheld = core.Array(s.baseline["withheld"])
+	if s.withheld == nil {
+		s.withheld = []any{}
 	}
-	perms := core.Obj(original["permissions"])
-	if req.remove {
-		if !exists(record) {
-			return nil
-		}
-		for _, rule := range withheld {
-			if perms == nil {
-				perms = object{}
-				original["permissions"] = perms
-			}
-			deny := core.Array(perms["deny"])
-			if deny == nil && perms["deny"] != nil {
-				return invalidPermissions
-			}
-			if !contains(deny, rule) {
-				perms["deny"] = append(deny, rule)
-			}
-		}
-		if len(original) == 0 && baseline["existed"] == false {
-			p.remove(path)
-		} else {
-			p.json(path, original, false)
-		}
-		p.remove(record)
-		return p.err
+	return s, nil
+}
+
+func (s claudeSettings) uninstall(p *plan) error {
+	if !exists(s.record) {
+		return nil
 	}
-	if hasInstalled && core.Array(perms["deny"]) != nil {
-		kept := []any{}
-		for _, rule := range core.Array(perms["deny"]) {
-			if slices.Contains(movedToGuard, core.Str(rule)) && !contains(core.Array(baseline["moved"]), rule) {
-				if !contains(withheld, rule) {
-					withheld = append(withheld, rule)
-				}
-			} else {
-				kept = append(kept, rule)
-			}
-		}
-		perms["deny"] = kept
+	if !s.installed {
+		return errors.New("invalid settings baseline")
 	}
+	perms := core.Obj(s.original["permissions"])
+	for _, rule := range s.withheld {
+		if perms == nil {
+			perms = object{}
+			s.original["permissions"] = perms
+		}
+		deny := core.Array(perms["deny"])
+		if deny == nil && perms["deny"] != nil {
+			return invalidPermissions
+		}
+		if !contains(deny, rule) {
+			perms["deny"] = append(deny, rule)
+		}
+	}
+	if len(s.original) == 0 && s.baseline["existed"] == false {
+		p.remove(s.path)
+	} else {
+		p.json(s.path, s.original, false)
+	}
+	p.remove(s.record)
+	return p.err
+}
+
+func (s claudeSettings) install(p *plan, binary string) error {
+	s.withholdMoved()
 	v, err := core.DecodeJSON(bundled("claude/settings.json"))
 	if err != nil {
 		return err
 	}
 	defaults := core.Obj(v)
 	line := core.Obj(defaults["statusLine"])
-	line["command"] = withBinary(core.Str(line["command"]), req.binary)
-	source := maps.Clone(original)
+	line["command"] = withBinary(core.Str(line["command"]), binary)
+	source := maps.Clone(s.original)
 	if status := core.Obj(source["statusLine"]); status["command"] == "$HOME/.claude/statusline.sh" {
 		status = maps.Clone(status)
 		status["command"] = line["command"]
@@ -296,36 +324,56 @@ func (req installation) claude(p *plan) error {
 		return invalidPermissions
 	}
 	for _, key := range []string{"ask", "allow", "deny"} {
-		rules := map[string]bool{}
-		for _, from := range []object{defaults, source} {
-			items, ok := core.Obj(from["permissions"])[key]
-			if !ok {
-				continue
-			}
-			if core.Array(items) == nil {
-				return invalidPermissions
-			}
-			for _, rule := range core.Array(items) {
-				s, ok := rule.(string)
-				if !ok {
-					return errors.New("invalid permissions rule")
-				}
-				rules[s] = true
-			}
+		if permissions[key], err = mergedRules(key, defaults, source); err != nil {
+			return err
 		}
-		permissions[key] = core.SortedKeys(rules)
 	}
-	existed, ok := baseline["existed"].(bool)
+	existed, ok := s.baseline["existed"].(bool)
 	if !ok {
-		existed = exists(path)
+		existed = exists(s.path)
 	}
-	p.json(record, object{"installed": settings, "original": original, "moved": movedToGuard, "withheld": withheld, "existed": existed}, true)
-	p.json(path, settings, true)
-	local := filepath.Join(dir, "CLAUDE.local.md")
-	if !exists(local) {
-		p.file(local, bundled("claude/CLAUDE.local.md.example"))
+	p.json(s.record, object{"installed": settings, "original": s.original, "moved": movedToGuard, "withheld": s.withheld, "existed": existed}, true)
+	p.json(s.path, settings, true)
+	return nil
+}
+
+// withholdMoved drops deny rules that the guard now enforces. Uninstalling
+// puts them back.
+func (s *claudeSettings) withholdMoved() {
+	perms := core.Obj(s.original["permissions"])
+	if !s.installed || core.Array(perms["deny"]) == nil {
+		return
 	}
-	return p.err
+	kept := []any{}
+	for _, rule := range core.Array(perms["deny"]) {
+		if !slices.Contains(movedToGuard, core.Str(rule)) || contains(core.Array(s.baseline["moved"]), rule) {
+			kept = append(kept, rule)
+		} else if !contains(s.withheld, rule) {
+			s.withheld = append(s.withheld, rule)
+		}
+	}
+	perms["deny"] = kept
+}
+
+func mergedRules(key string, from ...object) ([]string, error) {
+	rules := map[string]bool{}
+	for _, settings := range from {
+		items, ok := core.Obj(settings["permissions"])[key]
+		if !ok {
+			continue
+		}
+		if core.Array(items) == nil {
+			return nil, invalidPermissions
+		}
+		for _, rule := range core.Array(items) {
+			s, ok := rule.(string)
+			if !ok {
+				return nil, errors.New("invalid permissions rule")
+			}
+			rules[s] = true
+		}
+	}
+	return core.SortedKeys(rules), nil
 }
 
 var claudeBlock = marks{"<!-- >>> rkit managed block >>> -->", "<!-- <<< rkit managed block <<< -->"}

@@ -19,6 +19,8 @@ import (
 	"rkit/internal/origin"
 )
 
+type object = map[string]any
+
 const (
 	agentFlag  = "--agent"
 	configFlag = "--config"
@@ -127,10 +129,10 @@ func (l *launcher) parse(args []string) error {
 	}
 	return nil
 }
-func (l launcher) native(selected map[string]any) ([]string, string, bool, error) {
+func (l launcher) command(selected object) ([]string, bool, error) {
 	cli := agent.Lookup(core.Str(selected["agent"]))
 	if cli.Program == "" {
-		return nil, "", false, config.Require(selected["agent"])
+		return nil, false, config.Require(selected["agent"])
 	}
 	model, effort := core.Str(selected["model"]), core.Str(selected["effort"])
 	local := os.Getenv("HERDR_ENV") == "1"
@@ -153,7 +155,7 @@ func (l launcher) native(selected map[string]any) ([]string, string, bool, error
 		case a == "--model" || cli.ShortModel && a == "-m":
 			i++
 			if i >= len(l.rest) || strings.HasPrefix(l.rest[i], "-") {
-				return nil, "", false, errors.New("Missing model name")
+				return nil, false, errors.New("Missing model name")
 			}
 			model = l.rest[i]
 		case strings.HasPrefix(a, "--model="):
@@ -165,115 +167,144 @@ func (l launcher) native(selected map[string]any) ([]string, string, bool, error
 			continue
 		}
 		if model == "" {
-			return nil, "", false, errors.New("Missing model name")
+			return nil, false, errors.New("Missing model name")
 		}
 	}
 	if l.resume != "" && cli.Resume == "" {
-		return nil, "", false, fmt.Errorf("%s does not support session resume", cli.ID)
+		return nil, false, fmt.Errorf("%s does not support session resume", cli.ID)
 	}
 	args := cli.Launch(agent.Launch{Model: model, Effort: effort, Session: l.resume, Local: local, Args: forwarded})
-	return append([]string{cli.Program}, args...), model, local, nil
+	return append([]string{cli.Program}, args...), local, nil
 }
+
 func launch(args []string) (int, error) {
 	var l launcher
 	if err := l.parse(args); err != nil {
 		return 2, err
 	}
-	if err := config.SetExplicit(l.configs); err != nil {
-		return 2, err
-	}
-	path, err := config.Path()
+	selected, err := l.selected()
 	if err != nil {
 		return 2, err
 	}
-	if path != "" {
-		if err := os.Setenv("RKIT_CONFIG", path); err != nil {
-			return 2, err
-		}
-	}
-	local, err := config.Load()
+	argv, local, err := l.command(selected)
 	if err != nil {
 		return 2, err
 	}
-	selected := config.Orchestrator(local)
-	if l.agent != nil {
-		selected = map[string]any{"agent": *l.agent}
-	}
-	if err := config.Require(selected["agent"]); err != nil {
-		return 2, err
-	}
-	native, _, pane, err := l.native(selected)
-	if err != nil {
-		return 2, err
-	}
-	if l.bind && !pane {
+	if l.bind && !local {
 		return 2, errors.New("--bind-terminal requires a local Herdr pane")
 	}
 	if l.dry {
-		for i, word := range native {
-			native[i] = shell.Quote(word)
+		for i, word := range argv {
+			argv[i] = shell.Quote(word)
 		}
-		fmt.Println(strings.Join(native, " "))
+		fmt.Println(strings.Join(argv, " "))
 		return 0, nil
 	}
-	remove := []string{"RKIT_HOOK_AGENT", "RKIT_PROJECT_DIR", "RKIT_LAUNCH_TERMINAL", "RKIT_CALLER_SESSION", "RKIT_LAZY_TERMINAL"}
-	remove = append(remove, agent.SessionKeys()...)
-	// Capture the shell before a daemon can detach. SessionStart supplies
-	// the actual conversation ID, which may differ from the resume argument.
-	var term map[string]any
-	if l.bind || (pane && l.resume != "" && origin.IsCoordinator()) {
-		term, err = origin.LaunchTerminal()
-		if err != nil {
-			if l.bind {
-				return 2, err
-			}
-			fmt.Fprintln(os.Stderr, "Cannot verify the Herdr terminal. Resume from a Herdr pane to delegate.")
-		}
-	}
-	if term != nil {
-		remove = append(remove, "HERDR_PANE_ID", "HERDR_WORKSPACE_ID", "HERDR_TAB_ID")
-	}
-	env := core.EnvWithout(remove...)
-	if term != nil {
-		data, err := core.EncodeJSON(term, false)
-		if err != nil {
-			return 2, err
-		}
-		env = append(env, "HERDR_PANE_ID="+core.Str(term["pane_id"]), "HERDR_WORKSPACE_ID="+core.Str(term["workspace_id"]),
-			"HERDR_TAB_ID="+core.Str(term["tab_id"]), "RKIT_LAUNCH_TERMINAL="+strings.TrimSpace(string(data)))
-	} else if pane {
-		env = append(env, "RKIT_LAZY_TERMINAL=1")
-	}
-	program := native[0]
-	if probe := agent.Lookup(core.Str(selected["agent"])).Ready; probe != "" {
-		self, err := os.Executable()
-		if err != nil {
-			return 2, err
-		}
-		check := exec.Command(self, probe, "--local")
-		check.Stdin, check.Stdout, check.Stderr = os.Stdin, os.Stdout, os.Stderr
-		if err := check.Run(); err != nil {
-			if e, ok := err.(*exec.ExitError); ok {
-				if e.ExitCode() > 0 {
-					return e.ExitCode(), nil
-				}
-				return 2, nil
-			}
-			return 2, err
-		}
-	}
-	exe, err := exec.LookPath(program)
+	env, err := l.environment(local)
 	if err != nil {
-		for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
-			if _, err := os.Stat(filepath.Join(dir, program)); err == nil {
-				return 2, errors.New("Permission denied (os error 13)")
-			}
-		}
-		return 2, fmt.Errorf("%s not found on PATH", program)
+		return 2, err
 	}
-	err = syscall.Exec(exe, native, env)
+	if code, err := checkReady(agent.Lookup(core.Str(selected["agent"])).Ready); code != 0 || err != nil {
+		return code, err
+	}
+	exe, err := findProgram(argv[0])
+	if err != nil {
+		return 2, err
+	}
+	err = syscall.Exec(exe, argv, env)
 	if err == syscall.ENOENT {
 		return 2, errors.New("No such file or directory (os error 2)")
 	}
 	return 2, err
+}
+
+func (l launcher) selected() (object, error) {
+	if err := config.SetExplicit(l.configs); err != nil {
+		return nil, err
+	}
+	path, err := config.Path()
+	if err != nil {
+		return nil, err
+	}
+	if path != "" {
+		if err := os.Setenv("RKIT_CONFIG", path); err != nil {
+			return nil, err
+		}
+	}
+	local, err := config.Load()
+	if err != nil {
+		return nil, err
+	}
+	selected := config.Orchestrator(local)
+	if l.agent != nil {
+		selected = object{"agent": *l.agent}
+	}
+	return selected, config.Require(selected["agent"])
+}
+
+// environment captures the shell before a daemon can detach. SessionStart
+// supplies the actual conversation ID, which may differ from the resume argument.
+func (l launcher) environment(local bool) ([]string, error) {
+	remove := append([]string{"RKIT_HOOK_AGENT", "RKIT_PROJECT_DIR", "RKIT_LAUNCH_TERMINAL", "RKIT_CALLER_SESSION", "RKIT_LAZY_TERMINAL"}, agent.SessionKeys()...)
+	var term object
+	if l.bind || (local && l.resume != "" && origin.IsCoordinator()) {
+		var err error
+		term, err = origin.LaunchTerminal()
+		if err != nil {
+			if l.bind {
+				return nil, err
+			}
+			fmt.Fprintln(os.Stderr, "Cannot verify the Herdr terminal. Resume from a Herdr pane to delegate.")
+		}
+	}
+	if term == nil {
+		env := core.EnvWithout(remove...)
+		if local {
+			env = append(env, "RKIT_LAZY_TERMINAL=1")
+		}
+		return env, nil
+	}
+	data, err := core.EncodeJSON(term, false)
+	if err != nil {
+		return nil, err
+	}
+	return append(core.EnvWithout(append(remove, "HERDR_PANE_ID", "HERDR_WORKSPACE_ID", "HERDR_TAB_ID")...),
+		"HERDR_PANE_ID="+core.Str(term["pane_id"]), "HERDR_WORKSPACE_ID="+core.Str(term["workspace_id"]),
+		"HERDR_TAB_ID="+core.Str(term["tab_id"]), "RKIT_LAUNCH_TERMINAL="+strings.TrimSpace(string(data))), nil
+}
+
+func checkReady(check string) (int, error) {
+	if check == "" {
+		return 0, nil
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return 2, err
+	}
+	cmd := exec.Command(self, check, "--local")
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	err = cmd.Run()
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return 0, nil
+	case !errors.As(err, &exit):
+		return 2, err
+	case exit.ExitCode() > 0:
+		return exit.ExitCode(), nil
+	}
+	return 2, nil
+}
+
+func findProgram(name string) (string, error) {
+	path, err := exec.LookPath(name)
+	if err == nil {
+		return path, nil
+	}
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+			return "", errors.New("Permission denied (os error 13)")
+		}
+	}
+	return "", fmt.Errorf("%s not found on PATH", name)
 }

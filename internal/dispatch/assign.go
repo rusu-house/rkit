@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/base32"
@@ -102,17 +103,8 @@ func (r request) assign() (object, int, error) {
 		return nil, 1, err
 	}
 	defer guard.Close()
-	s, err := run.Status(r.dir)
+	s, err := r.assignable()
 	if err != nil {
-		return nil, 1, err
-	}
-	if core.Truth(s["followup_request"]) {
-		return nil, 1, errors.New("Follow-up pending. Keep the current worker session.")
-	}
-	if r.Has("--expected-revision") && core.Int(r.Get("--expected-revision"), 0) != core.Int(s["revision"], 0) {
-		return nil, 1, ErrRunChanged
-	}
-	if err := dispatchable(s); err != nil {
 		return nil, 1, err
 	}
 	meta, err := run.Spec(r.dir)
@@ -123,14 +115,8 @@ func (r request) assign() (object, int, error) {
 	if err != nil {
 		return nil, 2, err
 	}
-	repo := fallback(meta["cwd"], r.dir)
-	target := r.cwd
-	if target == "" {
-		target = repo
-		if route["cwd_kind"] == "run-dir" {
-			target = r.dir
-		}
-	}
+	repo := cmp.Or(core.Str(meta["cwd"]), r.dir)
+	target := r.target(repo, route)
 	if err := validateCI(route["kind"], r.role, r.dir, repo, target, r.worktree != ""); err != nil {
 		return nil, 2, err
 	}
@@ -153,25 +139,20 @@ func (r request) assign() (object, int, error) {
 		target = r.worktree
 	}
 	trigger := core.Obj(meta["trigger"])
-	private := r.role == "reviewer" && trigger["private_checkout"] == true
-	keep := false
+	private, reserved := r.role == "reviewer" && trigger["private_checkout"] == true, false
 	if private {
 		if r.cwd != "" || r.worktree != "" {
 			return nil, 2, errors.New("Omit --cwd and --worktree. Review copies are created automatically.")
 		}
-		tmp, err := reviewDir(r.dir)
+		target, err = reviewCopy(r.dir, repo, trigger)
 		if err != nil {
 			return nil, 1, err
 		}
 		defer func() {
-			if !keep {
-				os.RemoveAll(tmp)
+			if !reserved {
+				os.RemoveAll(filepath.Dir(target))
 			}
 		}()
-		target = filepath.Join(tmp, "checkout")
-		if err := ReviewCheckout(repo, target, trigger); err != nil {
-			return nil, 1, err
-		}
 	}
 	if r.worktree == "" && !core.IsDir(target) {
 		return nil, 2, missingDir(target)
@@ -198,24 +179,65 @@ func (r request) assign() (object, int, error) {
 		}
 		return nil, 1, err
 	}
-	keep = true
+	reserved = true
 	if err := r.place(repo, w, env); err != nil {
-		if !core.Truth(w["pane_id"]) {
-			identity := object{"coordinator_session": w["coordinator_session"], "herdr_session": w["herdr_session"]}
-			_, e := run.Update(r.dir, options{"--actor": {"hook"}, "--state": {"queued"}, "--summary": {r.role + " launch failed before a pane was bound"}, "--next-action": {"inspect the run and dispatch again"}, "--worker-json": {core.Compact(identity)}})
-			if e == nil {
-				failedStart(r.dir, nil, r.role+" failed to start before pane allocation", err)
-			}
-			return nil, 1, err
-		}
-		return r.failed(w, core.Int(s["revision"], 0), err)
+		return r.unplaced(w, core.Int(s["revision"], 0), err)
 	}
 	return r.start(w, core.Int(s["revision"], 0), argv, r.role == "ci-manager")
 }
 
+func (r request) assignable() (object, error) {
+	s, err := run.Status(r.dir)
+	if err != nil {
+		return nil, err
+	}
+	if core.Truth(s["followup_request"]) {
+		return nil, errors.New("Follow-up pending. Keep the current worker session.")
+	}
+	if r.Has("--expected-revision") && core.Int(r.Get("--expected-revision"), 0) != core.Int(s["revision"], 0) {
+		return nil, ErrRunChanged
+	}
+	return s, dispatchable(s)
+}
+
+func (r request) target(repo string, route object) string {
+	switch {
+	case r.cwd != "":
+		return r.cwd
+	case route["cwd_kind"] == "run-dir":
+		return r.dir
+	}
+	return repo
+}
+
+func reviewCopy(dir, repo string, trigger object) (string, error) {
+	tmp, err := reviewDir(dir)
+	if err != nil {
+		return "", err
+	}
+	checkout := filepath.Join(tmp, "checkout")
+	if err := ReviewCheckout(repo, checkout, trigger); err != nil {
+		os.RemoveAll(tmp)
+		return "", err
+	}
+	return checkout, nil
+}
+
+func (r request) unplaced(w object, since int64, cause error) (object, int, error) {
+	if core.Truth(w["pane_id"]) {
+		return r.failed(w, since, cause)
+	}
+	identity := object{"coordinator_session": w["coordinator_session"], "herdr_session": w["herdr_session"]}
+	_, err := run.Update(r.dir, options{"--actor": {"hook"}, "--state": {"queued"}, "--summary": {r.role + " launch failed before a pane was bound"}, "--next-action": {"inspect the run and dispatch again"}, "--worker-json": {core.Compact(identity)}})
+	if err == nil {
+		failedStart(r.dir, nil, r.role+" failed to start before pane allocation", cause)
+	}
+	return nil, 1, cause
+}
+
 func (r request) newWorker(route object, cwd string, attempt int64) object {
 	assignment := core.Digest(fmt.Sprintf("%s:%d", r.dir, attempt))[:16]
-	prefix := fallback(r.Get("--name-prefix"), "wk_"+strings.ReplaceAll(r.role, "-", "_"))
+	prefix := cmp.Or(r.Get("--name-prefix"), "wk_"+strings.ReplaceAll(r.role, "-", "_"))
 	name := fmt.Sprintf("%s_%s_a%d", prefix, core.Digest(r.dir)[:6], attempt)
 	w := object{"name": name, "pane_id": "", "role": r.role, "routing": route, "coordinator_pane": r.coordinator, "coordinator_session": nil, "herdr_session": core.Digest(os.Getenv("HERDR_SOCKET_PATH"))[:12], "dispatch_phase": "reserved", "assignment_id": assignment, "cwd": cwd}
 	if session := origin.CallerSession(); session != "" {
@@ -237,7 +259,7 @@ func (r request) resume(s, route object, repo, target string, present bool) (obj
 	if core.Truth(w["write"]) != core.Truth(route["write"]) {
 		return nil, 1, errors.New("Worker write permissions differ. Cancel the session before reassignment.")
 	}
-	cwd := fallback(w["cwd"], target)
+	cwd := cmp.Or(core.Str(w["cwd"]), target)
 	if err := validateCI(route["kind"], r.role, r.dir, repo, cwd, core.Truth(w["worktree"])); err != nil {
 		return nil, 2, err
 	}

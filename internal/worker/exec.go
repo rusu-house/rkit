@@ -30,13 +30,9 @@ func (b *boundedOutput) Write(p []byte) (int, error) {
 // ErrTemporary covers transient launches, EX_TEMPFAIL and explicit service outages.
 var ErrTemporary = errors.New("Temporary agent CLI failure")
 
-// RunNative uses the same generated role permissions as an interactive worker.
+// Exec uses the same generated role permissions as an interactive worker.
 // Only the final message crosses the process boundary into the session log.
-func RunNative(ctx context.Context, route object, dir, repo string, w object, prompt string) (string, error) {
-	return RunMetered(ctx, route, dir, repo, w, prompt, dir)
-}
-
-func RunMetered(ctx context.Context, route object, dir, repo string, w object, prompt, ledger string) (string, error) {
+func Exec(ctx context.Context, route object, dir, repo string, w object, prompt, ledger string) (string, error) {
 	kind := core.Str(route["kind"])
 	host, err := workers.Require(kind)
 	if err != nil || host.batch == nil || host.report == nil || core.Truth(route["settings"]) || core.Truth(route[agent.Lookup(kind).ChannelKey]) {
@@ -46,24 +42,12 @@ func RunMetered(ctx context.Context, route object, dir, repo string, w object, p
 	if err != nil {
 		return "", err
 	}
-	env, err := PaneEnv(kind, true)
+	cmd := exec.CommandContext(ctx, agent.Lookup(kind).Program, host.batch(a)...)
+	cmd.Dir = core.Str(w["cwd"])
+	cmd.Env, err = execEnv(cmd.Environ(), kind, core.Str(route["role"]))
 	if err != nil {
 		return "", err
 	}
-	cmd := exec.CommandContext(ctx, agent.Lookup(kind).Program, host.batch(a)...)
-	cmd.Dir = core.Str(w["cwd"])
-	sessions := agent.SessionKeys()
-	for _, pair := range cmd.Environ() {
-		key, _, _ := strings.Cut(pair, "=")
-		if strings.HasPrefix(key, "HERDR_") || strings.HasPrefix(key, "GIT_") || slices.Contains(sessions, key) || key == "RKIT_LAUNCH_TERMINAL" || key == "RKIT_RUN_DIR" || key == "RKIT_ASSIGNMENT_ID" || key == "RKIT_WORKER_ID" {
-			continue
-		}
-		cmd.Env = append(cmd.Env, pair)
-	}
-	for key, value := range env {
-		cmd.Env = append(cmd.Env, key+"="+value)
-	}
-	cmd.Env = append(cmd.Env, "RKIT_ROLE="+core.Str(route["role"]))
 	cmd.Stdin = strings.NewReader(prompt)
 	var out, diagnostic boundedOutput
 	cmd.Stdout, cmd.Stderr = &out, &diagnostic
@@ -72,31 +56,55 @@ func RunMetered(ctx context.Context, route object, dir, repo string, w object, p
 	started := time.Now()
 	err = cmd.Run()
 	// Usage is observational only. Never write raw model output to the ledger.
-	usage := nativeUsage(kind, out.buf.Bytes(), out.overflow || err != nil)
+	usage := parseUsage(kind, out.buf.Bytes(), out.overflow || err != nil)
 	usage["duration_ms"] = time.Since(started).Milliseconds()
 	usage["kind"] = kind
 	_ = core.AppendEvent(ledger, "native.usage", "runtime", usage, 0600)
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
-	if out.overflow || !utf8.Valid(out.buf.Bytes()) {
+	return finalMessage(host.report, out, diagnostic, err)
+}
+
+func execEnv(inherited []string, kind, role string) ([]string, error) {
+	extra, err := PaneEnv(kind, true)
+	if err != nil {
+		return nil, err
+	}
+	removed := append(agent.SessionKeys(), "RKIT_LAUNCH_TERMINAL", "RKIT_RUN_DIR", "RKIT_ASSIGNMENT_ID", "RKIT_WORKER_ID")
+	var env []string
+	for _, pair := range inherited {
+		key, _, _ := strings.Cut(pair, "=")
+		if !strings.HasPrefix(key, "HERDR_") && !strings.HasPrefix(key, "GIT_") && !slices.Contains(removed, key) {
+			env = append(env, pair)
+		}
+	}
+	for key, value := range extra {
+		env = append(env, key+"="+value)
+	}
+	return append(env, "RKIT_ROLE="+role), nil
+}
+
+func finalMessage(report func([]byte) string, out, diagnostic boundedOutput, runErr error) (string, error) {
+	data := out.buf.Bytes()
+	if out.overflow || !utf8.Valid(data) {
 		return "", errors.New("Invalid or oversized agent output")
 	}
 	result := ""
-	if err == nil {
-		result = strings.TrimSpace(host.report(out.buf.Bytes()))
+	if runErr == nil {
+		result = strings.TrimSpace(report(data))
 	}
 	if result == "" {
 		if diagnostic.overflow {
 			return "", errors.New("Oversized agent diagnostic")
 		}
-		if classified := providerFailure(out.buf.Bytes(), diagnostic.buf.Bytes()); classified != nil {
-			return "", classified
+		if err := providerFailure(data, diagnostic.buf.Bytes()); err != nil {
+			return "", err
 		}
 	}
-	if err != nil {
+	if runErr != nil {
 		var exit *exec.ExitError
-		if errors.Is(err, syscall.EAGAIN) || (errors.As(err, &exit) && exit.ExitCode() == 75) {
+		if errors.Is(runErr, syscall.EAGAIN) || (errors.As(runErr, &exit) && exit.ExitCode() == 75) {
 			return "", ErrTemporary
 		}
 		return "", errors.New("Agent CLI failed. Check installation, authentication and role settings")

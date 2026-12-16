@@ -43,8 +43,8 @@ func TestCodexReviewShell(t *testing.T) {
 	defer cancel()
 	route := object{"kind": "codex", "role": "reviewer", "write": false}
 	w := object{"cwd": tree, "private_review_copy": true}
-	got, err := RunNative(ctx, route, dir, core.RealPath("../.."), w,
-		"Use the shell to run git hash-object probe.txt in this checkout. Return only the object ID. Do not edit files or delegate.")
+	got, err := Exec(ctx, route, dir, core.RealPath("../.."), w,
+		"Use the shell to run git hash-object probe.txt in this checkout. Return only the object ID. Do not edit files or delegate.", dir)
 	if err != nil {
 		t.Fatal(err)
 	}

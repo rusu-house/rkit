@@ -55,78 +55,17 @@ func layout(argv []string) int {
 	if has(action, "open", "check") && os.Getenv("HERDR_ENV") != "1" {
 		return fail(2, "Run inside Herdr (HERDR_ENV=1)")
 	}
-	task := parsed.Get("--task-id")
 	if has(action, "open", "close") && !parsed.Has("--task-id") {
 		return fail(2, "Missing --task-id")
 	}
+	required := func() error { return topic.CheckRequired(parsed) }
 	switch action {
 	case "open":
-		if !taskID.MatchString(task) {
-			return fail(2, "Task ID must match [a-z0-9-]{1,27}")
-		}
-		if strings.HasPrefix(task, "adhoc-") {
-			return fail(2, "The adhoc- prefix is reserved for manual sessions")
-		}
-		cwd, err := core.Absolute(parsed.Default("--cwd", "."))
-		if err != nil {
-			return fail(2, err)
-		}
-		if !core.IsDir(cwd) {
-			return fail(2, "Working directory "+cwd+" does not exist")
-		}
-		kind := parsed.Get("--agent")
-		if kind == "" {
-			local, err := config.Load()
-			if err != nil {
-				return fail(2, err)
-			}
-			kind = core.Str(config.Orchestrator(local)["agent"])
-		}
-		if err := topic.CheckRequired(parsed); err != nil {
-			return fail(2, err)
-		}
-		result, err := openTask(task, kind, cwd, parsed)
-		if err != nil {
-			return fail(1, "Cannot open task: "+err.Error())
-		}
-		return emit(result, false)
+		return layoutOpen(parsed, required)
 	case "close":
-		dir := core.Str(ledger(task)["run_dir"])
-		if dir == "" {
-			return fail(2, "Task "+task+" has no session record")
-		}
-		if err := topic.CheckRequired(parsed); err != nil {
-			return fail(2, err)
-		}
-		state := "completed"
-		if parsed.Has("--cancel") {
-			state = "cancelled"
-		}
-		updated, err := run.Update(dir, options{"--state": {state}, "--summary": {parsed.Get("--summary")}, "--actor": {"coordinator"}})
-		if err != nil {
-			return fail(2, err)
-		}
-		return emit(object{"task_id": task, "run_dir": dir, "state": updated["state"]}, false)
+		return layoutClose(parsed, required)
 	case "check":
-		all := ledgers()
-		if parsed.Has("--task-id") {
-			data := ledger(task)
-			if data == nil {
-				return fail(1, "Task "+task+" has no record")
-			}
-			all = []object{data}
-		}
-		result := []object{}
-		code := 0
-		for _, data := range all {
-			checked := checkTask(data)
-			if !has(core.Str(checked["verdict"]), "継続可能", "終了済み") {
-				code = 1
-			}
-			result = append(result, checked)
-		}
-		emit(result, true)
-		return code
+		return layoutCheck(parsed)
 	default:
 		result := []object{}
 		for _, data := range ledgers() {
@@ -134,6 +73,80 @@ func layout(argv []string) int {
 		}
 		return emit(result, false)
 	}
+}
+
+func layoutOpen(o args.Args, required func() error) int {
+	task := o.Get("--task-id")
+	if !taskID.MatchString(task) {
+		return fail(2, "Task ID must match [a-z0-9-]{1,27}")
+	}
+	if strings.HasPrefix(task, "adhoc-") {
+		return fail(2, "The adhoc- prefix is reserved for manual sessions")
+	}
+	cwd, err := core.Absolute(o.Default("--cwd", "."))
+	if err != nil {
+		return fail(2, err)
+	}
+	if !core.IsDir(cwd) {
+		return fail(2, "Working directory "+cwd+" does not exist")
+	}
+	kind := o.Get("--agent")
+	if kind == "" {
+		local, err := config.Load()
+		if err != nil {
+			return fail(2, err)
+		}
+		kind = core.Str(config.Orchestrator(local)["agent"])
+	}
+	if err := required(); err != nil {
+		return fail(2, err)
+	}
+	result, err := openTask(task, kind, cwd, o)
+	if err != nil {
+		return fail(1, "Cannot open task: "+err.Error())
+	}
+	return emit(result, false)
+}
+
+func layoutClose(o args.Args, required func() error) int {
+	task := o.Get("--task-id")
+	dir := core.Str(ledger(task)["run_dir"])
+	if dir == "" {
+		return fail(2, "Task "+task+" has no session record")
+	}
+	if err := required(); err != nil {
+		return fail(2, err)
+	}
+	state := "completed"
+	if o.Has("--cancel") {
+		state = "cancelled"
+	}
+	updated, err := run.Update(dir, options{"--state": {state}, "--summary": {o.Get("--summary")}, "--actor": {"coordinator"}})
+	if err != nil {
+		return fail(2, err)
+	}
+	return emit(object{"task_id": task, "run_dir": dir, "state": updated["state"]}, false)
+}
+
+func layoutCheck(o args.Args) int {
+	tasks := ledgers()
+	if o.Has("--task-id") {
+		data := ledger(o.Get("--task-id"))
+		if data == nil {
+			return fail(1, "Task "+o.Get("--task-id")+" has no record")
+		}
+		tasks = []object{data}
+	}
+	result, code := []object{}, 0
+	for _, data := range tasks {
+		checked := checkTask(data)
+		if !has(core.Str(checked["verdict"]), "継続可能", "終了済み") {
+			code = 1
+		}
+		result = append(result, checked)
+	}
+	emit(result, true)
+	return code
 }
 func openTask(task, kind, cwd string, o args.Args) (object, error) {
 	if err := config.Require(kind); err != nil {
@@ -262,15 +275,10 @@ func checkTask(data object) object {
 		}
 	}
 	id := core.Obj(data["coordinator"])
-	state, actual := lookup(panes, "pane_id", id["pane_id"])
-	if state == "present" {
-		if core.Truth(id["terminal_id"]) && actual["terminal_id"] != id["terminal_id"] {
-			state = "replaced"
-		} else if !core.Truth(actual["agent"]) {
-			state = "no-agent"
-		}
-	}
-	items := []object{{"what": "coordinator", "id": id["pane_id"], "state": state}}
+	coordinator := paneState(panes, id["pane_id"], func(pane object) bool {
+		return !core.Truth(id["terminal_id"]) || pane["terminal_id"] == id["terminal_id"]
+	})
+	items := []object{{"what": "coordinator", "id": id["pane_id"], "state": coordinator}}
 	for _, raw := range core.Array(data["tabs"]) {
 		tab := core.Obj(raw)
 		state, actual := lookup(tabs, "tab_id", tab["tab_id"])
@@ -281,27 +289,7 @@ func checkTask(data object) object {
 	}
 	open := 0
 	for _, assignment := range core.Array(data["assignments"]) {
-		dir := core.Str(core.Obj(assignment)["run_dir"])
-		item := object{"what": "run " + filepath.Base(dir), "id": dir, "state": "unreadable"}
-		if s, err := run.Status(dir); err == nil {
-			if run.Terminal(s["state"]) {
-				item["state"] = "done:" + core.Str(s["state"])
-			} else {
-				worker := core.Obj(s["worker"])
-				observed, pane := lookup(panes, "pane_id", worker["pane_id"])
-				if !core.Truth(worker["pane_id"]) {
-					observed = "absent"
-				}
-				if observed == "present" {
-					if core.Truth(worker["name"]) && pane["display_agent"] != nil && pane["display_agent"] != "wk:"+core.Str(worker["name"]) {
-						observed = "replaced"
-					} else if !core.Truth(pane["agent"]) {
-						observed = "no-agent"
-					}
-				}
-				item["state"], item["run_state"], item["pane_id"] = observed, s["state"], worker["pane_id"]
-			}
-		}
+		item := checkAssignment(core.Str(core.Obj(assignment)["run_dir"]), panes)
 		if !strings.HasPrefix(core.Str(item["state"]), "done:") {
 			open++
 		}
@@ -312,6 +300,44 @@ func checkTask(data object) object {
 		s, _ := run.Status(dir)
 		finished = run.Terminal(s["state"])
 	}
+	return object{"task_id": data["task_id"], "verdict": taskVerdict(items, open == 0 && (finished || coordinator != "present")), "items": items}
+}
+
+func paneState(panes []any, id any, same func(pane object) bool) string {
+	state, pane := lookup(panes, "pane_id", id)
+	switch {
+	case state != "present":
+		return state
+	case !same(pane):
+		return "replaced"
+	case !core.Truth(pane["agent"]):
+		return "no-agent"
+	}
+	return state
+}
+
+func checkAssignment(dir string, panes []any) object {
+	item := object{"what": "run " + filepath.Base(dir), "id": dir, "state": "unreadable"}
+	s, err := run.Status(dir)
+	if err != nil {
+		return item
+	}
+	if run.Terminal(s["state"]) {
+		item["state"] = "done:" + core.Str(s["state"])
+		return item
+	}
+	w := core.Obj(s["worker"])
+	state := "absent"
+	if core.Truth(w["pane_id"]) {
+		state = paneState(panes, w["pane_id"], func(pane object) bool {
+			return !core.Truth(w["name"]) || pane["display_agent"] == nil || pane["display_agent"] == "wk:"+core.Str(w["name"])
+		})
+	}
+	item["state"], item["run_state"], item["pane_id"] = state, s["state"], w["pane_id"]
+	return item
+}
+
+func taskVerdict(items []object, ended bool) string {
 	unknown, recover := false, false
 	for _, item := range items {
 		if item["informational"] != true {
@@ -319,14 +345,13 @@ func checkTask(data object) object {
 			recover = recover || has(core.Str(item["state"]), "absent", "replaced", "no-agent")
 		}
 	}
-	verdict := "継続可能"
 	switch {
 	case unknown:
-		verdict = "不明"
-	case open == 0 && (finished || state != "present"):
-		verdict = "終了済み"
+		return "不明"
+	case ended:
+		return "終了済み"
 	case recover:
-		verdict = "要復旧"
+		return "要復旧"
 	}
-	return object{"task_id": data["task_id"], "verdict": verdict, "items": items}
+	return "継続可能"
 }

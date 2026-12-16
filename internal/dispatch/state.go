@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -26,7 +27,7 @@ func pickedUp(s object, assignment any) bool {
 }
 func dispatchable(s object) error {
 	if !has(core.Str(s["state"]), "queued", "running", "waiting") && !(s["state"] == "blocked" && unread(core.Obj(s["worker"]))) {
-		return fmt.Errorf("%w %s", ErrNotAssignable, fallback(s["state"], "unknown"))
+		return fmt.Errorf("%w %s", ErrNotAssignable, cmp.Or(core.Str(s["state"]), "unknown"))
 	}
 	return nil
 }
@@ -77,7 +78,7 @@ func liveWriter(dir, target string) (string, error) {
 			return "", err
 		}
 		if core.Within(target, held) || core.Within(held, target) {
-			return fallback(w["name"], filepath.Base(other)), nil
+			return cmp.Or(core.Str(w["name"]), filepath.Base(other)), nil
 		}
 	}
 	return "", nil
@@ -112,9 +113,9 @@ func (r request) reserve(meta, before, w object) error {
 		}
 	}
 	route := core.Obj(w["routing"])
-	summary := fallback(r.Get("--reserve-summary"), fallback(route["reserve_summary"], "reserving {role} attempt {attempt}"))
+	summary := cmp.Or(r.Get("--reserve-summary"), core.Str(route["reserve_summary"]), "reserving {role} attempt {attempt}")
 	summary = strings.NewReplacer("{role}", r.role, "{attempt}", fmt.Sprint(core.Int(before["attempt"], 0)+1)).Replace(summary)
-	next := fallback(route["reserve_next_action"], "start the worker and check its acceptance criteria")
+	next := cmp.Or(core.Str(route["reserve_next_action"]), "start the worker and check its acceptance criteria")
 	guard, err := stateLock(r.dir)
 	if err != nil {
 		return err

@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -31,7 +32,7 @@ func get(kind, target string) (object, error) {
 }
 
 func recordedTerminal(worker object) string {
-	return fallback(worker["terminal_id"], core.Str(core.Obj(worker["preview_binding"])["terminal_id"]))
+	return cmp.Or(core.Str(worker["terminal_id"]), core.Str(core.Obj(worker["preview_binding"])["terminal_id"]))
 }
 
 func lookup(items []any, key string, id any) (string, object) {

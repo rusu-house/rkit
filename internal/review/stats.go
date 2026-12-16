@@ -158,7 +158,7 @@ func (t *teamStats) add(l *ledger) {
 		if rv.dir == "" {
 			continue
 		}
-		usage := run.NativeMetrics(rv.dir)
+		usage := run.ExecUsage(rv.dir)
 		calls, _ := usage["native_calls"].(int)
 		seat.Calls += calls
 		seat.Duration.add(usage["native_duration_ms"])

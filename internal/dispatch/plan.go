@@ -67,105 +67,14 @@ func exclusive(a, b workload) bool {
 }
 
 func estimatePlan(data []byte, measured run.Overhead) (object, error) {
-	var p batchEstimate
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&p); err != nil || decoder.Decode(new(any)) != io.EOF {
-		return nil, errors.New("Expected a single JSON scheduling request")
+	p, err := decodePlan(data)
+	if err != nil {
+		return nil, err
 	}
-	if p.Limit == 0 {
-		p.Limit = 3
-	}
-	if len(p.Tasks) == 0 || len(p.Tasks) > 128 || p.Limit < 1 || p.Limit > 8 {
-		return nil, errors.New("Specify 1..128 tasks and a limit of 1..8")
-	}
-	for _, cost := range []*int{p.Startup, p.Merge} {
-		if cost != nil && (*cost < 0 || *cost > 86400) {
-			return nil, errors.New("Overhead must be between 0 and 86400 seconds")
-		}
-	}
-	source := object{}
-	for _, cost := range []struct {
-		key      string
-		given    **int
-		measured *int
-	}{{"startup_seconds", &p.Startup, measured.Startup}, {"merge_seconds", &p.Merge, measured.Merge}} {
-		switch {
-		case *cost.given != nil:
-			source[cost.key] = "given"
-		case cost.measured != nil:
-			*cost.given = cost.measured
-			source[cost.key] = "measured"
-		default:
-			source[cost.key] = "unknown"
-		}
-	}
-	ids := map[string]bool{}
-	sequential := 0
-	known := true
-	for _, t := range p.Tasks {
-		if strings.TrimSpace(t.ID) == "" || ids[t.ID] || t.Seconds < 0 || t.Seconds > 86400 {
-			return nil, errors.New("Each task needs a unique ID and 0..86400 seconds")
-		}
-		ids[t.ID] = true
-		known = known && t.Seconds > 0
-		sequential += t.Seconds
-		for i, k := range t.Resources {
-			if strings.TrimSpace(k) == "" || strings.HasPrefix(k, "/") || strings.Contains(k, "\\") || path.Clean(k) != k || k == ".." || strings.HasPrefix(k, "../") {
-				return nil, fmt.Errorf("Use a canonical relative resource for %s", t.ID)
-			}
-			t.Resources[i] = strings.ToLower(k)
-		}
-	}
-	for _, t := range p.Tasks {
-		for _, id := range t.After {
-			if !ids[id] {
-				return nil, fmt.Errorf("Unknown dependency %s", id)
-			}
-		}
-	}
-	// Longest ready task stays local. Every extra seat must pay for itself
-	// including startup and the coordinator's serial briefing and integration time.
-	slices.SortStableFunc(p.Tasks, func(a, b workload) int { return b.Seconds - a.Seconds })
-	done := map[string]bool{}
-	waves := []object{}
-	elapsed, extra := 0, 0
-	for len(done) < len(p.Tasks) {
-		var group []workload
-		wall := 0
-		for _, t := range p.Tasks {
-			if done[t.ID] || len(group) == p.Limit || slices.ContainsFunc(t.After, func(k string) bool { return !done[k] }) {
-				continue
-			}
-			if len(group) == 0 {
-				group = append(group, t)
-				wall = t.Seconds
-				continue
-			}
-			if p.Startup == nil || p.Merge == nil || slices.ContainsFunc(group, func(prev workload) bool { return exclusive(t, prev) }) {
-				continue
-			}
-			next := max(wall, t.Seconds+*p.Startup)
-			if next-wall+*p.Merge >= t.Seconds {
-				continue
-			}
-			wall = next
-			group = append(group, t)
-		}
-		if len(group) == 0 {
-			return nil, errors.New("Cyclic dependencies")
-		}
-		var delegated = []string{}
-		for i, t := range group {
-			done[t.ID] = true
-			if i != 0 {
-				delegated = append(delegated, t.ID)
-				wall += *p.Merge
-				extra++
-			}
-		}
-		waves = append(waves, object{"local": group[0].ID, "parallel": delegated})
-		elapsed += wall
+	source := p.fillOverhead(measured)
+	waves, elapsed, extra, err := p.schedule()
+	if err != nil {
+		return nil, err
 	}
 	out := object{"waves": waves, "extra_agents": extra, "direct_seconds": nil, "estimated_seconds": nil, "saved_seconds": nil, "overhead_known": p.Startup != nil && p.Merge != nil,
 		"startup_seconds": nil, "merge_seconds": nil, "overhead_source": source}
@@ -178,10 +87,116 @@ func estimatePlan(data []byte, measured run.Overhead) (object, error) {
 	if source["startup_seconds"] != "given" || source["merge_seconds"] != "given" {
 		out["measured_runs"] = object{"days": int(run.OverheadWindow / (24 * time.Hour)), "startup": measured.StartupSamples, "merge": measured.MergeSamples}
 	}
-	if known {
-		out["direct_seconds"] = sequential
-		out["estimated_seconds"] = elapsed
-		out["saved_seconds"] = sequential - elapsed
+	sequential := 0
+	for _, t := range p.Tasks {
+		if t.Seconds == 0 {
+			return out, nil
+		}
+		sequential += t.Seconds
 	}
+	out["direct_seconds"] = sequential
+	out["estimated_seconds"] = elapsed
+	out["saved_seconds"] = sequential - elapsed
 	return out, nil
+}
+
+func decodePlan(data []byte) (batchEstimate, error) {
+	var p batchEstimate
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&p); err != nil || decoder.Decode(new(any)) != io.EOF {
+		return p, errors.New("Expected a single JSON scheduling request")
+	}
+	if p.Limit == 0 {
+		p.Limit = 3
+	}
+	if len(p.Tasks) == 0 || len(p.Tasks) > 128 || p.Limit < 1 || p.Limit > 8 {
+		return p, errors.New("Specify 1..128 tasks and a limit of 1..8")
+	}
+	for _, cost := range []*int{p.Startup, p.Merge} {
+		if cost != nil && (*cost < 0 || *cost > 86400) {
+			return p, errors.New("Overhead must be between 0 and 86400 seconds")
+		}
+	}
+	ids := map[string]bool{}
+	for _, t := range p.Tasks {
+		if strings.TrimSpace(t.ID) == "" || ids[t.ID] || t.Seconds < 0 || t.Seconds > 86400 {
+			return p, errors.New("Each task needs a unique ID and 0..86400 seconds")
+		}
+		ids[t.ID] = true
+		for i, k := range t.Resources {
+			if strings.TrimSpace(k) == "" || strings.HasPrefix(k, "/") || strings.Contains(k, "\\") || path.Clean(k) != k || k == ".." || strings.HasPrefix(k, "../") {
+				return p, fmt.Errorf("Use a canonical relative resource for %s", t.ID)
+			}
+			t.Resources[i] = strings.ToLower(k)
+		}
+	}
+	for _, t := range p.Tasks {
+		for _, id := range t.After {
+			if !ids[id] {
+				return p, fmt.Errorf("Unknown dependency %s", id)
+			}
+		}
+	}
+	return p, nil
+}
+
+// fillOverhead prefers costs supplied with the plan over measured ones.
+func (p *batchEstimate) fillOverhead(measured run.Overhead) object {
+	choose := func(given **int, measured *int) string {
+		switch {
+		case *given != nil:
+			return "given"
+		case measured != nil:
+			*given = measured
+			return "measured"
+		}
+		return "unknown"
+	}
+	return object{"startup_seconds": choose(&p.Startup, measured.Startup), "merge_seconds": choose(&p.Merge, measured.Merge)}
+}
+
+func (p batchEstimate) schedule() (waves []object, elapsed, extra int, err error) {
+	slices.SortStableFunc(p.Tasks, func(a, b workload) int { return b.Seconds - a.Seconds })
+	done := map[string]bool{}
+	for len(done) < len(p.Tasks) {
+		group, wall := p.nextWave(done)
+		if len(group) == 0 {
+			return nil, 0, 0, errors.New("Cyclic dependencies")
+		}
+		delegated := []string{}
+		for _, t := range group[1:] {
+			delegated = append(delegated, t.ID)
+			wall += *p.Merge
+		}
+		for _, t := range group {
+			done[t.ID] = true
+		}
+		waves = append(waves, object{"local": group[0].ID, "parallel": delegated})
+		elapsed += wall
+		extra += len(delegated)
+	}
+	return waves, elapsed, extra, nil
+}
+
+// Longest ready task stays local. Every extra seat must pay for itself
+// including startup and the coordinator's serial briefing and integration time.
+func (p batchEstimate) nextWave(done map[string]bool) (group []workload, wall int) {
+	for _, t := range p.Tasks {
+		if done[t.ID] || len(group) == p.Limit || slices.ContainsFunc(t.After, func(k string) bool { return !done[k] }) {
+			continue
+		}
+		if len(group) == 0 {
+			group, wall = []workload{t}, t.Seconds
+			continue
+		}
+		if p.Startup == nil || p.Merge == nil || slices.ContainsFunc(group, func(prev workload) bool { return exclusive(t, prev) }) {
+			continue
+		}
+		next := max(wall, t.Seconds+*p.Startup)
+		if next-wall+*p.Merge < t.Seconds {
+			group, wall = append(group, t), next
+		}
+	}
+	return group, wall
 }

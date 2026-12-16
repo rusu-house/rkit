@@ -144,9 +144,8 @@ func (s site) docsCheck(command, repo, head, defaultBase string) bool {
 	if !ok {
 		return false
 	}
-	get := func(args ...string) string { return value(s.cwd, args...) }
 	if base == "" {
-		base = get("config", "--get", "branch."+s.branch+".gh-merge-base")
+		base = value(s.cwd, "config", "--get", "branch."+s.branch+".gh-merge-base")
 	}
 	ref := defaultBase
 	if base != "" {
@@ -155,10 +154,17 @@ func (s site) docsCheck(command, repo, head, defaultBase string) bool {
 	if ref == "" {
 		return false
 	}
-	from := get("rev-parse", "--verify", ref+"^{commit}")
+	from := value(s.cwd, "rev-parse", "--verify", ref+"^{commit}")
 	if from == "" || !DocumentsOnly(s.cwd, from, head) {
 		return false
 	}
+	return s.plainDestination(repo, actual) && s.remoteMatches(repo, base, from, head)
+}
+
+// plainDestination reports whether the command sends only this branch, and
+// only to the repository under review.
+func (s site) plainDestination(repo, actual string) bool {
+	get := func(args ...string) string { return value(s.cwd, args...) }
 	if s.verb == "git push" && s.source == "HEAD" {
 		switch get("config", "--get", "push.default") {
 		case "", "simple", "current", "upstream":
@@ -174,25 +180,27 @@ func (s site) docsCheck(command, repo, head, defaultBase string) bool {
 	if get("remote") != "origin" || len(strings.Fields(get("remote", "get-url", "--push", "--all", "origin"))) != 1 || os.Getenv("GH_REPO") != "" || os.Getenv("GH_HOST") != "" {
 		return false
 	}
-	if s.verb == "gh pr create" {
-		if actual == "" {
-			actual = get("branch", "--show-current")
-		}
-		resolved := get("config", "--get", "remote.origin.gh-resolved")
-		if actual != s.branch || resolved != "" && resolved != "base" && !strings.EqualFold(resolved, repo) {
-			return false
-		}
+	if s.verb != "gh pr create" {
+		return true
 	}
+	if actual == "" {
+		actual = get("branch", "--show-current")
+	}
+	resolved := get("config", "--get", "remote.origin.gh-resolved")
+	return actual == s.branch && (resolved == "" || resolved == "base" || strings.EqualFold(resolved, repo))
+}
+
+func (s site) remoteMatches(repo, base, from, head string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "gh", "api", "graphql", "-f", "query="+refsQuery, "-F", "owner={owner}", "-F", "repo={repo}", "-f", "base=refs/heads/"+base, "-f", "head=refs/heads/"+s.branch)
 	cmd.Dir = s.cwd
-	out, e := cmd.Output()
-	if e != nil {
+	out, err := cmd.Output()
+	if err != nil {
 		return false
 	}
-	raw, e := core.DecodeJSON(out)
-	if e != nil {
+	raw, err := core.DecodeJSON(out)
+	if err != nil {
 		return false
 	}
 	remote := core.Obj(core.Obj(core.Obj(raw)["data"])["repository"])

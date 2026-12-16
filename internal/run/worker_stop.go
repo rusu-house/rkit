@@ -1,7 +1,6 @@
 package run
 
 import (
-	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -77,9 +76,7 @@ func (h workerHook) recordStop(s object) (stopResult, error) {
 }
 
 func (h workerHook) finishWork(s object, report, path string) (stopResult, error) {
-	var stop stopResult
-	blocked := s["state"] == "blocked"
-	settled := blocked && core.IsFile(path) && s["lease_owner"] != h.actor
+	settled := s["state"] == "blocked" && core.IsFile(path) && s["lease_owner"] != h.actor
 	contract := h.role != "ci-manager"
 	stated := result{value: "unstated"}
 	if contract {
@@ -87,65 +84,91 @@ func (h workerHook) finishWork(s object, report, path string) (stopResult, error
 	}
 	key := OutcomeKey(s)
 	early := contract && report != "" && stated.value == "unstated" && s["state"] == "running"
-	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(strings.TrimSpace(report))))
-	last := core.Obj(s["stop_continued"])
-	repeated := last["key"] == key && last["report"] == digest
-	if n := continued(s, key); early && n < continueLimit && !repeated {
-		s["stop_continued"] = object{"key": key, "count": n + 1, "report": digest}
-		s["outcome_prompted"] = key
-		core.ComponentFired("worker-stop", "early-stop", filepath.Base(h.dir), "on")
-		if err := save(h.dir, s); err != nil {
-			return stop, err
+	if early {
+		if rejected, err := h.continueWork(s, key, report); rejected || err != nil {
+			return stopResult{rejected: rejected}, err
 		}
-		r, _ := Spec(h.dir)
-		fmt.Fprintln(os.Stderr, continuation(n+1, paths(r["acceptance_criteria"])))
-		return stopResult{rejected: true}, nil
 	}
 	_, hasEvidence := s["report_evidence"]
 	unreported := report == "" && (!core.IsFile(path) || core.Obj(s["followup_request"])["outcome"] == "received" && !hasEvidence)
-	malformed := !unreported && !early && contract && report != "" && !stated.complete() && s["outcome_prompted"] != key
-	if (unreported || malformed) && !core.Truth(h.data["stop_hook_active"]) && core.Int(s["stop_rejected"], -1) != rev(s) {
-		rule, message := "no-report", "止まる前に最終報告を送る。"
-		if malformed {
-			rule, message = "report-format", stated.prompt()
-			s["outcome_prompted"] = key
-		} else if contract {
-			message += " " + reportFormat
-		}
-		core.ComponentFired("worker-stop", rule, filepath.Base(h.dir), "on")
-		s["stop_rejected"] = rev(s)
-		if err := save(h.dir, s); err != nil {
-			return stop, err
-		}
-		fmt.Fprintln(os.Stderr, message)
-		return stopResult{rejected: true}, nil
+	malformed := !early && contract && report != "" && !stated.complete() && s["outcome_prompted"] != key
+	retried := core.Truth(h.data["stop_hook_active"]) || core.Int(s["stop_rejected"], -1) == rev(s)
+	switch {
+	case malformed && !retried:
+		s["outcome_prompted"] = key
+		return h.rejectStop(s, "report-format", stated.prompt())
+	case unreported && !retried:
+		return h.rejectStop(s, "no-report", h.reportRequest())
 	}
 	delete(s, "stop_rejected")
 	if unreported {
 		if err := replaceReport(h.dir, "# Worker report\n\nThe worker attempted to stop without a final report.\n"); err != nil {
-			return stop, err
+			return stopResult{}, err
 		}
 		s["report_evidence"] = "report.md"
 	}
 	evidence := evidencePath(h.dir, s, report)
-	previous := core.Obj(s["outcome"])
+	keep := h.recordOutcome(s, stated, report != "")
+	if settled && keep {
+		if err := save(h.dir, s); err != nil {
+			return stopResult{}, err
+		}
+		return stopResult{added: report != "" && reportNotice(h.dir, s, evidence)}, nil
+	}
+	if err := h.handoff(s, stated, keep, report != ""); err != nil {
+		return stopResult{}, err
+	}
+	return stopResult{changed: true, added: reportNotice(h.dir, s, evidence)}, nil
+}
+
+// continueWork sends a worker back when its message ended the turn without a
+// result. The same message twice, or too many of them, is accepted as a stop.
+func (h workerHook) continueWork(s object, key, report string) (bool, error) {
+	digest := core.Digest(strings.TrimSpace(report))
+	last := core.Obj(s["stop_continued"])
+	n := continued(s, key)
+	if n >= continueLimit || last["key"] == key && last["report"] == digest {
+		return false, nil
+	}
+	s["stop_continued"] = object{"key": key, "count": n + 1, "report": digest}
+	s["outcome_prompted"] = key
+	core.ComponentFired("worker-stop", "early-stop", filepath.Base(h.dir), "on")
+	if err := save(h.dir, s); err != nil {
+		return false, err
+	}
+	r, _ := Spec(h.dir)
+	fmt.Fprintln(os.Stderr, continuation(n+1, paths(r["acceptance_criteria"])))
+	return true, nil
+}
+
+func (h workerHook) reportRequest() string {
+	message := "止まる前に最終報告を送る。"
+	if h.role == "ci-manager" {
+		return message
+	}
+	return message + " " + reportFormat
+}
+
+func (h workerHook) rejectStop(s object, rule, message string) (stopResult, error) {
+	core.ComponentFired("worker-stop", rule, filepath.Base(h.dir), "on")
+	s["stop_rejected"] = rev(s)
+	if err := save(h.dir, s); err != nil {
+		return stopResult{}, err
+	}
+	fmt.Fprintln(os.Stderr, message)
+	return stopResult{rejected: true}, nil
+}
+
+// recordOutcome reports whether an earlier blocked state should stay as it is.
+func (h workerHook) recordOutcome(s object, stated result, reported bool) bool {
+	key, previous := OutcomeKey(s), core.Obj(s["outcome"])
 	restated := previous["key"] == key && previous["value"] != "unstated"
-	record := contract && (!blocked || report != "")
-	keep := blocked && (!record || stated.value == "unstated" && !restated)
+	blocked := s["state"] == "blocked"
+	record := h.role != "ci-manager" && (!blocked || reported)
 	if record {
 		s["outcome"] = object{"value": stated.value, "complete": stated.complete(), "key": key, "fields": stated.fields}
 	}
-	if settled && keep {
-		if err := save(h.dir, s); err != nil {
-			return stop, err
-		}
-		stop.added = report != "" && reportNotice(h.dir, s, evidence)
-		return stop, nil
-	}
-	if err := h.handoff(s, stated, keep, report != ""); err != nil {
-		return stop, err
-	}
-	return stopResult{changed: true, added: reportNotice(h.dir, s, evidence)}, nil
+	return blocked && (!record || stated.value == "unstated" && !restated)
 }
 
 func (h workerHook) handoff(s object, stated result, keep, reported bool) error {

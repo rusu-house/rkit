@@ -97,67 +97,14 @@ func callerError(err error) error {
 }
 
 func start(a args.Args) error {
-	var req request
-	if a.Has("--herdr") && (a.Has("--native") || a.Has("--external")) {
-		return refuse("Choose one review mode: --herdr, --external or --native")
-	}
-	req.native = a.Has("--native") || !a.Has("--herdr") && !a.Has("--external") && !a.Has("--coordinator-pane")
-	if req.native {
-		if a.Has("--external") || a.Has("--coordinator-pane") {
-			return refuse("--native conflicts with --external and --coordinator-pane")
-		}
-		if err := nativeCoordinator(); err != nil {
-			return err
-		}
-	}
-	if a.Has("--focus") {
-		for _, s := range strings.Split(a.Get("--focus"), ",") {
-			focus := strings.TrimSpace(s)
-			if focus != "read" && focus != "run" {
-				return refuse("--focus must be read or run, got %q", focus)
-			}
-			req.focus = append(req.focus, focus)
-		}
-	}
-	var err error
-	if a.Has("--context") {
-		req.context, err = readText(a.Get("--context"))
-		if err != nil {
-			return err
-		}
-	}
-	req.diff, err = diffRange(a, false)
-	if err != nil {
-		return err
-	}
-	if len(a.Values["--reviewer"]) > 1 {
-		return refuse("Specify --reviewer once or use --full for all reviewers")
-	}
-	if a.Has("--reviewer") && a.Has("--full") {
-		return refuse("--full conflicts with --reviewer")
-	}
-	req.human, err = Assess(req.cwd, req.target, req.head)
+	req, err := newRequest(a)
 	if err != nil {
 		return err
 	}
 	self := !a.Has("--reviewer") && !a.Has("--full") && DocumentsOnly(req.cwd, req.fork, req.head)
 	if req.focus != nil || !self {
-		selectors := a.Values["--reviewer"]
-		if !a.Has("--reviewer") && !a.Has("--full") && req.focus == nil && req.native {
-			req.team, err = selectTeam(req.diff, req.human)
-		} else {
-			req.team, err = config.ReviewTeam(selectors, req.human["required"] == false)
-		}
-		if err != nil {
-			return callerError(err)
-		}
-		if req.focus == nil {
-			for range req.team {
-				req.focus = append(req.focus, "read")
-			}
-		}
-		if len(req.focus) != len(req.team) {
-			return refuse("Received %d focus values for %d reviewers. Pass one comma-separated value per reviewer in order.", len(req.focus), len(req.team))
+		if err := req.pickTeam(a); err != nil {
+			return err
 		}
 	}
 	if self {
@@ -190,6 +137,71 @@ func start(a args.Args) error {
 		return err
 	}
 	return req.launch(parent)
+}
+
+func newRequest(a args.Args) (request, error) {
+	var req request
+	if a.Has("--herdr") && (a.Has("--native") || a.Has("--external")) {
+		return req, refuse("Choose one review mode: --herdr, --external or --native")
+	}
+	req.native = a.Has("--native") || !a.Has("--herdr") && !a.Has("--external") && !a.Has("--coordinator-pane")
+	if req.native {
+		if a.Has("--external") || a.Has("--coordinator-pane") {
+			return req, refuse("--native conflicts with --external and --coordinator-pane")
+		}
+		if err := nativeCoordinator(); err != nil {
+			return req, err
+		}
+	}
+	if a.Has("--focus") {
+		for _, s := range strings.Split(a.Get("--focus"), ",") {
+			focus := strings.TrimSpace(s)
+			if focus != "read" && focus != "run" {
+				return req, refuse("--focus must be read or run, got %q", focus)
+			}
+			req.focus = append(req.focus, focus)
+		}
+	}
+	var err error
+	if a.Has("--context") {
+		req.context, err = readText(a.Get("--context"))
+		if err != nil {
+			return req, err
+		}
+	}
+	req.diff, err = diffRange(a, false)
+	if err != nil {
+		return req, err
+	}
+	if len(a.Values["--reviewer"]) > 1 {
+		return req, refuse("Specify --reviewer once or use --full for all reviewers")
+	}
+	if a.Has("--reviewer") && a.Has("--full") {
+		return req, refuse("--full conflicts with --reviewer")
+	}
+	req.human, err = Assess(req.cwd, req.target, req.head)
+	return req, err
+}
+
+func (q *request) pickTeam(a args.Args) error {
+	var err error
+	if !a.Has("--reviewer") && !a.Has("--full") && q.focus == nil && q.native {
+		q.team, err = selectTeam(q.diff, q.human)
+	} else {
+		q.team, err = config.ReviewTeam(a.Values["--reviewer"], q.human["required"] == false)
+	}
+	if err != nil {
+		return callerError(err)
+	}
+	if q.focus == nil {
+		for range q.team {
+			q.focus = append(q.focus, "read")
+		}
+	}
+	if len(q.focus) != len(q.team) {
+		return refuse("Received %d focus values for %d reviewers. Pass one comma-separated value per reviewer in order.", len(q.focus), len(q.team))
+	}
+	return nil
 }
 
 // An unfinished review of this exact range keeps every requested seat,
