@@ -63,9 +63,10 @@ func ForShip(cwd, branch, base, head, repo, context string, human object) (strin
 	return r.dir, r.close(head)
 }
 
-// asked reports whether this review was requested with the same instructions.
+// asked reports whether this review had the same instructions and started no
+// later than the change does.
 func (r reviewRun) asked(q request) bool {
-	return r.spec["cwd"] == q.cwd && r.trigger["native"] == true && r.trigger["context_sha256"] == q.contextHash()
+	return r.spec["cwd"] == q.cwd && ancestor(q.cwd, core.Str(r.trigger["base_sha"]), q.fork) && r.trigger["native"] == true && r.trigger["context_sha256"] == q.contextHash()
 }
 
 // advance collects missing reports, asks again about new commits and closes

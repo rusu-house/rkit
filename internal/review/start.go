@@ -3,7 +3,6 @@ package review
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -207,8 +206,4 @@ func (q request) create() (string, error) {
 		return "", err
 	}
 	return q.parent()
-}
-
-func diffCommand(from, to string) string {
-	return fmt.Sprintf("git diff %s..%s", core.Clip(from, 12), core.Clip(to, 12))
 }

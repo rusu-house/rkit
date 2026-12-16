@@ -1,7 +1,6 @@
 package review
 
 import (
-	"bytes"
 	"fmt"
 	"path/filepath"
 	"rkit/internal/core"
@@ -29,26 +28,7 @@ func (r reviewRun) saveCoverage(request object, head string) error {
 	return core.AtomicJSON(filepath.Join(r.dir, requestsFile), object{"requests": requests, "finished": finished})
 }
 
-// A renamed native review can follow the checked-out branch only when
-// the original ref is gone and the entire review history is still present.
-func (r reviewRun) branch() string {
-	old := core.Str(r.trigger["branch"])
-	cwd := core.Str(r.spec["cwd"])
-	if old == "" || cwd == "" || r.trigger["native"] != true || value(cwd, "rev-parse", "--verify", "--quiet", "refs/heads/"+old) != "" {
-		return old
-	}
-	name := value(cwd, "branch", "--show-current")
-	head := value(cwd, "rev-parse", "HEAD")
-	if name == "" || !ancestor(cwd, core.Str(r.trigger["head"]), head) {
-		return old
-	}
-	for _, v := range core.Array(read(r.dir, requestsFile)["requests"]) {
-		if !ancestor(cwd, core.Str(core.Obj(v)["head"]), head) {
-			return old
-		}
-	}
-	return name
-}
+func (r reviewRun) branch() string { return core.Str(r.trigger["branch"]) }
 
 func (r reviewRun) tip() string {
 	return value(core.Str(r.spec["cwd"]), "rev-parse", "--verify", "--quiet", "refs/heads/"+r.branch()+"^{commit}")
@@ -122,8 +102,8 @@ func (r reviewRun) covered() string {
 	return start
 }
 
-// covers reports whether the reviewed commits still describe head. Merging the
-// base changes the commit but not the diff, so it needs no new review.
+// covers reports whether head adds nothing to the reviewed commits. Merging the
+// base changes the commit, but needs no new review unless there were conflicts.
 func (r reviewRun) covers(head string) bool {
 	cwd, done := core.Str(r.spec["cwd"]), r.covered()
 	if done == head {
@@ -132,13 +112,8 @@ func (r reviewRun) covers(head string) bool {
 	if !ancestor(cwd, done, head) {
 		return false
 	}
-	base := core.Str(r.trigger["base"])
-	reviewed, err := Diff(cwd, value(cwd, "merge-base", base, done), done)
-	if err != nil || len(reviewed) == 0 {
-		return false
-	}
-	current, err := Diff(cwd, value(cwd, "merge-base", base, head), head)
-	return err == nil && bytes.Equal(reviewed, current)
+	added, err := git(cwd, changes(done, r.mergedBase(done, head), head)...)
+	return err == nil && len(added) == 0
 }
 
 func (r reviewRun) completed() bool { return read(r.dir, "status.json")["state"] == "completed" }
@@ -165,12 +140,8 @@ func laterReview(a, b reviewRun) bool {
 func countedFrom(root, cwd, branch, head, base string) (reviewRun, int) {
 	var latest reviewRun
 	done := 0
-	for _, r := range repositoryReviews(root) {
-		start := core.Str(r.trigger["head"])
-		if !ancestor(cwd, start, head) || r.merged(cwd, reviewedHead(r.dir, r.trigger), base) {
-			continue
-		}
-		if r.trigger["branch"] != branch && (r.spec["cwd"] != cwd || ancestor(cwd, start, base) || r.branch() != branch) {
+	for _, r := range branchReviews(root, branch) {
+		if !ancestor(cwd, core.Str(r.trigger["head"]), head) || r.merged(cwd, reviewedHead(r.dir, r.trigger), base) {
 			continue
 		}
 		most := 0

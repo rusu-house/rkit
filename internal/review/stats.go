@@ -51,7 +51,7 @@ func collect(root, since string) object {
 		default:
 			reviews["open"]++
 		}
-		l := r.build()
+		l := r.recorded()
 		if size := len(l.Reviewers); size > 0 {
 			if teams[size] == nil {
 				teams[size] = &teamStats{Slots: make([]slotStats, size)}

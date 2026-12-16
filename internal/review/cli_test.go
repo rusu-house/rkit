@@ -222,10 +222,13 @@ func TestReviewCLI(t *testing.T) {
 	if msg := s.review(t, 1, "rereview", parent); !strings.Contains(msg, "dispose") {
 		t.Fatal(msg)
 	}
-	if msg := s.review(t, 1, "dispose", parent, "claude-R1", "missing", "--fixed", "1234567"); !strings.Contains(msg, "missing") || core.IsFile(filepath.Join(parent, ledgerFile)) {
+	if msg := s.review(t, 1, "dispose", parent, "claude-R1", "missing", "--deferred", "later"); !strings.Contains(msg, "missing") || core.IsFile(filepath.Join(parent, ledgerFile)) {
 		t.Fatal(msg)
 	}
 	if msg := s.review(t, 0, "findings", parent, "--markdown"); !strings.Contains(msg, "claude-R1") {
+		t.Fatal(msg)
+	}
+	if msg := s.review(t, 1, "dispose", parent, "claude-R1", "--fixed", first); !strings.Contains(msg, "not a later commit") {
 		t.Fatal(msg)
 	}
 	fixed := s.commit(t, "fixed")

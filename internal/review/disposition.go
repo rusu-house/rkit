@@ -101,7 +101,7 @@ func (r reviewRun) dispose(a args.Args) error {
 		if value == "" {
 			return errors.New("Missing commit, reason, or issue URL")
 		}
-		if kind == "fixed" && r.trigger["native"] == true {
+		if kind == "fixed" {
 			value = resolveFix(core.Str(r.spec["cwd"]), value)
 			if value == "" {
 				return errors.New("Specify a unique commit SHA for --fixed")

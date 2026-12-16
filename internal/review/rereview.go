@@ -15,8 +15,8 @@ import (
 
 type recheck struct {
 	reviewer
-	round                    int
-	since, head, diff, table string
+	round                          int
+	since, base, head, diff, table string
 }
 
 // rechecks asks only the reviewers who still have something open. When everyone
@@ -67,7 +67,8 @@ func (r reviewRun) rechecks(head string) ([]recheck, error) {
 	}
 	for _, rv := range l.Reviewers {
 		if from, ok := since[rv.ID]; ok && named[rv.ID] {
-			wanted = append(wanted, recheck{rv, len(rv.Rounds) + 1, from, head, diffCommand(from, head), l.table(rv.ID)})
+			base := r.mergedBase(from, head)
+			wanted = append(wanted, recheck{rv, len(rv.Rounds) + 1, from, base, head, diffCommand(from, base, head), l.table(rv.ID)})
 		}
 	}
 	return wanted, nil
@@ -196,7 +197,7 @@ func (c recheck) ask(cwd, branch, path, note string, record func(string) error) 
 		if err != nil {
 			return nil, err
 		}
-		next["review_since"] = c.since
+		next["review_since"], next["review_base"] = c.since, c.base
 		// A pending request must always have a durable coverage record.
 		// An interrupted preparation without a report cannot establish coverage.
 		if err = record(core.Str(next["report_header"])); err != nil {
