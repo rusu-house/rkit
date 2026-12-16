@@ -26,7 +26,9 @@ while IFS= read -r line; do
 done
 test -n "$header"
 test -n "$patch"
-head=$(GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git rev-parse HEAD)
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+test -z "$(git status --porcelain)"
+head=$(git rev-parse HEAD)
 case "$0" in
  */claude)
    if test -f "$HOME/transient" && ! test -f "$HOME/retried"; then
@@ -93,24 +95,22 @@ func TestNativeReview(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		t.Cleanup(func() {
-			kept, _ := filepath.Glob(filepath.Join(filepath.Dir(dir), "replaced-*"))
-			for _, path := range kept {
-				_ = os.Chmod(path, 0700)
-				_ = os.Chmod(filepath.Join(path, "target/mod"), 0700)
-			}
-		})
 	}
 	checkout := core.Str(core.Obj(left[0])["checkout"])
 	write(t, filepath.Join(checkout, "extra.go"), "package extra")
 	write(t, filepath.Join(checkout, "sample.txt"), "edited by the reviewer\n")
 	readOnly(checkout)
 	s.review(t, 0, "retry", parent)
-	if _, err := os.Stat(filepath.Join(checkout, "extra.go")); !os.IsNotExist(err) {
-		t.Fatal("reused the review checkout:", err)
-	}
-	if data, err := os.ReadFile(filepath.Join(checkout, "sample.txt")); err != nil || string(data) != "change\n" {
-		t.Fatalf("reused the review checkout: %q, %v", data, err)
+	for _, v := range core.Array(started["reviewers"]) {
+		dir := core.Str(core.Obj(v)["run_dir"])
+		for _, name := range []string{"checkout", "home", "cache"} {
+			if _, err := os.Lstat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+				t.Fatal("left review workspace", name, err)
+			}
+		}
+		if !core.IsFile(filepath.Join(dir, "report.md")) {
+			t.Fatal("removed the report")
+		}
 	}
 	if len(pending()) != 0 {
 		t.Fatal("still pending")
@@ -118,9 +118,6 @@ func TestNativeReview(t *testing.T) {
 	if data, err := os.ReadFile(filepath.Join(s.root, "claude-count")); err != nil || string(data) != "run\n" {
 		t.Fatal("replayed successful slot", string(data), err)
 	}
-	lead := core.Str(core.Obj(core.Array(started["reviewers"])[0])["checkout"])
-	write(t, filepath.Join(lead, "generated.txt"), "left by the reviewer")
-	readOnly(lead)
 	write(t, filepath.Join(s.repo, "generated.txt"), "generated\n")
 	s.git(t, "add", "generated.txt")
 	head := s.commit(t, "changed again")

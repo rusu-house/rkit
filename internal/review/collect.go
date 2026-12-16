@@ -2,8 +2,10 @@ package review
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -91,7 +93,7 @@ func (r reviewRun) collectNative(ctx context.Context, header string) error {
 	trigger := maps.Clone(r.trigger)
 	trigger["head"] = w["head"]
 	tree := filepath.Join(r.dir, "checkout")
-	if err := os.Rename(tree, filepath.Join(r.dir, "replaced-"+time.Now().UTC().Format("20060102T150405.000000000"))); err != nil && !os.IsNotExist(err) {
+	if err := removeTree(tree); err != nil {
 		return err
 	}
 	if err := dispatch.ReviewCheckout(core.Str(r.spec["cwd"]), tree, trigger); err != nil {
@@ -114,7 +116,37 @@ func (r reviewRun) collectNative(ctx context.Context, header string) error {
 	if err = r.acceptReport(w, report); err != nil {
 		return err
 	}
-	return r.complete("Independent review received", []string{"report.md"})
+	if err := r.complete("Independent review received", []string{"report.md"}); err != nil {
+		return err
+	}
+	r.removeWorkspace()
+	return nil
+}
+
+// removeWorkspace keeps the report and the session record. The next round makes
+// a new checkout.
+func (r reviewRun) removeWorkspace() {
+	tree := filepath.Join(r.dir, "checkout")
+	for _, path := range []string{tree, filepath.Join(r.dir, "home"), filepath.Join(r.dir, "cache"), worker.ReviewTemp(core.RealPath(tree))} {
+		if err := removeTree(path); err != nil {
+			fmt.Fprintf(os.Stderr, "Cannot remove %s: %v\n", path, err)
+		}
+	}
+}
+
+// removeTree also removes read-only directories, such as a Go module cache.
+func removeTree(path string) error {
+	err := os.RemoveAll(path)
+	if !errors.Is(err, fs.ErrPermission) {
+		return err
+	}
+	_ = filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			return os.Chmod(p, 0700)
+		}
+		return err
+	})
+	return os.RemoveAll(path)
 }
 
 func (r reviewRun) awaiting(s object, header string) error {

@@ -162,6 +162,11 @@ func writeProfile(home, base string, access []string) (string, error) {
 	return name, core.AtomicText(filepath.Join(home, name+".config.toml"), []byte(text))
 }
 
+// ReviewTemp is the private temporary directory for a review checkout.
+func ReviewTemp(tree string) string {
+	return filepath.Join(os.TempDir(), "rkit-review-"+fmt.Sprintf("%x", sha256.Sum256([]byte(tree)))[:16])
+}
+
 func (l launch) codexReview(args []string) ([]string, error) {
 	tree := l.roots[0]
 	git := filepath.Join(tree, ".git")
@@ -169,7 +174,7 @@ func (l launch) codexReview(args []string) ([]string, error) {
 	if err := os.MkdirAll(home, 0777); err != nil {
 		return nil, err
 	}
-	tmp := filepath.Join(os.TempDir(), "rkit-review-"+fmt.Sprintf("%x", sha256.Sum256([]byte(tree)))[:16])
+	tmp := ReviewTemp(tree)
 	if err := os.Mkdir(tmp, 0700); err != nil && !errors.Is(err, os.ErrExist) {
 		return nil, err
 	}
