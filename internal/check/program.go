@@ -23,8 +23,15 @@ func (r *runner) commands() ([]string, error) {
 }
 
 func (r *runner) program(args ...string) (outcome, error) {
+	return r.programEnv(nil, args...)
+}
+
+func (r *runner) programEnv(env []string, args ...string) (outcome, error) {
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Dir, cmd.Stdout, cmd.Stderr = r.root, r.out, r.stderr
+	if env != nil {
+		cmd.Env = append(os.Environ(), env...)
+	}
 	if err := cmd.Run(); err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
 			return fail, fmt.Errorf("%s not found. Install it and retry.", args[0])
@@ -79,8 +86,20 @@ func (r *runner) tests() (outcome, error) {
 }
 
 func (r *runner) pythonTests() (outcome, error) {
-	for _, dir := range []string{"evals/model-impact", "evals/decisions"} {
-		if result, err := r.program("python3", "-B", "-m", "unittest", "discover", "-s", dir); result != pass {
+	tests, err := filepath.Glob(filepath.Join(r.root, "evals", "*", "test_*.py"))
+	if err != nil {
+		return fail, err
+	}
+	dirs := []string{}
+	for _, test := range tests {
+		dir, _ := filepath.Rel(r.root, filepath.Dir(test))
+		if len(dirs) == 0 || dirs[len(dirs)-1] != dir {
+			dirs = append(dirs, dir)
+		}
+	}
+	env := []string{"RKIT_BIN=" + filepath.Join(r.root, binaryPath)}
+	for _, dir := range dirs {
+		if result, err := r.programEnv(env, "python3", "-B", "-m", "unittest", "discover", "-s", dir); result != pass {
 			return result, err
 		}
 	}
