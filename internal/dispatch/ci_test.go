@@ -3,11 +3,11 @@ package dispatch
 import (
 	"bytes"
 	"context"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"rkit/internal/core"
 	"rkit/internal/run"
+	"rkit/internal/testkit"
 	"strings"
 	"testing"
 	"time"
@@ -24,9 +24,7 @@ func TestCIDiagnosisHandoff(t *testing.T) {
 		t.Fatalf("build CLI: %v\n%s", err, data)
 	}
 	for name, body := range map[string]string{"herdr": fakeHerdr} {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0700); err != nil {
-			t.Fatal(err)
-		}
+		testkit.Command(t, filepath.Join(bin, name), body)
 	}
 	dir := filepath.Join(root, "runs", "ledger", "ci")
 	env := []string{"PATH=" + bin, "HOME=" + root, "RKIT_ROOT=" + root, "RKIT_STATE_DIR=" + root, "RKIT_RECEIPT_SECONDS=0", "RKIT_WORKER_REAP=off", "BIND=yes", "ACTIVITY=working"}

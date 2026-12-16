@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"rkit/internal/core"
+	"rkit/internal/testkit"
 )
 
 func stubAt(t *testing.T, path, script string) {
@@ -15,7 +16,15 @@ func stubAt(t *testing.T, path, script string) {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte("#!/bin/sh\nset -eu\n"+script+"\n"), 0700); err != nil {
+	testkit.Command(t, path, "#!/bin/sh\nset -eu\n"+script+"\n")
+}
+
+func unrelatedRkit(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("#!/bin/sh\necho called > \"$HOME/invoked\"; echo 'rkit 1.0.1'\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -28,7 +37,7 @@ func TestSetupRefusesUnrelatedBinary(t *testing.T) {
 		if onPath {
 			bin = filepath.Join(home, "rkit")
 		}
-		stubAt(t, bin, `echo called > "$HOME/invoked"; echo 'rkit 1.0.1'`)
+		unrelatedRkit(t, bin)
 		before := files(t, home)
 		for _, action := range []string{"setup", "install"} {
 			if code := Run(action, []string{"--agent", "codex"}); code == 0 {
@@ -109,7 +118,7 @@ esac`)
 func TestCheckoutRefusesOtherRkit(t *testing.T) {
 	home := isolatedHome(t)
 	bin := core.InstalledBin(home)
-	stubAt(t, bin, `echo invoked > "$HOME/invoked"`)
+	unrelatedRkit(t, bin)
 	for _, command := range []string{"rkit.sh", "uninstall.sh"} {
 		cmd := exec.Command(filepath.Join("..", "..", command), "test")
 		cmd.Env = []string{"HOME=" + home, "PATH=" + os.Getenv("PATH")}
@@ -123,7 +132,7 @@ func TestSetupRefusesUnknownBinary(t *testing.T) {
 	home := isolatedHome(t)
 	t.Setenv("PATH", home)
 	bin := core.InstalledBin(home)
-	stubAt(t, bin, `echo invoked > "$HOME/invoked"`)
+	unrelatedRkit(t, bin)
 	if err := checkBinary(home); err == nil || !strings.Contains(err.Error(), bin) || exists(filepath.Join(home, "invoked")) {
 		t.Fatal(err)
 	}

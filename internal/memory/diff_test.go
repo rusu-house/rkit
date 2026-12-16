@@ -4,15 +4,20 @@ import (
 	"os"
 	"path/filepath"
 	"rkit/internal/core"
+	"rkit/internal/testkit"
 	"testing"
 )
+
+func TestMain(m *testing.M) {
+	testkit.Isolate()
+	os.Exit(m.Run())
+}
 
 func isolateGitSettings(t *testing.T) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "config"))
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 }
 
 func TestAdviceDiff(t *testing.T) {

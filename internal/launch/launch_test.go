@@ -1,14 +1,21 @@
 package launch
 
 import (
+	"os"
 	"path/filepath"
 	"rkit/internal/agent"
 	"rkit/internal/config"
 	"rkit/internal/core"
+	"rkit/internal/testkit"
 	"slices"
 	"strings"
 	"testing"
 )
+
+func TestMain(m *testing.M) {
+	testkit.Isolate()
+	os.Exit(m.Run())
+}
 
 func TestAdapterLaunch(t *testing.T) {
 	t.Setenv("RKIT_FAKE_AGENT", "1")

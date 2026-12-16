@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"rkit/internal/args"
+	"rkit/internal/testkit"
 	"slices"
 	"strings"
 	"testing"
@@ -11,11 +12,12 @@ import (
 
 // Exercise the installed CLI surface without a project, agent, config or network.
 func TestPublicHelp(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
-	t.Setenv("PATH", root)
-	t.Setenv("RKIT_ROOT", filepath.Join(root, "missing"))
-	t.Setenv("RKIT_CONFIG", filepath.Join(root, "missing.json"))
-	t.Setenv("RKIT_STATE_DIR", filepath.Join(root, "state"))
+	testkit.Setenv(t, "PATH", root)
+	testkit.Setenv(t, "RKIT_ROOT", filepath.Join(root, "missing"))
+	testkit.Setenv(t, "RKIT_CONFIG", filepath.Join(root, "missing.json"))
+	testkit.Setenv(t, "RKIT_STATE_DIR", filepath.Join(root, "state"))
 	read := func(path string) string {
 		t.Helper()
 		argv := strings.Fields(path)
@@ -72,6 +74,7 @@ func TestPublicHelp(t *testing.T) {
 }
 
 func TestHelpPaths(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	for _, tc := range []struct{ path, contains string }{
 		{"worker start", "DIR --role ROLE"},

@@ -3,9 +3,9 @@ package main
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"rkit/internal/config"
+	"rkit/internal/testkit"
 	"strings"
 	"testing"
 )
@@ -24,7 +24,7 @@ func terminalFixture(t *testing.T) string {
 		"RKIT_POLL_SCALE": "0.001", "CLI": rkitBinary, "OWNER": "new",
 		"CODEX_THREAD_ID": "", "CLAUDE_CODE_SESSION_ID": "", "OLD": "", "TERM_ID": "", "LAUNCH_ONLY": "", "RKIT_PROBE_DIR": "",
 	} {
-		t.Setenv(k, v)
+		testkit.Setenv(t, k, v)
 	}
 	for name, script := range map[string]string{
 		"ps": `echo "$PPID 1"`,
@@ -72,10 +72,7 @@ exec "$CLI" inbox "$CODEX_HOME/job" list`,
 		"claude": `printf '%s %s' "${RKIT_LAZY_TERMINAL:-none}" "${RKIT_LAUNCH_TERMINAL:-none}"`,
 	} {
 		path := filepath.Join(dir, name)
-		if err := os.WriteFile(path, []byte("#!/bin/sh\nset -e\n"+script+"\n"), 0700); err != nil {
-			t.Fatal(err)
-		}
-		_ = exec.Command(path).Run()
+		testkit.Command(t, path, "#!/bin/sh\nset -e\n"+script+"\n")
 	}
 	writeHookFixture(t, dir, rkitBinary+" codex-hook")
 	return dir
@@ -105,6 +102,7 @@ func writeHookFixture(t *testing.T, dir, command string) string {
 }
 
 func TestResumeHerdr(t *testing.T) {
+	t.Parallel()
 	dir := terminalFixture(t)
 	job := filepath.Join(dir, "job")
 	call := func(code int, args ...string) result {
@@ -116,40 +114,41 @@ func TestResumeHerdr(t *testing.T) {
 		return got
 	}
 	call(0, "session", "init", job, "--run-id", "job", "--kind", "review", "--objective", "check", "--cwd", dir, "--session-id", "chat", "--coordinator-pane", "old")
-	t.Setenv("OWNER", "old")
-	t.Setenv("OLD", "old")
+	testkit.Setenv(t, "OWNER", "old")
+	testkit.Setenv(t, "OLD", "old")
 	call(0, "layout", "session", "bind", "chat")
-	t.Setenv("OWNER", "new")
-	t.Setenv("OLD", "moved")
+	testkit.Setenv(t, "OWNER", "new")
+	testkit.Setenv(t, "OLD", "moved")
 	resume := []string{"resume", "alias", "--agent", "codex"}
 	call(2, resume...)
 	// The owner moved to another pane and remains reachable.
-	t.Setenv("CODEX_THREAD_ID", "chat")
-	t.Setenv("OWNER", "detached")
+	testkit.Setenv(t, "CODEX_THREAD_ID", "chat")
+	testkit.Setenv(t, "OWNER", "detached")
 	call(0, "inbox", job, "list")
-	t.Setenv("OWNER", "new")
-	t.Setenv("HERDR_PANE_ID", "new")
-	t.Setenv("OLD", "offline")
+	testkit.Setenv(t, "OWNER", "new")
+	testkit.Setenv(t, "HERDR_PANE_ID", "new")
+	testkit.Setenv(t, "OLD", "offline")
 	call(2, resume...)
 	for _, state := range []string{"broken", "duplicate"} {
-		t.Setenv("OLD", state)
+		testkit.Setenv(t, "OLD", state)
 		call(2, resume...)
 	}
-	t.Setenv("OLD", "")
+	testkit.Setenv(t, "OLD", "")
 	if got := call(0, resume...); strings.TrimSpace(got.stdout) != "[]" {
 		t.Fatalf("resume: %+v", got)
 	}
 	// A tool invoked by the daemon can use the verified receipt alone.
-	t.Setenv("OWNER", "detached")
+	testkit.Setenv(t, "OWNER", "detached")
 	call(0, "inbox", job, "list")
-	t.Setenv("CODEX_THREAD_ID", "alias")
+	testkit.Setenv(t, "CODEX_THREAD_ID", "alias")
 	call(2, "inbox", job, "--session-id", "chat", "list")
-	t.Setenv("CODEX_THREAD_ID", "chat")
-	t.Setenv("TERM_ID", "reused")
+	testkit.Setenv(t, "CODEX_THREAD_ID", "chat")
+	testkit.Setenv(t, "TERM_ID", "reused")
 	call(2, "inbox", job, "list")
 }
 
 func TestResumeHerdrLazy(t *testing.T) {
+	t.Parallel()
 	dir := terminalFixture(t)
 	job := filepath.Join(dir, "job")
 	check := func(code int, args ...string) {
@@ -159,23 +158,24 @@ func TestResumeHerdrLazy(t *testing.T) {
 		}
 	}
 	check(0, "session", "init", job, "--run-id", "job", "--kind", "review", "--objective", "check", "--cwd", dir, "--session-id", "chat", "--coordinator-pane", "new")
-	t.Setenv("OWNER", "old")
-	t.Setenv("OLD", "old")
+	testkit.Setenv(t, "OWNER", "old")
+	testkit.Setenv(t, "OLD", "old")
 	check(0, "layout", "session", "bind", "chat")
-	t.Setenv("CODEX_THREAD_ID", "chat")
-	t.Setenv("RKIT_LAZY_TERMINAL", "1")
-	t.Setenv("OWNER", "new")
+	testkit.Setenv(t, "CODEX_THREAD_ID", "chat")
+	testkit.Setenv(t, "RKIT_LAZY_TERMINAL", "1")
+	testkit.Setenv(t, "OWNER", "new")
 	check(2, "inbox", job, "list")
-	t.Setenv("OLD", "")
-	t.Setenv("OWNER", "detached")
+	testkit.Setenv(t, "OLD", "")
+	testkit.Setenv(t, "OWNER", "detached")
 	check(2, "inbox", job, "list")
-	t.Setenv("OWNER", "new")
+	testkit.Setenv(t, "OWNER", "new")
 	check(0, "inbox", job, "list")
-	t.Setenv("CODEX_THREAD_ID", "another")
+	testkit.Setenv(t, "CODEX_THREAD_ID", "another")
 	check(2, "inbox", job, "--session-id", "chat", "list")
 }
 
 func TestLaunchTerminalScope(t *testing.T) {
+	t.Parallel()
 	dir := terminalFixture(t)
 	for _, tc := range []struct {
 		args []string
@@ -190,7 +190,7 @@ func TestLaunchTerminalScope(t *testing.T) {
 			t.Errorf("%q: %+v", tc.args, got)
 		}
 	}
-	t.Setenv("RKIT_ROLE", "reviewer")
+	testkit.Setenv(t, "RKIT_ROLE", "reviewer")
 	got := invoke(t, dir, rkitBinary, "", "launch", "--agent", "claude", "--resume", "chat")
 	if got.code != 0 || got.stdout != "1 none" {
 		t.Fatal(got)
@@ -198,9 +198,10 @@ func TestLaunchTerminalScope(t *testing.T) {
 }
 
 func TestLaunchChecksLocalHooksOnly(t *testing.T) {
+	t.Parallel()
 	dir := terminalFixture(t)
-	t.Setenv("LAUNCH_ONLY", "1")
-	t.Setenv("FAIL_PROBE", "1")
+	testkit.Setenv(t, "LAUNCH_ONLY", "1")
+	testkit.Setenv(t, "FAIL_PROBE", "1")
 	check := func(code int, calls string, args ...string) {
 		t.Helper()
 		got := invoke(t, dir, rkitBinary, "", args...)
@@ -213,7 +214,7 @@ func TestLaunchChecksLocalHooksOnly(t *testing.T) {
 	check(0, "launch\n", launch...)
 	check(2, "launch\nprobe\n", "doctor")
 	check(0, "launch\nprobe\nlaunch\n", launch...)
-	t.Setenv("FAIL_PROBE", "")
+	testkit.Setenv(t, "FAIL_PROBE", "")
 	const calls = "launch\nprobe\nlaunch\nprobe\n"
 	check(0, calls, "doctor", "--model", "test")
 	if _, err := os.Stat(filepath.Join(dir, "rkit/hooks-verified.json")); !os.IsNotExist(err) {
@@ -243,8 +244,9 @@ func TestLaunchChecksLocalHooksOnly(t *testing.T) {
 }
 
 func TestLaunchWithConfigOverrideAndCommentedApproval(t *testing.T) {
+	t.Parallel()
 	dir := terminalFixture(t)
-	t.Setenv("LAUNCH_ONLY", "1")
+	testkit.Setenv(t, "LAUNCH_ONLY", "1")
 	write := func(name, value string) string {
 		t.Helper()
 		path := filepath.Join(dir, name)

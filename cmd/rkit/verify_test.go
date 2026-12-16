@@ -6,16 +6,18 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"rkit/internal/testkit"
 	"slices"
 	"strings"
 	"testing"
 )
 
 func TestSessionVerification(t *testing.T) {
+	t.Parallel()
 	root := repo(t)
-	t.Setenv("RKIT_STATE_DIR", t.TempDir())
-	t.Setenv("HERDR_ENV", "0")
-	t.Setenv("CHECK_RESULT", "0")
+	testkit.Setenv(t, "RKIT_STATE_DIR", t.TempDir())
+	testkit.Setenv(t, "HERDR_ENV", "0")
+	testkit.Setenv(t, "CHECK_RESULT", "0")
 	git := func(args ...string) {
 		t.Helper()
 		cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
@@ -65,19 +67,19 @@ exit "$CHECK_RESULT"
 		t.Fatal("executed undeclared command")
 	}
 	test := func(code int) { t.Helper(); call(code, "verify", dir, "--", "./check", "two words") }
-	t.Setenv("RKIT_RUN_DIR", dir)
+	testkit.Setenv(t, "RKIT_RUN_DIR", dir)
 	test(1)
-	t.Setenv("RKIT_RUN_DIR", "")
+	testkit.Setenv(t, "RKIT_RUN_DIR", "")
 	test(0)
 	call(1, "done", dir, "missing second")
 	call(0, "verify", dir, "--", "git", "diff", "--check")
 	if out := call(0, "verify", dir); !strings.Contains(out, `"ready": true`) {
 		t.Fatal(out)
 	}
-	t.Setenv("CHECK_RESULT", "7")
+	testkit.Setenv(t, "CHECK_RESULT", "7")
 	test(7)
 	call(1, "done", dir, "failed rerun")
-	t.Setenv("CHECK_RESULT", "0")
+	testkit.Setenv(t, "CHECK_RESULT", "0")
 	test(0)
 	write("new-file", "new")
 	if out := call(10, "verify", dir); !strings.Contains(out, "stale") {
@@ -101,14 +103,15 @@ exit "$CHECK_RESULT"
 	dirty := call(0, "new", "mutating command", "--check", "./changes")
 	call(1, "verify", dirty, "--", "./changes")
 	call(1, "done", dirty, "worktree changed during check")
-	t.Setenv("CHECK_RESULT", "7")
+	testkit.Setenv(t, "CHECK_RESULT", "7")
 	call(7, "verify", dirty, "--", "./changes")
 	call(0, "cancel", dirty, "stop")
 }
 
 func TestVerificationScope(t *testing.T) {
+	t.Parallel()
 	root := repo(t)
-	t.Setenv("RKIT_STATE_DIR", t.TempDir())
+	testkit.Setenv(t, "RKIT_STATE_DIR", t.TempDir())
 	dir := filepath.Join(t.TempDir(), "scope")
 	call := func(cwd string, want int, args ...string) string {
 		t.Helper()
@@ -148,13 +151,14 @@ func TestVerificationScope(t *testing.T) {
 }
 
 func TestVerificationThroughSymlink(t *testing.T) {
+	t.Parallel()
 	root := repo(t)
 	link := filepath.Join(t.TempDir(), "link")
 	if err := os.Symlink(root, link); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("RKIT_STATE_DIR", t.TempDir())
-	t.Setenv("PWD", link)
+	testkit.Setenv(t, "RKIT_STATE_DIR", t.TempDir())
+	testkit.Setenv(t, "PWD", link)
 	run := func(argv ...string) string {
 		t.Helper()
 		got := invoke(t, link, rkitBinary, "", append([]string{"session"}, argv...)...)
@@ -184,6 +188,7 @@ func TestVerificationThroughSymlink(t *testing.T) {
 }
 
 func TestVerificationUsesActualFiles(t *testing.T) {
+	t.Parallel()
 	for _, nested := range []bool{false, true} {
 		name := "line-endings"
 		if nested {
@@ -191,7 +196,7 @@ func TestVerificationUsesActualFiles(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			root := repo(t)
-			t.Setenv("RKIT_STATE_DIR", t.TempDir())
+			testkit.Setenv(t, "RKIT_STATE_DIR", t.TempDir())
 			g := func(dir string, args ...string) {
 				t.Helper()
 				if _, err := git(dir, args...); err != nil {
@@ -245,10 +250,11 @@ func TestVerificationUsesActualFiles(t *testing.T) {
 }
 
 func TestVerificationUnstagedReplacement(t *testing.T) {
+	t.Parallel()
 	for _, paths := range [][2]string{{"config", "config/default"}, {"module/main", "module"}} {
 		t.Run(paths[0], func(t *testing.T) {
 			root := repo(t)
-			t.Setenv("RKIT_STATE_DIR", t.TempDir())
+			testkit.Setenv(t, "RKIT_STATE_DIR", t.TempDir())
 			write := func(path, content string) {
 				t.Helper()
 				p := filepath.Join(root, path)
@@ -308,9 +314,10 @@ func TestVerificationUnstagedReplacement(t *testing.T) {
 }
 
 func TestProjectVerification(t *testing.T) {
+	t.Parallel()
 	root := repo(t)
-	t.Setenv("RKIT_STATE_DIR", t.TempDir())
-	t.Setenv("HERDR_ENV", "0")
+	testkit.Setenv(t, "RKIT_STATE_DIR", t.TempDir())
+	testkit.Setenv(t, "HERDR_ENV", "0")
 	g := func(args ...string) {
 		t.Helper()
 		if _, err := git(root, args...); err != nil {
@@ -455,9 +462,10 @@ func TestProjectVerification(t *testing.T) {
 }
 
 func TestReportFields(t *testing.T) {
+	t.Parallel()
 	state := t.TempDir()
-	t.Setenv("RKIT_STATE_DIR", state)
-	t.Setenv("HERDR_ENV", "0")
+	testkit.Setenv(t, "RKIT_STATE_DIR", state)
+	testkit.Setenv(t, "HERDR_ENV", "0")
 	call := func(args ...string) string {
 		t.Helper()
 		got := invoke(t, state, rkitBinary, "", args...)
@@ -479,13 +487,13 @@ func TestReportFields(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Setenv("RKIT_RUN_DIR", dir)
-		t.Setenv("RKIT_ROLE", "implementer")
+		testkit.Setenv(t, "RKIT_RUN_DIR", dir)
+		testkit.Setenv(t, "RKIT_ROLE", "implementer")
 		if got := invoke(t, state, rkitBinary, string(data), "stop-run-guard"); got.code != code {
 			t.Fatal(event, got)
 		}
-		t.Setenv("RKIT_RUN_DIR", "")
-		t.Setenv("RKIT_ROLE", "")
+		testkit.Setenv(t, "RKIT_RUN_DIR", "")
+		testkit.Setenv(t, "RKIT_ROLE", "")
 	}
 	stop := func(name, report string) string {
 		t.Helper()

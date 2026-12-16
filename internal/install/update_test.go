@@ -9,6 +9,7 @@ import (
 
 	assets "rkit"
 	"rkit/internal/core"
+	"rkit/internal/testkit"
 )
 
 func TestPluginUpgradeToSharedAssets(t *testing.T) {
@@ -26,9 +27,7 @@ case "$*" in
   *) exit 1 ;;
 esac
 `
-	if err := os.WriteFile(filepath.Join(home, "claude"), []byte(stub), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testkit.Command(t, filepath.Join(home, "claude"), stub)
 	for _, version := range []string{"1.0.0", assets.Version} {
 		t.Setenv("INSTALLED_VERSION", version)
 		if err := (options{agent: "claude", plugin: true}).install(); err != nil {
@@ -46,11 +45,11 @@ func TestUpdateVerifiesRelease(t *testing.T) {
 	home, tmp := isolatedHome(t), t.TempDir()
 	write := func(path, body string) {
 		t.Helper()
-		if err := os.WriteFile(path, []byte(body), 0700); err != nil {
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	write(filepath.Join(home, "gh"), `#!/bin/sh
+	testkit.Command(t, filepath.Join(home, "gh"), `#!/bin/sh
 set -eu
 test "$GH_PROMPT_DISABLED" = 1
 case "$1 $2" in
