@@ -182,7 +182,8 @@ func (l launch) generate(path string) (object, error) {
 		}
 		guarded = append(guarded, filepath.Join(tree, ".git"))
 		cache = filepath.Join(filepath.Dir(tree), "cache")
-		_ = os.MkdirAll(cache, 0777)
+		env["CODEX_HOME"] = filepath.Join(cache, "codex-home")
+		_ = os.MkdirAll(str(env["CODEX_HOME"]), 0777)
 		source, project = l.roots[len(l.roots)-1], ""
 	case l.writer:
 		cache = cacheDir("cache")
