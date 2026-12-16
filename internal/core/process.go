@@ -32,9 +32,8 @@ func killTree(root int) error {
 			}
 		}
 	}
-	err := syscall.Kill(-root, syscall.SIGKILL)
-	for _, pid := range tree[1:] {
-		_ = syscall.Kill(pid, syscall.SIGKILL)
+	for i := len(tree) - 1; i > 0; i-- {
+		_ = syscall.Kill(tree[i], syscall.SIGKILL)
 	}
-	return err
+	return syscall.Kill(-root, syscall.SIGKILL)
 }
