@@ -21,12 +21,7 @@ type policy map[string][]string
 // Decode keys explicitly so duplicate, misspelled and null rules are rejected.
 func readPolicy(cwd, base string) (policy, error) {
 	bad := errors.New("Cannot read .rkit/review.json on the target branch")
-	path := policyFile
-	entry, err := git(cwd, "ls-tree", "-z", base, "--", path)
-	if err == nil && len(entry) == 0 {
-		path = ".ai-harness/review.json"
-		entry, err = git(cwd, "ls-tree", "-z", base, "--", path)
-	}
+	entry, err := git(cwd, "ls-tree", "-z", base, "--", policyFile)
 	if err != nil {
 		return nil, bad
 	}
@@ -36,7 +31,7 @@ func readPolicy(cwd, base string) (policy, error) {
 	if !bytes.HasPrefix(entry, []byte("100644 blob ")) {
 		return nil, bad
 	}
-	data, err := git(cwd, "cat-file", "blob", base+":"+path)
+	data, err := git(cwd, "cat-file", "blob", base+":"+policyFile)
 	if err != nil || !bytes.HasPrefix(bytes.TrimLeft(data, " \t\r\n"), []byte("{")) {
 		return nil, bad
 	}

@@ -26,7 +26,10 @@ func TestInterruptedSend(t *testing.T) {
 		c.Env = []string{"HOME=" + home, "RKIT_ROOT=" + home, "PATH=" + home, "HERDR_ENV=1"}
 		return c
 	}
-	for _, args := range [][]string{fixture(dir), start(dir)} {
+	for _, args := range [][]string{
+		{"run-state", "init", dir, "--run-id", "first", "--kind", "test", "--objective", "verify", "--cwd", "/tmp"},
+		{"run-state", "update", dir, "--state", "running", "--actor", "hook", "--summary", "started", "--expected-revision", "0", "--increment-attempt", "--worker-json", `{"name":"w","assignment_id":"a"}`},
+	} {
 		if out, err := command(args...).CombinedOutput(); err != nil {
 			t.Fatalf("%v: %s", err, out)
 		}

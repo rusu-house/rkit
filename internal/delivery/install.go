@@ -517,23 +517,12 @@ func (o options) install() error {
 	}
 	req := installation{options: o, home: home, share: share, binary: core.InstalledBin(home), cfg: cfg}
 	p := &plan{}
-	recorded := slices.Clone(manifest)
-	for _, name := range append(oldAssets, retiredAssets...) {
+	for _, name := range oldAssets {
 		if slices.Contains(manifest, name) || slices.Contains(req.retired, name) {
 			continue
 		}
 		if !fs.ValidPath(name) || (!strings.HasPrefix(name, "shared/") && !strings.HasPrefix(name, "claude/") && !strings.HasPrefix(name, ".claude-plugin/")) {
 			return errors.New("Invalid installed asset manifest")
-		}
-		// A source move does not retire the user's installed skills or rules.
-		if rel, ok := strings.CutPrefix(name, "claude/"); ok && slices.Contains(manifest, "shared/"+rel) {
-			if installed["codex"] && !slices.Contains(kinds, "codex") && strings.HasPrefix(rel, "rules/") {
-				// The previous AGENTS.md still points to this directory.
-				recorded = append(recorded, name)
-			} else if !o.remove {
-				p.remove(filepath.Join(share, name))
-			}
-			continue
 		}
 		req.retired = append(req.retired, name)
 	}
@@ -584,7 +573,7 @@ func (o options) install() error {
 	if len(installed) == 0 {
 		p.remove(profile)
 	} else {
-		record := object{"agents": keys(installed), "assets": recorded, "config": nil}
+		record := object{"agents": keys(installed), "assets": manifest, "config": nil}
 		if o.remove {
 			record["assets"] = previous["assets"]
 		}

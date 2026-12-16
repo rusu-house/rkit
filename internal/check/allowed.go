@@ -2,13 +2,13 @@ package check
 
 // Keep the exceptions tied to their original source snippets and reasons.
 const agentCommand = "Public command names, flags, and dispatch sites"
-const agentAsset = "Product assets and legacy migration paths"
-const agentStored = "Stored keys and defaults required to read older runs"
-const agentHook = "Product-specific hooks awaiting migration"
+const agentAsset = "Product assets"
+const agentStored = "Agent names stored in run records"
+const agentHook = "Product-specific hooks"
 const agentGuard = "Host sandbox policy used by pre-bash-guard"
 const agentExternal = "External name outside the adapter contract"
 const envExternal = "Environment variable defined by an external tool or OS"
-const envBeforeRule = "Legacy variable used by existing launch scripts"
+const envBeforeRule = "Variable named by its caller"
 
 var envExceptions = []envException{
 	{"CI", envExternal},
@@ -37,8 +37,7 @@ var envExceptions = []envException{
 	{"RANGE", envBeforeRule},
 }
 
-// These are migration exceptions for names already present in the Go CLI.
-// Scope each one to a file and spelling. The scan reports obsolete entries.
+// Scope each exception to a file and spelling. The scan reports obsolete entries.
 func agentExceptions() []agentException {
 	var entries []agentException
 	allow := func(path, why string, texts ...string) {
@@ -51,10 +50,8 @@ func agentExceptions() []agentException {
 	allow("internal/agents/policy", agentGuard, "CLAUDE_CODE_TMPDIR", "claude-%d")
 	allow("internal/agents/secrets", agentExternal, "~/.claude", "~/.codex", "ANTHROPIC_API_KEY", "OPENAI_API_KEY")
 	allow("internal/delivery/install", agentCommand, "--with-claude-plugin")
-	allow("internal/delivery/install", agentStored, `"codex"`)
 	allow("internal/dispatch/prompt", agentAsset, "claude/hooks")
 	allow("internal/delivery/install", agentAsset, "claude/", ".claude-plugin/")
-	allow("internal/delivery/retired", agentAsset, "claude/")
 	allow("internal/hooks/signal_rules", agentExternal, "claude codex", "Another Claude session")
 	allow("internal/pr/land_check", agentExternal, "CLAUDE_CODE_TMPDIR", "@anthropic-ai/sandbox-runtime")
 	allow("internal/review/docs", agentAsset, "claude.md", "claude.local.md")

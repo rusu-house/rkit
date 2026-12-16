@@ -321,7 +321,7 @@ func (o options) stageBundle(stage, learn string) (*component, []string) {
 		}
 		skill, _, _ := strings.Cut(rel, "/")
 		names[skill] = true
-		data := []byte(strings.ReplaceAll(string(bundled(name)), legacyLearnings, learn))
+		data := []byte(strings.ReplaceAll(string(bundled(name)), defaultLearnings, learn))
 		if err := stageFile(filepath.Join(stage, rel), data, false); err != nil {
 			c.skip("place_failed", "Cannot stage bundled skills: "+err.Error())
 			return c, nil

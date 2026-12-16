@@ -21,7 +21,7 @@ func terminalFixture(t *testing.T) string {
 	for k, v := range map[string]string{
 		"HOME": dir, "PATH": dir, "CODEX_HOME": dir, "RKIT_STATE_DIR": dir,
 		"HERDR_ENV": "1", "HERDR_PANE_ID": "retired", "HERDR_WORKSPACE_ID": "old",
-		"RKIT_POLL_SCALE": "0.001", "CLI": candidate, "OWNER": "new",
+		"RKIT_POLL_SCALE": "0.001", "CLI": rkitBinary, "OWNER": "new",
 		"CODEX_THREAD_ID": "", "CLAUDE_CODE_SESSION_ID": "", "OLD": "", "TERM_ID": "", "LAUNCH_ONLY": "", "RKIT_PROBE_DIR": "",
 	} {
 		t.Setenv(k, v)
@@ -77,7 +77,7 @@ exec "$CLI" inbox "$CODEX_HOME/job" list`,
 		}
 		_ = exec.Command(path).Run()
 	}
-	writeHookFixture(t, dir, candidate+" codex-hook")
+	writeHookFixture(t, dir, rkitBinary+" codex-hook")
 	return dir
 }
 
@@ -109,7 +109,7 @@ func TestResumeHerdr(t *testing.T) {
 	job := filepath.Join(dir, "job")
 	call := func(code int, args ...string) result {
 		t.Helper()
-		got := invoke(t, dir, candidate, "", args...)
+		got := invoke(t, dir, rkitBinary, "", args...)
 		if got.code != code {
 			t.Fatalf("%v: %+v", args, got)
 		}
@@ -154,7 +154,7 @@ func TestResumeHerdrLazy(t *testing.T) {
 	job := filepath.Join(dir, "job")
 	check := func(code int, args ...string) {
 		t.Helper()
-		if got := invoke(t, dir, candidate, "", args...); got.code != code {
+		if got := invoke(t, dir, rkitBinary, "", args...); got.code != code {
 			t.Fatalf("%v: %+v", args, got)
 		}
 	}
@@ -185,13 +185,13 @@ func TestLaunchTerminalScope(t *testing.T) {
 		{[]string{"--resume", "chat", "--remote", "server"}, "none none"},
 		{[]string{"--resume", "chat"}, `none {"`},
 	} {
-		got := invoke(t, dir, candidate, "", append([]string{"launch", "--agent", "claude"}, tc.args...)...)
+		got := invoke(t, dir, rkitBinary, "", append([]string{"launch", "--agent", "claude"}, tc.args...)...)
 		if got.code != 0 || !strings.HasPrefix(got.stdout, tc.want) {
 			t.Errorf("%q: %+v", tc.args, got)
 		}
 	}
 	t.Setenv("RKIT_ROLE", "reviewer")
-	got := invoke(t, dir, candidate, "", "launch", "--agent", "claude", "--resume", "chat")
+	got := invoke(t, dir, rkitBinary, "", "launch", "--agent", "claude", "--resume", "chat")
 	if got.code != 0 || got.stdout != "1 none" {
 		t.Fatal(got)
 	}
@@ -203,7 +203,7 @@ func TestLaunchChecksLocalHooksOnly(t *testing.T) {
 	t.Setenv("FAIL_PROBE", "1")
 	check := func(code int, calls string, args ...string) {
 		t.Helper()
-		got := invoke(t, dir, candidate, "", args...)
+		got := invoke(t, dir, rkitBinary, "", args...)
 		b, err := os.ReadFile(filepath.Join(dir, "calls"))
 		if got.code != code || err != nil || string(b) != calls {
 			t.Fatalf("%v: %+v, calls=%q err=%v", args, got, b, err)
@@ -255,15 +255,15 @@ func TestLaunchWithConfigOverrideAndCommentedApproval(t *testing.T) {
 	}
 	active := write("active.json", `{"orchestrator":"codex"}`)
 	fallback := write("fallback.json", `{"orchestrator":"codex"}`)
-	trust := writeHookFixture(t, dir, candidate+" codex-hook "+fallback)
+	trust := writeHookFixture(t, dir, rkitBinary+" codex-hook "+fallback)
 	trust = strings.ReplaceAll(trust, `"sha256:`, "'sha256:")
 	trust = strings.ReplaceAll(trust, "\"\n", "' # approved\n")
 	write("config.toml", trust+"enabled = true # active\n")
-	if got := invoke(t, dir, candidate, "", "--config", active); got.code != 0 {
+	if got := invoke(t, dir, rkitBinary, "", "--config", active); got.code != 0 {
 		t.Fatal(got)
 	}
 	write("config.toml", trust+"enabled = false # disabled\n")
-	if got := invoke(t, dir, candidate, "", "--config", active); got.code != 2 {
+	if got := invoke(t, dir, rkitBinary, "", "--config", active); got.code != 2 {
 		t.Fatal(got)
 	}
 }

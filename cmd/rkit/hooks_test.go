@@ -69,7 +69,7 @@ func onlyHook(t *testing.T, event, matcher, name string) pluginHook {
 func installed(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
-	data, err := os.ReadFile(candidate)
+	data, err := os.ReadFile(rkitBinary)
 	if err != nil {
 		t.Fatal(err)
 	}

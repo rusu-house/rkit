@@ -19,15 +19,14 @@ type result struct {
 	code           int
 }
 
-// The reference executable is opt-in. Go unit tests need no Rust toolchain.
-var candidate string
+var rkitBinary string
 
 func TestMain(m *testing.M) {
 	// A test invoked from a Git hook must never stage changes in the caller's index,
 	// and tests must not read the caller's Git configuration or rkit state.
 	for _, kv := range os.Environ() {
 		key, _, _ := strings.Cut(kv, "=")
-		if strings.HasPrefix(key, "GIT_") || (strings.HasPrefix(key, "RKIT_") && key != "RKIT_REFERENCE") || key == "XDG_CONFIG_HOME" || key == "XDG_STATE_HOME" {
+		if strings.HasPrefix(key, "GIT_") || strings.HasPrefix(key, "RKIT_") || key == "XDG_CONFIG_HOME" || key == "XDG_STATE_HOME" {
 			os.Unsetenv(key)
 		}
 	}
@@ -39,8 +38,8 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
-	candidate = filepath.Join(dir, "rkit-go")
-	cmd := exec.Command("go", "build", "-o", candidate, ".")
+	rkitBinary = filepath.Join(dir, "rkit")
+	cmd := exec.Command("go", "build", "-o", rkitBinary, ".")
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	code := 1
 	if cmd.Run() == nil {
@@ -69,18 +68,6 @@ func invoke(t *testing.T, dir, bin, stdin string, args ...string) result {
 	return result{stdout.String(), stderr.String(), cmd.ProcessState.ExitCode()}
 }
 
-func compare(t *testing.T, dir, input string, args ...string) result {
-	t.Helper()
-	got := invoke(t, dir, candidate, input, args...)
-	if ref := os.Getenv("RKIT_REFERENCE"); ref != "" {
-		want := invoke(t, dir, ref, input, args...)
-		if !sameResult(want, got) {
-			t.Fatalf("%v %q\nRust: %v\nGo: %v", args, input, want, got)
-		}
-	}
-	return got
-}
-
 func repo(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -107,14 +94,14 @@ func TestStatusline(t *testing.T) {
 		`{"workspace":{"current_dir":""},"model":{"display_name":""}}`,
 		`{"context_window":{"used_percentage":1e400}}`,
 	} {
-		compare(t, dir, input, "statusline")
+		invoke(t, dir, rkitBinary, input, "statusline")
 	}
 	for _, path := range []string{"./.", "a/.", "a/b/..", "./a//./.", "a/../."} {
-		compare(t, dir, fmt.Sprintf(`{"cwd":%q}`, path), "statusline")
+		invoke(t, dir, rkitBinary, fmt.Sprintf(`{"cwd":%q}`, path), "statusline")
 	}
 	for _, p := range []float64{-1, 0, 10.5, 69.99, 70, 79, 80, 89.9, 90, 99, 100, 125} {
 		input := fmt.Sprintf(`{"context_window":{"used_percentage":%[1]v},"cost":{"total_cost_usd":1.239},"rate_limits":{"five_hour":{"used_percentage":%[1]v},"seven_day":{"used_percentage":%[1]v}}}`, p)
-		compare(t, dir, input, "statusline")
+		invoke(t, dir, rkitBinary, input, "statusline")
 	}
 }
 
@@ -133,7 +120,7 @@ func TestFingerprint(t *testing.T) {
 	dir := repo(t)
 	check := func() string {
 		t.Helper()
-		got := compare(t, dir, "", "review-gate", "fingerprint", "--cwd="+dir)
+		got := invoke(t, dir, rkitBinary, "", "review-gate", "fingerprint", "--cwd="+dir)
 		digest, err := review.Fingerprint(dir)
 		if err != nil || got.code != 0 || digest+"\n" != got.stdout || len(digest) != 64 {
 			t.Fatalf("native result %q %v, CLI %v", digest, err, got)
@@ -174,18 +161,18 @@ func TestFingerprint(t *testing.T) {
 		{"--cwd", dir, "--expect", modified}, {"--expect=" + clean}, {"--cwd", "/nonexistent"},
 		{"--unknown"}, {"--cwd"}, {"extra"}, {"--help"}, {"--expect="},
 	} {
-		compare(t, dir, "", append([]string{"review-gate", "fingerprint"}, args...)...)
+		invoke(t, dir, rkitBinary, "", append([]string{"review-gate", "fingerprint"}, args...)...)
 	}
 }
 
 func TestRegistry(t *testing.T) {
 	dir := t.TempDir()
-	help := invoke(t, dir, candidate, "", "--help")
+	help := invoke(t, dir, rkitBinary, "", "--help")
 	if help.code != 0 || help.stderr != "" || !strings.Contains(help.stdout, "session new") || strings.Contains(help.stdout, "run-state") || strings.Contains(help.stdout, "pre-bash-guard") {
 		t.Fatal(help)
 	}
 	for _, args := range [][]string{{"--version"}, {"unknown-command"}} {
-		got := compare(t, dir, "", args...)
+		got := invoke(t, dir, rkitBinary, "", args...)
 		want := 0
 		if args[0] == "unknown-command" {
 			want = 2
@@ -205,20 +192,13 @@ func TestRegistry(t *testing.T) {
 		}
 		seen[c.name] = true
 		if c.policy&skipAdvisor != 0 {
-			if got := compare(t, dir, "{}", c.name); got != (result{}) {
+			if got := invoke(t, dir, rkitBinary, "{}", c.name); got != (result{}) {
 				t.Fatalf("%s: %v", c.name, got)
 			}
 		}
 	}
 }
 
-func sameResult(a, b result) bool { return a == b }
-
-func TestExitCodeMatters(t *testing.T) {
-	if sameResult(result{code: 0}, result{code: 2}) {
-		t.Fatal("exit status mismatch went undetected")
-	}
-}
 func TestCommandSurface(t *testing.T) {
 	// The public names and order are observable by shell completions and tooling.
 	const want = `launch setup install update uninstall
@@ -229,15 +209,9 @@ dispatch-worker herdr-layout rkit-config codex-hook codex-ready claude-channel
 advisor advisor-hook mcp-read-gate worker-write-gate worker-tools
 land review-gate post-pr-created resume-runs pr-watch
 resume config session inbox worker review pr layout doctor memory`
-	got := invoke(t, t.TempDir(), candidate, "", "--list-commands")
+	got := invoke(t, t.TempDir(), rkitBinary, "", "--list-commands")
 	if got.code != 0 || got.stderr != "" || got.stdout != strings.Join(strings.Fields(want), "\n")+"\n" {
 		t.Fatalf("unexpected command surface: %+v", got)
-	}
-	if ref := os.Getenv("RKIT_REFERENCE"); ref != "" {
-		legacy := invoke(t, t.TempDir(), ref, "", "--list-commands")
-		if legacy.code != 0 || legacy.stdout == "" || !strings.HasPrefix(got.stdout, strings.Replace(legacy.stdout, "harness-config\n", "rkit-config\n", 1)) {
-			t.Fatalf("legacy command list changed: %+v", legacy)
-		}
 	}
 	for _, name := range strings.Fields(got.stdout) {
 		if lookup(name).run == nil {
@@ -249,36 +223,24 @@ resume config session inbox worker review pr layout doctor memory`
 // No executable from the developer's PATH is reachable, even on lookup failure.
 func TestImplicitLaunch(t *testing.T) {
 	for _, installed := range []bool{false, true} {
-		try := func(bin string) result {
-			prefix := "RKIT_"
-			if bin == os.Getenv("RKIT_REFERENCE") {
-				prefix = "AI_HARNESS_"
-			}
-			home := t.TempDir()
-			if installed {
-				script := "#!/bin/sh\nprintf 'argc=%s caller=%s session=%s\\n' \"$#\" \"$RKIT_CALLER_SESSION\" \"$CLAUDE_CODE_SESSION_ID\"\nexit 17\n"
-				if err := os.WriteFile(filepath.Join(home, "claude"), []byte(strings.ReplaceAll(script, "RKIT_", prefix)), 0700); err != nil {
-					t.Fatal(err)
-				}
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			cmd := exec.CommandContext(ctx, bin)
-			cmd.Dir = home
-			cmd.Env = []string{"HOME=" + home, "PATH=" + home, prefix + "ROOT=" + home, prefix + "CALLER_SESSION=caller", "CLAUDE_CODE_SESSION_ID=old"}
-			var stdout, stderr bytes.Buffer
-			cmd.Stdout, cmd.Stderr = &stdout, &stderr
-			if err := cmd.Run(); err != nil && cmd.ProcessState == nil {
+		home := t.TempDir()
+		if installed {
+			script := "#!/bin/sh\nprintf 'argc=%s caller=%s session=%s\\n' \"$#\" \"$RKIT_CALLER_SESSION\" \"$CLAUDE_CODE_SESSION_ID\"\nexit 17\n"
+			if err := os.WriteFile(filepath.Join(home, "claude"), []byte(script), 0700); err != nil {
 				t.Fatal(err)
 			}
-			return result{stdout.String(), stderr.String(), cmd.ProcessState.ExitCode()}
 		}
-		got := try(candidate)
-		if ref := os.Getenv("RKIT_REFERENCE"); ref != "" {
-			if want := try(ref); got != want {
-				t.Fatalf("installed=%v: Rust %+v, Go %+v", installed, want, got)
-			}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, rkitBinary)
+		cmd.Dir = home
+		cmd.Env = []string{"HOME=" + home, "PATH=" + home, "RKIT_ROOT=" + home, "RKIT_CALLER_SESSION=caller", "CLAUDE_CODE_SESSION_ID=old"}
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		if err := cmd.Run(); err != nil && cmd.ProcessState == nil {
+			t.Fatal(err)
 		}
+		got := result{stdout.String(), stderr.String(), cmd.ProcessState.ExitCode()}
 		if installed && (got.code != 17 || got.stdout != "argc=0 caller= session=\n" || got.stderr != "") {
 			t.Fatalf("unexpected launch: %+v", got)
 		}
@@ -301,7 +263,7 @@ func TestCLIDiagnostics(t *testing.T) {
 		{"review-gate fingerprint --bad", "Unknown option: --bad"},
 		{"signals-reclassify --days nope", "--days requires an integer, got nope"},
 	} {
-		got := invoke(t, dir, candidate, "", strings.Fields(tc.args)...)
+		got := invoke(t, dir, rkitBinary, "", strings.Fields(tc.args)...)
 		if got.code != 2 || got.stdout != "" || got.stderr != tc.want+"\n" {
 			t.Errorf("%s: %+v", tc.args, got)
 		}
@@ -314,7 +276,7 @@ func TestWorkSession(t *testing.T) {
 	t.Setenv("RKIT_CALLER_SESSION", "chat-id")
 	call := func(code int, args ...string) string {
 		t.Helper()
-		got := invoke(t, root, candidate, "", args...)
+		got := invoke(t, root, rkitBinary, "", args...)
 		if got.code != code || (code == 0 && got.stderr != "") {
 			t.Fatalf("%v: %+v", args, got)
 		}
@@ -425,14 +387,14 @@ func TestShortCommands(t *testing.T) {
 		{"inbox --help", "run-inbox --help"},
 		{"pr --help", "pr-watch --help"},
 	} {
-		got := invoke(t, dir, candidate, "", strings.Fields(tc[0])...)
-		want := invoke(t, dir, candidate, "", strings.Fields(tc[1])...)
+		got := invoke(t, dir, rkitBinary, "", strings.Fields(tc[0])...)
+		want := invoke(t, dir, rkitBinary, "", strings.Fields(tc[1])...)
 		if got.code != 0 || got != want {
 			t.Errorf("%v: %+v, want %+v", tc, got, want)
 		}
 	}
 	for _, name := range []string{"worker", "review", "pr", "inbox", "layout"} {
-		got := invoke(t, dir, candidate, "{}", name)
+		got := invoke(t, dir, rkitBinary, "{}", name)
 		if got.code != 0 || !strings.Contains(got.stdout, "rkit "+name) {
 			t.Errorf("%s should display help: %+v", name, got)
 		}

@@ -42,51 +42,45 @@ func TestGenericPlacement(t *testing.T) {
 	}
 }
 
-func TestUpgradeMovesSourcesWithoutRetiringSkillsOrRules(t *testing.T) {
+func TestUpgradeRemovesRetiredAssets(t *testing.T) {
 	home := isolatedHome(t)
 	t.Setenv("PATH", home)
 	share := os.Getenv("RKIT_ROOT")
-	rule := "rules/security.md"
-	skill := "skills/retro/SKILL.md"
-	personal := filepath.Join(home, ".claude", rule)
+	personal := filepath.Join(home, ".claude/rules/security.md")
 	if err := stageFile(personal, []byte("personal"), false); err != nil {
 		t.Fatal(err)
 	}
-	install := func(agent string, remove bool) {
+	install := func(remove bool) {
 		t.Helper()
-		if err := (options{agent: agent, remove: remove}).install(); err != nil {
+		if err := (options{agent: "all", remove: remove}).install(); err != nil {
 			t.Fatal(err)
 		}
 	}
-	install("all", false)
-	// Recreate the previous manifest and the paths referenced by Codex.
-	for _, rel := range []string{rule, skill} {
-		if err := stageFile(filepath.Join(share, "claude", rel), bundled("shared/"+rel), false); err != nil {
-			t.Fatal(err)
-		}
-	}
-	profile := object{"agents": []string{"codex", "claude"}, "assets": []string{"claude/" + rule, "claude/" + skill}}
-	if err := core.AtomicJSON(filepath.Join(share, "install-profile.json"), profile); err != nil {
+	install(false)
+	retired := filepath.Join(share, "shared/rules/retired.md")
+	if err := stageFile(retired, []byte("retired"), false); err != nil {
 		t.Fatal(err)
 	}
-	checkFile := func(path, want string) {
-		t.Helper()
-		got, err := os.ReadFile(path)
-		if err != nil || !strings.Contains(string(got), want) {
-			t.Errorf("missing expected content in %s: %v", path, err)
-		}
+	path := filepath.Join(share, "install-profile.json")
+	profile, err := core.Object(path)
+	if err != nil {
+		t.Fatal(err)
 	}
-	install("claude", false)
-	checkFile(filepath.Join(share, "claude", rule), string(bundled("shared/"+rule)))
-	checkFile(personal, string(bundled("shared/"+rule)))
-	install("codex", false)
-	checkFile(filepath.Join(home, ".codex/AGENTS.md"), filepath.Join(share, "shared/rules"))
-	checkFile(filepath.Join(home, ".agents", skill), filepath.Join(home, ".codex/rkit/learnings"))
-	if exists(filepath.Join(share, "claude", rule)) {
-		t.Error("legacy rule remained after both upgrades")
+	profile["assets"] = append(array(profile["assets"]), "shared/rules/retired.md")
+	if err := core.AtomicJSON(path, profile); err != nil {
+		t.Fatal(err)
 	}
-	install("all", true)
-	checkFile(personal, "personal")
+	install(false)
+	if exists(retired) {
+		t.Error("retired rule remained after upgrade")
+	}
+	if got, err := old(personal); err != nil || got != string(bundled("shared/rules/security.md")) {
+		t.Error("bundled rule not installed", err)
+	}
+	install(true)
+	if got, err := old(personal); err != nil || got != "personal" {
+		t.Error("personal rule not restored", got, err)
+	}
 }
 
 func TestAutonomousPlacement(t *testing.T) {

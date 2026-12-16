@@ -25,7 +25,7 @@ func TestTaskProof(t *testing.T) {
 	write("behavior", "sensitive-example")
 	call := func(code int, args ...string) string {
 		t.Helper()
-		got := invoke(t, root, candidate, "", append([]string{"session"}, args...)...)
+		got := invoke(t, root, rkitBinary, "", append([]string{"session"}, args...)...)
 		if got.code != code {
 			t.Fatalf("%v: wanted %d, got %+v", args, code, got)
 		}
@@ -86,11 +86,11 @@ func TestRejectInvalidBaseline(t *testing.T) {
 	root := repo(t)
 	t.Setenv("RKIT_STATE_DIR", t.TempDir())
 	for _, pair := range [][2]string{{"--regression", "true"}, {"--regression", "no-such-program-rkit"}, {"--equivalent", "true"}, {"--equivalent", "false"}} {
-		got := invoke(t, root, candidate, "", "session", "new", "repro", pair[0], pair[1])
+		got := invoke(t, root, rkitBinary, "", "session", "new", "repro", pair[0], pair[1])
 		if got.code != 0 {
 			t.Fatal(got)
 		}
-		if b := invoke(t, root, candidate, "", "session", "baseline", strings.TrimSpace(got.stdout), "--", pair[1]); b.code == 0 {
+		if b := invoke(t, root, rkitBinary, "", "session", "baseline", strings.TrimSpace(got.stdout), "--", pair[1]); b.code == 0 {
 			t.Fatal(pair)
 		}
 	}
@@ -110,7 +110,7 @@ func TestAuditChangedPath(t *testing.T) {
 	t.Setenv("PATH", bin+":"+original)
 	call := func(code int, args ...string) string {
 		t.Helper()
-		got := invoke(t, root, candidate, "", append([]string{"session"}, args...)...)
+		got := invoke(t, root, rkitBinary, "", append([]string{"session"}, args...)...)
 		if got.code != code {
 			t.Fatalf("%v: wanted %d, got %+v", args, code, got)
 		}

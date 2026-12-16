@@ -91,11 +91,7 @@ func guard(event object, args []string) int {
 	dir := push.Tree(cwd)
 	route := func(rule, reason string) int {
 		advice := "Create a branch and open a PR."
-		land := git(dir, "config", "--bool", "--get", "rkit.land")
-		if land == "" {
-			land = git(dir, "config", "--bool", "--get", "ai-harness.land")
-		}
-		if land == "true" {
+		if git(dir, "config", "--bool", "--get", "rkit.land") == "true" {
 			advice = "Use rkit land from the feature worktree."
 		}
 		return stop(rule, "push", reason+". "+advice)
