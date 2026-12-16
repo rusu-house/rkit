@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -17,7 +16,7 @@ import (
 //go:embed public.json
 var publicRules []byte
 
-func publicPatterns() ([]labeledPattern, error) {
+func publicPatterns() ([]pattern, error) {
 	var rules [][]string
 	if err := json.Unmarshal(publicRules, &rules); err != nil {
 		return nil, err
@@ -25,16 +24,20 @@ func publicPatterns() ([]labeledPattern, error) {
 	if len(rules) != 3 {
 		return nil, errors.New("Missing publication checks")
 	}
-	var patterns []labeledPattern
+	var patterns []pattern
 	for i, entry := range rules {
 		if len(entry) != 2 || entry[0] == "" || entry[1] == "" {
 			return nil, fmt.Errorf("Invalid check rule %d", i+1)
 		}
-		re, err := regexp.Compile(entry[0])
-		if err != nil {
-			return nil, fmt.Errorf("Cannot parse check rule %d: %w", i+1, err)
+		// This boundary precedes an ASCII word in OSS001. Other
+		// boundaries must still recognize Japanese letters as word characters.
+		expr := strings.ReplaceAll(entry[0], `(?-u:\b)`, `(?:^|[^A-Za-z0-9_])`)
+		rule, reason := compile(expr)
+		if rule.re == nil {
+			return nil, fmt.Errorf("Cannot parse check rule %d: %s", i+1, reason)
 		}
-		patterns = append(patterns, labeledPattern{re, entry[1]})
+		rule.label = entry[1]
+		patterns = append(patterns, rule)
 	}
 	return patterns, nil
 }
@@ -81,7 +84,7 @@ func (r *runner) checkPublic() (outcome, error) {
 		rows := textLines(string(data))
 		for i, line := range rows {
 			for _, rule := range rules {
-				if !rule.matches(line) {
+				if !rule.match(line) {
 					continue
 				}
 				count++

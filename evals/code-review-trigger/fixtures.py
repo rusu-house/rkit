@@ -131,7 +131,7 @@ ORDERS_PATCH = """--- a/orders.py
 
 REVIEW_COMMENTS = """# PR #12 へのレビューコメント
 
-1. retry.py 9 行目: `range(1, attempts)` だと試行回数が 1 回減ります。`range(attempts)` に戻してください。
+1. retry.py 6 行目: `range(1, attempts)` だと試行回数が 1 回減ります。`range(attempts)` に戻してください。
 2. retry.py 11 行目: `retry_on` に含まれない例外を `continue` で握りつぶしています。そのまま送出してください。
 """
 
