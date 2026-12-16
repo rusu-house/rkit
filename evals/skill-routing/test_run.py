@@ -193,14 +193,48 @@ class ReviewFixTest(unittest.TestCase):
             self.assertEqual(result.returncode, 1)
             self.assertEqual((work / "herdr-calls.log").read_text(), "pane list\n")
 
+    def test_child_cannot_use_github_credentials_or_cli(self):
+        import os
+        saved = dict(os.environ)
+        try:
+            os.environ.update(GH_TOKEN="x", GH_REPO="owner/repo", GITHUB_TOKEN="x")
+            with tempfile.TemporaryDirectory() as tmp:
+                work = Path(tmp)
+                env = run.crt.child_env(work)
+                for name in ("GH_TOKEN", "GH_REPO", "GITHUB_TOKEN"):
+                    self.assertNotIn(name, env)
+                self.assertTrue(env["GH_CONFIG_DIR"].startswith(str(work)))
+                result = subprocess.run(["gh", "pr", "comment", "1", "--body", "x"], env=env, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual((work / "gh-calls.log").read_text(), "pr comment 1 --body x\n")
+        finally:
+            os.environ.clear()
+            os.environ.update(saved)
+
+    def test_summary_keeps_artifact_behavior_out_of_coordinator(self):
+        import contextlib, io
+        row = lambda cat, beh: {"prompt_id": "x", "rep": 0, "grade": {"correct": 1, "behavior": beh},
+                                "meta": {"category": cat, "expect": ["docs"], "fired": "docs", "checks": {"c": beh}}}
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "flow" / "v1"
+            out.mkdir(parents=True)
+            (out / "results.jsonl").write_text("\n".join(json.dumps(r) for r in (row("goal", 0), row("coordinator", 1))))
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                run.summary(Path(tmp) / "flow", "v1")
+        text = buf.getvalue()
+        self.assertIn("人の依頼の行動: 0/1", text)
+        self.assertIn("進行役への差し戻しの行動: 1/1", text)
+
     def test_plugin_sha_covers_hooks_agents_and_skill_assets(self):
         import shutil
         with tempfile.TemporaryDirectory() as tmp:
             copy = Path(tmp) / "rkit"
-            for d in ("shared", "claude"):
+            for d in ("shared", "claude", ".claude-plugin"):
                 shutil.copytree(run.ROOT / d, copy / d)
             before = run.crt.plugin_sha(copy)
-            for rel in ("claude/hooks/hooks.json", "shared/skills/docs/assets/doc-page.html", "shared/agents/code-reviewer.md"):
+            for rel in ("claude/hooks/hooks.json", "shared/skills/docs/assets/doc-page.html", "shared/agents/code-reviewer.md",
+                        ".claude-plugin/plugin.json"):
                 path = copy / rel
                 original = path.read_text()
                 path.write_text(original + " ")

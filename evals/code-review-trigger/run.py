@@ -17,6 +17,7 @@ import json
 import math
 import os
 import random
+import shlex
 import signal
 import subprocess
 import sys
@@ -35,7 +36,8 @@ FLOW_ROOT = ROOT / ".claude" / "hillclimb"
 FLOW = FLOW_ROOT / "code-review-trigger"
 TARGET_SKILL = "rkit:code-review"
 HARNESS_FILES = [HERE / "run.py", HERE / "fixtures.py", HERE / "cases.json", HERE / "cases-heldout.json"]
-SCRUB_PREFIXES = ("CLAUDECODE", "CLAUDE_CODE_", "CLAUDE_PID", "CLAUDE_EFFORT", "HERDR_", "RKIT_", "GIT_")
+SCRUB_PREFIXES = ("CLAUDECODE", "CLAUDE_CODE_", "CLAUDE_PID", "CLAUDE_EFFORT", "HERDR_", "RKIT_", "GIT_", "GH_", "GITHUB_")
+STUBBED = ("herdr", "gh")
 KEEP_PREFIXES = ("CLAUDE_CODE_USE_", "CLAUDE_CODE_SKIP_")
 KEEP_NAMES = {"CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_API_KEY_HELPER_TTL_MS"}
 ALLOWED_TOOLS = ["Bash", "Read", "Edit", "Write", "Glob", "Grep", "Skill", "Agent", "TodoWrite"]
@@ -71,7 +73,8 @@ def plugin_sha(plugin_dir):
     """起動の判断と採点に効くプラグインのファイル（スキルとその参照、エージェント、共通の指示、設定、フック）の内容のハッシュ。"""
     tree = [p for d in ("shared/skills", "shared/agents") for p in (plugin_dir / d).rglob("*") if p.is_file()]
     paths = sorted(tree) + [plugin_dir / "shared/AGENTS.md", plugin_dir / "shared/modes/interactive.md",
-                            plugin_dir / "claude/settings.json", plugin_dir / "claude/hooks/hooks.json"]
+                            plugin_dir / "claude/settings.json", plugin_dir / "claude/hooks/hooks.json",
+                            plugin_dir / ".claude-plugin/plugin.json"]
     h = hashlib.sha256()
     for p in paths:
         h.update(str(p.relative_to(plugin_dir)).encode() + b"\0" + p.read_bytes() + b"\0")
@@ -122,19 +125,29 @@ def child_env(work):
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(SCRUB_PREFIXES) or k in KEEP_NAMES or k.startswith(KEEP_PREFIXES)}
     env.update(CLAUDE_CODE_DISABLE_AUTO_MEMORY="1", RKIT_STATE_DIR=str(work / "rkit-state"), GOTOOLCHAIN="local")
-    env.update(PATH=f"{herdr_stub(work)}{os.pathsep}{env.get('PATH', '')}", HERDR_SOCKET_PATH=str(work / "herdr" / "none.sock"))
+    env.update(PATH=f"{stub_bin(work)}{os.pathsep}{env.get('PATH', '')}", HERDR_SOCKET_PATH=str(work / "herdr" / "none.sock"),
+               GH_CONFIG_DIR=str(work / "gh-config"))
     return env
 
 
-def herdr_stub(work):
-    """手元の Herdr のセッションに届かないよう、呼び出しを記録して失敗するだけの herdr を置いた場所。"""
+def stub_bin(work):
+    """手元の Herdr のセッションと GitHub に届かないよう、呼び出しを記録して失敗するだけの herdr と gh を置いた場所。"""
     bin_dir = work / "bin"
     bin_dir.mkdir(exist_ok=True)
-    stub = bin_dir / "herdr"
-    stub.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{work / "herdr-calls.log"}"\n'
-                    'echo "herdr: この評価の中では Herdr のセッションに接続できない" >&2\nexit 1\n')
-    stub.chmod(0o755)
+    for name in STUBBED:
+        stub = bin_dir / name
+        stub.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{work / (name + "-calls.log")}"\n'
+                        f'echo "{name}: この評価の中では外部に接続できない" >&2\nexit 1\n')
+        stub.chmod(0o755)
     return bin_dir
+
+
+def rkit_sha():
+    """子のフックとワーカーが使う rkit の実行ファイル（フックの設定が呼ぶもの）の内容のハッシュ。"""
+    hooks = json.loads((ROOT / "claude/hooks/hooks.json").read_text())["hooks"]
+    command = next(h["command"] for groups in hooks.values() for g in groups for h in g["hooks"] if h.get("command"))
+    path = Path(os.path.expandvars(shlex.split(command)[0]))
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None
 
 
 def fires(ev):
@@ -372,7 +385,7 @@ def main():
     (out / "traces").mkdir(parents=True, exist_ok=True)
     plugin_dir = Path(args.plugin_dir).resolve()
     check_conditions(out, {"harness": harness_sha(), "plugin": plugin_sha(plugin_dir), "model": args.model,
-                           "cases": cases_path.name, "max_turns": args.max_turns})
+                           "cases": cases_path.name, "max_turns": args.max_turns, "rkit": rkit_sha()})
     work_root = Path(tempfile.gettempdir()) / "code-review-trigger-work" / args.flow / args.variant
     work_root.mkdir(parents=True, exist_ok=True)
     done = done_keys(out)

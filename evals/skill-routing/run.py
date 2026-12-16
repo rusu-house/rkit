@@ -308,13 +308,14 @@ def summary(flow, variant):
             ok = sum(r["grade"]["correct"] for r in mine)
             p, lo, hi = crt.wilson(ok, len(mine))
             print(f"{names[cat]}: {ok}/{len(mine)} = {p:.0%}（95% CI {lo:.0%}〜{hi:.0%}）")
-    judged = [r for r in rows if "behavior" in r["grade"]]
-    if judged:
-        ok = sum(r["grade"]["behavior"] for r in judged)
-        print(f"進行役の行動: {ok}/{len(judged)} 回が条件をすべて満たした")
-        miss = Counter(k for r in judged for k, v in r["meta"]["checks"].items() if not v)
-        for k, n in miss.most_common():
-            print(f"  満たさなかった条件: {k} {n} 回")
+    for cat in ["worker", "compacted", "coordinator", "goal"]:
+        judged = [r for r in rows if "behavior" in r["grade"] and r["meta"].get("category", "goal") == cat]
+        if judged:
+            ok = sum(r["grade"]["behavior"] for r in judged)
+            print(f"{names[cat]}の行動: {ok}/{len(judged)} 回が条件をすべて満たした")
+            miss = Counter(k for r in judged for k, v in r["meta"]["checks"].items() if not v)
+            for k, n in miss.most_common():
+                print(f"  満たさなかった条件: {k} {n} 回")
     print("\nスキルごと（そのスキルが正解に含まれる依頼で起動した回数 / 正解に含まれない依頼で起動した回数）")
     for sk in SKILLS + ["none"]:
         mine = [r for r in rows if sk in r["meta"]["expect"]]
@@ -374,7 +375,7 @@ def main():
     plugin_dir = Path(args.plugin_dir).resolve()
     crt.check_conditions(out, {"harness": harness_sha(), "plugin": crt.plugin_sha(plugin_dir), "model": args.model,
                                "cases": cases_path.name, "max_turns": args.max_turns,
-                               "max_turns_long": args.max_turns_long})
+                               "max_turns_long": args.max_turns_long, "rkit": crt.rkit_sha()})
     work_root = Path(tempfile.gettempdir()) / "skill-routing-work" / args.flow / args.variant
     work_root.mkdir(parents=True, exist_ok=True)
     done = {(r["prompt_id"], r["rep"]) for r in load_rows(out / "results.jsonl")}
