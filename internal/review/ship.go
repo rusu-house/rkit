@@ -23,7 +23,7 @@ func ForShip(cwd, branch, base, head, repo, context string, human object) (strin
 			return "", err
 		}
 	}
-	q.team, err = selectTeam(q.diff, q.human)
+	q.team, err = selectTeam(q.human, false)
 	if err != nil {
 		return "", err
 	}

@@ -166,7 +166,7 @@ func option(flag string) string {
 		value = "DIR"
 	case "--target", "--plan", "--context", "--file", "--instructions", "--report", "--settings", "--config", "--question-file":
 		value = "FILE"
-	case "--reserve-summary", "--summary", "--acceptance", "--reason", "--brief", "--body", "--question", "--objective", "--prompt", "--note", "--unverified", "--over-limit", "--deferred", "--next-action", "--decision-needed", "--blocker", "--done":
+	case "--reserve-summary", "--summary", "--acceptance", "--reason", "--brief", "--body", "--question", "--objective", "--prompt", "--note", "--unverified", "--deferred", "--next-action", "--decision-needed", "--blocker", "--done":
 		value = "TEXT"
 	case "--timeout", "--interval", "--stable-seconds", "--no-checks-after", "--review-grace", "--lease-seconds":
 		value = "SECONDS"

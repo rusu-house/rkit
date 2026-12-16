@@ -181,8 +181,8 @@ func known(m object, allowed ...string) bool {
 var profiles = map[string]string{"planner": "plan", "integrator": "integrate", "investigator": "investigate", "implementer": "implement", "migrator": "migrate", "reviewer": "review", "ci-manager": "monitor", "advisor": "advise"}
 
 func normalize(data object) (object, error) {
-	if data == nil || !known(data, "orchestrator", "workers", "review_selection", "measured_routes", "read_mcp_servers", "package_hosts", "components") {
-		return nil, errors.New("Invalid config. Allowed keys: orchestrator, workers, review_selection, measured_routes, read_mcp_servers, package_hosts, components")
+	if data == nil || !known(data, "orchestrator", "workers", "measured_routes", "read_mcp_servers", "package_hosts", "components") {
+		return nil, errors.New("Invalid config. Allowed keys: orchestrator, workers, measured_routes, read_mcp_servers, package_hosts, components")
 	}
 	if v, ok := data["components"]; ok {
 		if err := validateComponents(v); err != nil {
@@ -210,11 +210,6 @@ func normalize(data object) (object, error) {
 		}
 	}
 	data["workers"] = workers
-	if v, ok := data["review_selection"]; ok {
-		if err := validateReviewSelection(v, core.Array(workers["reviewer"])); err != nil {
-			return nil, err
-		}
-	}
 	if v, ok := data["measured_routes"]; ok {
 		if err := validateRoutes(v, workers); err != nil {
 			return nil, err
@@ -269,23 +264,6 @@ func workerSeats(roles object) (object, error) {
 		workers[name] = choices
 	}
 	return workers, nil
-}
-
-func validateReviewSelection(v any, reviewers []any) error {
-	if v != "all" && v != "one-or-all" {
-		return errors.New("review_selection must be all or one-or-all")
-	}
-	if v == "all" {
-		return nil
-	}
-	seen := map[string]bool{}
-	for _, seat := range reviewers {
-		seen[core.Str(core.Obj(seat)["agent"])] = true
-	}
-	if len(seen) == 0 || len(seen) != len(reviewers) {
-		return errors.New("one-or-all requires workers.reviewers with one entry per agent")
-	}
-	return nil
 }
 
 var labelPattern = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9-]*$")

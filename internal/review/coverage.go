@@ -94,35 +94,32 @@ func (r reviewRun) reach(requests []any, rv reviewer) []string {
 	}
 	return heads
 }
+
+// covered returns the last commit that a reviewer has read. Each request starts
+// from what that reviewer read before, so one reviewer is enough after the first
+// round. Until every reviewer has decided once, only the base is covered.
 func (r reviewRun) covered() string {
 	start := core.Str(r.trigger["head"])
 	tip := r.tip()
 	requests := core.Array(read(r.dir, requestsFile)["requests"])
-	var common []string
+	var read []string
 	for _, rv := range r.recorded().Reviewers {
 		if rv.dir == "" {
 			return start
 		}
 		heads := r.reach(requests, rv)
-		if common == nil {
-			common = heads
-		} else {
-			common = slices.DeleteFunc(common, func(head string) bool { return !slices.Contains(heads, head) })
+		if len(heads) == 1 {
+			return heads[0]
 		}
-	}
-	if common == nil {
-		return start
+		read = append(read, heads...)
 	}
 	for i := len(requests) - 1; i >= 0; i-- {
 		head := core.Str(core.Obj(requests[i])["head"])
-		if slices.Contains(common, head) && tip != "" && ancestor(core.Str(r.spec["cwd"]), head, tip) {
+		if slices.Contains(read, head) && tip != "" && ancestor(core.Str(r.spec["cwd"]), head, tip) {
 			return head
 		}
 	}
-	if slices.Contains(common, start) {
-		return start
-	}
-	return core.Str(r.trigger["base_sha"])
+	return start
 }
 
 // covers reports whether the reviewed commits still describe head. Merging the
@@ -187,14 +184,15 @@ func countedFrom(root, cwd, branch, head, base string) (reviewRun, int) {
 	}
 	return latest, done
 }
+
 func (r reviewRun) limit(done int) error {
 	if !run.Terminal(read(r.dir, "status.json")["state"]) {
 		summary := fmt.Sprintf("Review unresolved after %d rounds", done)
-		_, err := run.Checkpoint(r.dir, map[string][]string{"--state": {"blocked"}, "--actor": {"coordinator"}, "--summary": {summary}, "--blocker": {summary}, "--next-action": {"Ask the user whether to continue with the remaining findings"}})
+		_, err := run.Checkpoint(r.dir, map[string][]string{"--state": {"blocked"}, "--actor": {"coordinator"}, "--summary": {summary}, "--blocker": {summary}, "--next-action": {"Simplify, split or withdraw the change. Review the new version on a new branch"}})
 		if err != nil {
 			return err
 		}
 	}
 	fmt.Println(r.build().table(""))
-	return refuse("Review limit reached (%d/%d). Report open findings. Retry with --over-limit '<reason>' only if approved.", done, reviewLimit)
+	return refuse("Review limit reached (%d/%d). Another round rarely settles it. Simplify, split or withdraw the change, and review the new version on a new branch.", done, reviewLimit)
 }

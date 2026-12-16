@@ -19,6 +19,8 @@ type recheck struct {
 	since, head, diff, table string
 }
 
+// rechecks asks only the reviewers who still have something open. When everyone
+// has passed, the one who read furthest checks the new commits.
 func (r reviewRun) rechecks(head string) ([]recheck, error) {
 	l := r.project(r.recorded(), head)
 	named := map[string]bool{}
@@ -36,23 +38,37 @@ func (r reviewRun) rechecks(head string) ([]recheck, error) {
 		}
 	}
 	var wanted []recheck
+	since := map[string]string{}
 	requests := core.Array(read(r.dir, requestsFile)["requests"])
 	for _, rv := range l.Reviewers {
 		if rv.dir == "" {
 			continue
 		}
-		since := core.Str(r.trigger["head"])
+		since[rv.ID] = core.Str(r.trigger["head"])
 		heads := r.reach(requests, rv)
 		for i := len(heads) - 1; i >= 0; i-- {
 			if ancestor(core.Str(r.spec["cwd"]), heads[i], head) {
-				since = heads[i]
+				since[rv.ID] = heads[i]
 				break
 			}
 		}
-		if (since == head || r.covers(head)) && !named[rv.ID] {
-			continue
+	}
+	if !r.covers(head) {
+		for _, rv := range l.Reviewers {
+			if rv.last().Verdict != pass {
+				named[rv.ID] = true
+			}
 		}
-		wanted = append(wanted, recheck{rv, len(rv.Rounds) + 1, since, head, diffCommand(since, head), l.table(rv.ID)})
+		if len(named) == 0 && len(l.Reviewers) > 0 {
+			covered := r.covered()
+			i := max(0, slices.IndexFunc(l.Reviewers, func(rv reviewer) bool { return since[rv.ID] == covered }))
+			named[l.Reviewers[i].ID] = true
+		}
+	}
+	for _, rv := range l.Reviewers {
+		if from, ok := since[rv.ID]; ok && named[rv.ID] {
+			wanted = append(wanted, recheck{rv, len(rv.Rounds) + 1, from, head, diffCommand(from, head), l.table(rv.ID)})
+		}
 	}
 	return wanted, nil
 }
@@ -79,11 +95,8 @@ func (r reviewRun) rereview(a args.Args) error {
 	if len(wanted) == 0 {
 		return refuse("No new commits or blockers. Run finish on the parent review.")
 	}
-	over := strings.TrimSpace(a.Get("--over-limit"))
-	if over == "" {
-		if _, done := counted(filepath.Dir(r.dir), cwd, branch, head); done >= reviewLimit {
-			return r.limit(done)
-		}
+	if _, done := counted(filepath.Dir(r.dir), cwd, branch, head); done >= reviewLimit {
+		return r.limit(done)
 	}
 	note := ""
 	if a.Has("--note") {
@@ -95,9 +108,6 @@ func (r reviewRun) rereview(a args.Args) error {
 		path := filepath.Join(check.dir, "artifacts/re-review.md")
 		entry := object{"reviewer": check.ID, "run_dir": check.dir, "round": check.round}
 		req := object{"reviewer": check.ID, "run_dir": check.dir, "round": check.round, "since": check.since, "head": head, "at": core.Timestamp()}
-		if over != "" {
-			req["over_limit"] = core.Sanitize(over, 500)
-		}
 		response, err := check.ask(cwd, branch, path, note, func(header string) error { req["report_header"] = header; return r.saveCoverage(req, "") })
 		if err != nil {
 			entry["error"] = core.Sanitize(err.Error(), 300)

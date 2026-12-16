@@ -189,17 +189,6 @@ func TestReviewCLI(t *testing.T) {
 	if msg := s.review(t, 1, "start", "--focus", "write"); !strings.Contains(msg, "--focus") {
 		t.Fatal(msg)
 	}
-	if msg := s.review(t, 1, "start", "--reviewer", ""); !strings.Contains(msg, "review_selection") {
-		t.Fatal(msg)
-	}
-	for _, args := range [][]string{
-		{"start", "--reviewer", "auto", "--reviewer", "auto"},
-		{"start", "--full", "--reviewer", "auto"},
-	} {
-		if msg := s.review(t, 1, args...); !strings.Contains(msg, "--reviewer") {
-			t.Fatal(msg)
-		}
-	}
 	started := core.Obj(decode(t, s.review(t, 0, "start", "--coordinator-pane", "author", "--focus", "run")))
 	parent := core.Str(started["review_run"])
 	if parent == "" || started["head"] != first || len(core.Array(started["reviewers"])) != 1 {

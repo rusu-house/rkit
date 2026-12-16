@@ -58,10 +58,11 @@ func textDiff(cwd, base, head string, allow func(string, bool) bool) bool {
 	for len(records) > 0 {
 		fields := strings.Fields(strings.TrimPrefix(string(records[0]), ":"))
 		path := string(records[1])
-		if len(fields) < 5 || !utf8.ValidString(path) {
+		if len(fields) < 5 {
 			return false
 		}
-		if !allow(path, fields[1] == "000000") {
+		// Keep going so that a later protected path is never missed.
+		if !allow(path, fields[1] == "000000") || !utf8.ValidString(path) {
 			accepted = false
 		}
 		for i, mode := range fields[:2] {
@@ -69,7 +70,7 @@ func textDiff(cwd, base, head string, allow func(string, bool) bool) bool {
 				continue
 			}
 			if mode != "100644" {
-				return false
+				accepted = false
 			}
 			blobs[fields[i+2]] = true
 		}
