@@ -91,6 +91,12 @@ func TestInternalRefs(t *testing.T) {
 	if strings.Contains(scan(t, root, 1), "unreadable") {
 		t.Error("pattern leaked")
 	}
+	for _, pattern := range []string{`\b日本語\b`, `\<hidden\>`} {
+		write(t, src, pattern+"\n")
+		if shown := scan(t, root, 1); !strings.Contains(shown, "only recognize ASCII") || strings.Contains(shown, pattern) {
+			t.Error(shown)
+		}
+	}
 	write(t, src, "(?i)kiwi\tfruit\nteam-.*-bot\tteam\n(?i)\\bc0[0-9a-z]{8,}\tchannel\n")
 	id := "C0" + strings.Repeat("a", 38)
 	path := filepath.Join(root, "日本語\tfile.txt")

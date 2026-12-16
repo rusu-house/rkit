@@ -2,6 +2,7 @@ package check
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -75,7 +76,8 @@ func TestPublicDiagnostics(t *testing.T) {
 	if Run(root, []string{"check-public"}, &out, &out) != 1 || strings.Contains(out.String(), "sensitive") {
 		t.Fatal(out.String())
 	}
-	for _, s := range []string{"README.md:1: OSS001", "README.md:2: OSS002", "README.md:3: OSS003"} {
+	for i, rule := range []string{"OSS001", "OSS002", "OSS003", "OSS001", "OSS001", "OSS003", "OSS003", "OSS002", "OSS002", "OSS002"} {
+		s := fmt.Sprintf("README.md:%d: %s", i+1, rule)
 		if !strings.Contains(out.String(), s) {
 			t.Errorf("%s missing from %s", s, out.String())
 		}
@@ -83,7 +85,7 @@ func TestPublicDiagnostics(t *testing.T) {
 }
 
 func TestIssuesInComments(t *testing.T) {
-	source := "package x\nvar example = \"// #12\"\nvar a = 1 // see #23\n/* long\n #34 */\n"
+	source := "package x\nvar example = \"// #12\"\nvar a = 1 // see #２３\n/* long\n #34 */\n"
 	var got []int
 	for i, line := range goComments(source) {
 		if hasIssue(line) {

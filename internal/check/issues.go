@@ -8,7 +8,7 @@ import (
 )
 
 var issueAnchor = regexp.MustCompile(`\]\(#[^)]*\)`)
-var issueNumber = regexp.MustCompile(`(?:^|[^\p{L}\p{M}\p{N}_&#/])#\d+(?:$|[^\p{L}\p{M}\p{N}_])|github\.com/[\w.-]+/[\w.-]+/(?:issues|pull)/\d+`)
+var issueNumber = regexp.MustCompile(`(?:^|[^\p{L}\p{M}\p{N}_&#/])#\p{Nd}+(?:$|[^\p{L}\p{M}\p{N}_])|github\.com/[\w.-]+/[\w.-]+/(?:issues|pull)/\d+`)
 
 func hasIssue(line string) bool {
 	return issueNumber.MatchString(issueAnchor.ReplaceAllString(line, "]()"))

@@ -125,6 +125,10 @@ func patternSource(root string) string {
 	return ""
 }
 
+// RE2 accepts \< and \> as literals and only finds \b next to ASCII, so these
+// rules would pass every scan without matching.
+var deadBoundary = regexp.MustCompile(`\\[<>]|\\[bB].*[^\x00-\x7f]|[^\x00-\x7f].*\\[bB]`)
+
 func loadRules(path string) ([]labeledPattern, error) {
 	if path == "" {
 		return nil, nil
@@ -140,6 +144,9 @@ func loadRules(path string) ([]labeledPattern, error) {
 			continue
 		}
 		expr, label, _ := strings.Cut(row, "\t")
+		if deadBoundary.MatchString(expr) {
+			return nil, fmt.Errorf("%s:%d: word boundaries only recognize ASCII. Remove \\b, \\B, \\< or \\>", path, i+1)
+		}
 		re, err := regexp.Compile(strip(expr))
 		if err != nil {
 			// The compiler error would print the private pattern.
