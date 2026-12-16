@@ -131,8 +131,8 @@ func (b Bindings[T]) Require(id string) (T, error) {
 	return zero, fmt.Errorf("Agent '%s' does not support this operation", id)
 }
 
-// BuiltIn hooks are invoked directly by the original host. Bridges pass the
-// agent ID and normalized paths to each shared handler explicitly.
+// HookHost names the agent that called this hook. Most hosts call hooks
+// directly. A bridge passes the agent ID explicitly instead.
 func HookHost() CLI {
 	if id := os.Getenv("RKIT_HOOK_AGENT"); id != "" {
 		return Lookup(id)
