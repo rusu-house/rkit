@@ -116,7 +116,7 @@ const (
 	unicodeClass = "`\\p`, `\\P`"
 	bracedCode   = "`\\x{…}`, `\\u{…}`, `\\U{…}`"
 	verbose      = "`(?x)`"
-	rustFlag     = "`(?U)`, `(?R)`, `(?-u)`"
+	engineFlag   = "`(?U)`, `(?R)`, `(?-u)`"
 	lateFlag     = "misplaced or negated inline flags"
 	groupName    = "group name is not an ASCII identifier"
 )

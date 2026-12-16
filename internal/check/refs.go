@@ -137,7 +137,7 @@ func loadRules(path string) ([]pattern, error) {
 		expr, label, _ := strings.Cut(row, "\t")
 		rule, reason := compile(strip(expr))
 		if reason != "" {
-			return nil, fmt.Errorf("%s:%d: pattern differs from Python re (%s)", path, i+1, reason)
+			return nil, fmt.Errorf("%s:%d: unsupported regular expression (%s)", path, i+1, reason)
 		}
 		if rule.re == nil {
 			return nil, fmt.Errorf("%s:%d: invalid regular expression", path, i+1)

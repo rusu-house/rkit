@@ -87,7 +87,7 @@ func execute(action string, argv []string) (any, int, error) {
 	if !ok {
 		return nil, 2, fmt.Errorf("Unknown subcommand: %s", action)
 	}
-	o, err := topic.Parse(argv, args.Lenient)
+	o, err := topic.Parse(argv)
 	if err != nil {
 		return nil, 2, err
 	}

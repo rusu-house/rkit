@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"rkit/internal/args"
 	"rkit/internal/core"
 	"rkit/internal/origin"
 	"rkit/internal/run"
@@ -22,7 +21,7 @@ type receipt struct {
 
 func wait(argv []string) int {
 	topic, _ := Worker.Child("wait")
-	o, err := topic.Parse(argv, args.Lenient)
+	o, err := topic.Parse(argv)
 	if err != nil {
 		return fail(2, core.Sanitize(err.Error(), 1500))
 	}

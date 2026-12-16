@@ -33,7 +33,7 @@ func parse(command string, argv []string) (args.Args, error) {
 	if !ok {
 		return args.Args{}, errors.New(usage)
 	}
-	a, e := topic.Parse(argv, args.Argparse)
+	a, e := topic.Parse(argv)
 	if e != nil {
 		return a, e
 	}

@@ -157,7 +157,7 @@ func ask(argv []string, cwd, session string, relay bool) (string, error) {
 		return "", errors.New("Advisors cannot consult other advisors")
 	}
 	topic, _ := Advisor.Child("ask")
-	a, e := topic.Parse(argv, args.Lenient)
+	a, e := topic.Parse(argv)
 	if e != nil {
 		return "", fmt.Errorf("%w\nusage: %s", e, usage)
 	}

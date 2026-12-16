@@ -94,7 +94,7 @@ func pullRequest(argv []string) (int, error) {
 	if !ok {
 		return 2, errors.New("rkit pr watch URL\nrkit pr threads URL [--unreplied]")
 	}
-	opts, err := topic.Parse(argv[1:], args.Argparse)
+	opts, err := topic.Parse(argv[1:])
 	if err == nil && argv[0] == "threads" {
 		err = opts.Exclusive("--all", "--unreplied")
 	}

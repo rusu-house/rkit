@@ -4,16 +4,7 @@ package args
 import (
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
-)
-
-type Style int
-
-const (
-	Lenient Style = iota
-	Strict
-	Argparse
 )
 
 type Args struct {
@@ -41,7 +32,7 @@ func (a Args) Exclusive(keys ...string) error {
 	}
 	return nil
 }
-func Parse(argv []string, options, switches string, style Style) (Args, error) {
+func Parse(argv []string, options, switches string) (Args, error) {
 	a := Args{Values: map[string][]string{}}
 	opts, flags := strings.Fields(options), strings.Fields(switches)
 	for len(argv) > 0 {
@@ -52,10 +43,8 @@ func Parse(argv []string, options, switches string, style Style) (Args, error) {
 			break
 		}
 		if !strings.HasPrefix(s, "--") {
-			if style != Lenient && s != "-" && strings.HasPrefix(s, "-") {
-				if _, err := strconv.ParseInt(s, 10, 64); style == Argparse || err != nil {
-					return a, fmt.Errorf("Unknown option: %s", s)
-				}
+			if s != "-" && strings.HasPrefix(s, "-") {
+				return a, fmt.Errorf("Unknown option: %s", s)
 			}
 			a.Pos = append(a.Pos, s)
 			continue

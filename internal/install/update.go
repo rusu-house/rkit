@@ -147,7 +147,7 @@ func update(args []string) error {
 	if err != nil {
 		return errors.New("No update targets registered. " + first)
 	}
-	names, err := stringList(saved["agents"])
+	names, err := stringList(saved, "agents")
 	if err != nil {
 		return err
 	}

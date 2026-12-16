@@ -33,7 +33,7 @@ func (o options) number(k string, def int64) int64 {
 func (o options) all(k string) []string { return append([]string{}, o[k]...) }
 
 func parse(args []string, s argparser.Topic, needDir bool) (string, options, error) {
-	parsed, err := s.Parse(args, argparser.Strict)
+	parsed, err := s.Parse(args)
 	if err != nil {
 		return "", nil, err
 	}
@@ -182,7 +182,7 @@ func execute(cmd, dir string, o options) (v any, code int, err error) {
 func finishSession(action string, args []string) int {
 	spec, _ := Session.Child(action)
 	usage := "Usage: rkit session " + action + " DIR TEXT [--expected-revision N]"
-	parsed, err := spec.Parse(args, argparser.Strict)
+	parsed, err := spec.Parse(args)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 2
@@ -210,7 +210,7 @@ func finishSession(action string, args []string) int {
 func newSession(args []string) int {
 	spec, _ := Session.Child("new")
 	const usage = `Usage: rkit session new "GOAL" [--acceptance TEXT] [--check COMMAND]`
-	parsed, err := spec.Parse(args, argparser.Strict)
+	parsed, err := spec.Parse(args)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 2

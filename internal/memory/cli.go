@@ -77,7 +77,7 @@ func execute(argv []string, out io.Writer, confirm func(string) bool) error {
 	if !ok {
 		return invalid
 	}
-	a, err := topic.Parse(argv[1:], args.Strict)
+	a, err := topic.Parse(argv[1:])
 	if err != nil || len(a.Pos) != 0 || topic.CheckRequired(a) != nil {
 		return invalid
 	}

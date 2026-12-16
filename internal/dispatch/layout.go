@@ -40,7 +40,7 @@ func layout(argv []string) int {
 		values = append(values, action.Values)
 		switches = append(switches, action.Switches)
 	}
-	parsed, err := args.Parse(argv, strings.Join(values, " "), strings.Join(switches, " "), args.Lenient)
+	parsed, err := args.Parse(argv, strings.Join(values, " "), strings.Join(switches, " "))
 	if err != nil {
 		return fail(2, err)
 	}

@@ -33,7 +33,7 @@ func tools(argv []string) int {
 }
 func parseTools(argv []string, warnings io.Writer) (offer, error) {
 	const paths = "--gh --docker --archives --go-mod --project"
-	a, err := args.Parse(argv, "--repo "+paths, "", args.Lenient)
+	a, err := args.Parse(argv, "--repo "+paths, "")
 	if err != nil {
 		return offer{}, err
 	}

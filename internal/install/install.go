@@ -357,35 +357,16 @@ type installation struct {
 	retired                  []string
 }
 
-func invalidType(value any, want string) error {
-	kind := "number"
-	switch v := value.(type) {
-	case nil:
-		kind = "null"
-	case bool:
-		kind = fmt.Sprintf("boolean `%t`", v)
-	case string:
-		kind = fmt.Sprintf("string %q", v)
-	case object:
-		kind = "map"
-	case []any:
-		kind = "sequence"
-	}
-	return fmt.Errorf("invalid type: %s, expected a %s", kind, want)
-}
-
-func stringList(v any) ([]string, error) {
-	values := core.Array(v)
-	if values == nil {
-		return nil, invalidType(v, "sequence")
-	}
+func stringList(data object, key string) ([]string, error) {
+	values, ok := data[key].([]any)
 	out := make([]string, 0, len(values))
 	for _, value := range values {
-		s, ok := value.(string)
-		if !ok {
-			return nil, invalidType(value, "string")
-		}
+		s, isString := value.(string)
+		ok = ok && isString
 		out = append(out, s)
+	}
+	if !ok {
+		return nil, fmt.Errorf("Invalid installation profile: %s must be a list of strings", key)
 	}
 	return out, nil
 }
@@ -499,8 +480,8 @@ func readProfile(share string) (profile, error) {
 	if err != nil {
 		return saved, err
 	}
-	if v, ok := data["agents"]; ok {
-		names, err := stringList(v)
+	if _, ok := data["agents"]; ok {
+		names, err := stringList(data, "agents")
 		if err != nil {
 			return saved, err
 		}
@@ -509,7 +490,7 @@ func readProfile(share string) (profile, error) {
 		}
 	}
 	if data["assets"] != nil {
-		if saved.assets, err = stringList(data["assets"]); err != nil {
+		if saved.assets, err = stringList(data, "assets"); err != nil {
 			return saved, err
 		}
 	}
