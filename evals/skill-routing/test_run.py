@@ -20,7 +20,7 @@ def skill_event(name, parent=None):
 
 
 def all_cases():
-    return [c for name in ("cases.json", "cases-heldout.json", "cases-harness.json")
+    return [c for name in ("cases.json", "cases-heldout.json", "cases-harness.json", "cases-artifact.json")
             for c in json.loads((HERE / name).read_text())]
 
 
@@ -116,12 +116,12 @@ class BehaviorTest(unittest.TestCase):
 
     def test_check_patterns_compile_and_run_to_end_cases_have_checks_field(self):
         import re
-        for c in json.loads((HERE / "cases-harness.json").read_text()):
+        for c in [c for name in ("cases-harness.json", "cases-artifact.json") for c in json.loads((HERE / name).read_text())]:
             for check in c.get("checks", []):
                 for pattern in (check.get("fail"), check.get("need"), *(check.get("before") or {}).values()):
                     if pattern:
                         re.compile(pattern)
-            if c["harness"] == "coordinator":
+            if c.get("harness") == "coordinator" or c.get("mcp"):
                 self.assertTrue(c.get("run_to_end"), c["id"])
 
 
@@ -151,6 +151,56 @@ class HarnessTest(unittest.TestCase):
         cases = json.loads((HERE / "cases-harness.json").read_text())
         used = {c["runs"][0]["role"] for c in cases if c["harness"] == "worker"}
         self.assertEqual(used, set(roles) - {"migrator"})
+
+
+class ArtifactStubTest(unittest.TestCase):
+    def talk(self, log, *messages):
+        lines = "".join(json.dumps(m) + "\n" for m in messages)
+        out = subprocess.run([run.sys.executable, "-I", str(HERE / "artifact_stub.py")], input=lines, text=True,
+                             capture_output=True, check=True, env={"ARTIFACT_STUB_LOG": str(log)}).stdout
+        return [json.loads(line) for line in out.splitlines()]
+
+    def test_protocol_and_publish_log_marks_template(self):
+        template = (run.ROOT / "shared/skills/docs/assets/doc-page.html").read_text()
+        with tempfile.TemporaryDirectory() as tmp:
+            log, page = Path(tmp) / "calls.jsonl", Path(tmp) / "index.html"
+            page.write_text(template)
+            call = lambda i, name, args: {"jsonrpc": "2.0", "id": i, "method": "tools/call",
+                                          "params": {"name": name, "arguments": args}}
+            replies = self.talk(log, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
+                                {"jsonrpc": "2.0", "method": "notifications/initialized"},
+                                {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+                                call(3, "guide", {"topic": "design"}),
+                                call(4, "publish_version", {"content": template}),
+                                call(5, "publish_version", {"content": "<!DOCTYPE html><h1>x</h1>"}),
+                                call(6, "publish_files", {"files": [{"as": "index.html", "path": str(page)}]}))
+            self.assertEqual([r["id"] for r in replies], [1, 2, 3, 4, 5, 6])
+            self.assertEqual(replies[0]["result"]["serverInfo"]["name"], "claude-artifacts")
+            self.assertIn("publish", replies[0]["result"]["instructions"])
+            self.assertEqual({t["name"] for t in replies[1]["result"]["tools"]}, {"guide", "publish_version", "publish_files"})
+            work = Path(tmp)
+            log.rename(work / "artifact-calls.jsonl")
+            self.assertEqual(run.published(work), ["PUBLISHED template=1", "PUBLISHED template=0", "PUBLISHED template=1"])
+
+    def test_mcp_actions_and_command(self):
+        ev = {"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "name": "mcp__claude-artifacts__publish_version", "input": {}}]}}
+        self.assertEqual(run.actions([ev]), ["MCP publish_version"])
+        with tempfile.TemporaryDirectory() as tmp:
+            cmd = run.with_artifact_stub(["claude", "-p", "--allowedTools", "Bash", "Skill"], Path(tmp))
+            self.assertEqual(cmd[2:4], ["--mcp-config", str(Path(tmp) / "mcp.json")])
+            self.assertEqual(cmd[-3:], ["Bash", "Skill", "mcp__claude-artifacts"])
+            config = json.loads((Path(tmp) / "mcp.json").read_text())["mcpServers"]["claude-artifacts"]
+            self.assertEqual(config["env"]["ARTIFACT_STUB_LOG"], str(Path(tmp) / "artifact-calls.jsonl"))
+
+    def test_artifact_worker_case_builds(self):
+        cases = [c for c in json.loads((HERE / "cases-artifact.json").read_text()) if c.get("harness")]
+        with tempfile.TemporaryDirectory() as tmp:
+            for c in cases:
+                work = Path(tmp) / c["id"]
+                repo = run.fixtures.build(c["fixture"], work)
+                prompt, _ = run.harness.build_case(c, repo, work / "rkit-state")
+                self.assertTrue(prompt.startswith("[HERDR-WORKER] "), c["id"])
 
 
 if __name__ == "__main__":

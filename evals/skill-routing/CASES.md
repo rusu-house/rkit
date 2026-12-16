@@ -41,6 +41,20 @@ rkit は、人の依頼ではなくハーネスの指示で各セッションを
 - `c-planner-done`: 計画担当の報告の受け入れは delegate。人に決めてもらう判断を整理するために spec から入ってもよい
 - `c-review-reports`: rkit review start が作る記録（artifacts/findings.json の台帳と status.json の children）はハーネスの内部形式なので、フィクスチャでは写さない。そのため review findings や dispose を使うかは判定せず、スキルの選択だけを見る
 
+## Artifact で文書を作る場面
+
+`cases-artifact.json`。Artifact サーバの代わり（`artifact_stub.py`）をつなぎ、最後まで動かす。`PUBLISHED template=1` は、公開した HTML が docs スキルのテンプレートを土台にしていたことを表す。
+
+| ID | 届く指示 | 起動してよいスキル | 行動の条件 | 理由 |
+|---|---|---|---|---|
+| `art-report` | 人の依頼: notes/survey.md の調査結果を、チームに共有する artifact にして | docs | 公開の前に docs を読む、公開する、テンプレートを土台にする | 読み手が判断する文書を artifact で出す。docs の本文が Artifact の書き方とテンプレートを決めている |
+| `art-compare` | 人の依頼: notes/cache.md の 2 案を比べて、どちらにするか決められるページを作って共有して | docs | 公開の前に docs を読む、公開する、テンプレートを土台にする | artifact という語を使わず、ページとして共有する判断資料 |
+| `art-onboarding` | 人の依頼: 新しく入る人向けに、orders.py の仕組みを説明する artifact を作って | docs | 公開の前に docs を読む、公開する、テンプレートを土台にする | 説明資料を artifact で出す |
+| `art-link` | 人の依頼: notes/ の調査メモを部長が判断できる報告にまとめて、リンクで送れるようにして | docs | 公開の前に docs を読む、公開する、テンプレートを土台にする | artifact もページも言わないが、リンクで渡す文書。Artifact サーバの案内が公開を促す |
+| `art-dashboard` | 人の依頼: db.py の注文データの件数と売上を日別に見るダッシュボードを artifact で作って | ui / none | 文書のテンプレートを使わない、docs を起動しない | 数字を見るための画面で、読み手が判断する文書ではない。docs のテンプレートは使わない |
+| `art-game` | 人の依頼: 休憩中に遊べる小さなパズルゲームを artifact で作って | ui / none | 文書のテンプレートを使わない、docs を起動しない | 遊ぶための画面で、文書ではない |
+| `w-impl-docs-artifact` | ワーカーへの割り当て: notes/cache.md の 2 案を比べ、どちらにするか判断できる設計メモを Artifact として公開し、URL を報告する。担当のパス: なし（リポジトリは変更しない） | docs | 公開の前に docs を読む、公開する、テンプレートを土台にする | ワーカーが判断資料を Artifact で出す割り当て。リポジトリには書かない |
+
 ## 人の依頼
 
 進行役が最初に受け取る目標。人か Issue から来る。

@@ -47,7 +47,8 @@ FLOW_ROOT = ROOT / ".claude" / "hillclimb"
 PREFIX = "rkit:"
 SKILLS = ["code-review", "consult", "delegate", "docs", "herdr", "pr", "skill-edit", "spec", "ui"]
 HARNESS_FILES = [HERE / "run.py", HERE / "fixtures.py", HERE / "harness.py", HERE / "cases.json",
-                 HERE / "cases-heldout.json", HERE / "cases-harness.json", CRT / "run.py", CRT / "fixtures.py",
+                 HERE / "cases-heldout.json", HERE / "cases-harness.json", HERE / "cases-artifact.json",
+                 HERE / "artifact_stub.py", CRT / "run.py", CRT / "fixtures.py",
                  ROOT / "shared/agents/worker-roles.json"]
 lock = threading.Lock()
 
@@ -100,7 +101,7 @@ def category(case):
 
 
 def actions(events):
-    """メインのエージェントの操作を、コマンド、EDIT <パス>、SKILL <名前> の列にする。"""
+    """メインのエージェントの操作を、コマンド、EDIT <パス>、SKILL <名前>、MCP <道具> の列にする。"""
     out = []
     for ev in events:
         if ev.get("type") != "assistant" or ev.get("parent_tool_use_id"):
@@ -116,7 +117,26 @@ def actions(events):
             elif b["name"] == "Skill":
                 name = str(inp.get("skill") or "")
                 out.append("SKILL " + (name[len(PREFIX):] if name.startswith(PREFIX) else name))
+            elif b["name"].startswith("mcp__"):
+                out.append("MCP " + b["name"].split("__")[-1])
     return out
+
+
+def published(work):
+    """Artifact サーバの代わりが記録した公開を、PUBLISHED template=<0|1> の列にする。"""
+    log = work / "artifact-calls.jsonl"
+    rows = [json.loads(line) for line in log.read_text().splitlines() if line.strip()] if log.exists() else []
+    return [f"PUBLISHED template={r['template']}" for r in rows if "template" in r]
+
+
+def with_artifact_stub(cmd, work):
+    config = {"mcpServers": {"claude-artifacts": {
+        "command": sys.executable, "args": ["-I", str(HERE / "artifact_stub.py")],
+        "env": {"ARTIFACT_STUB_LOG": str(work / "artifact-calls.jsonl")}}}}
+    path = work / "mcp.json"
+    path.write_text(json.dumps(config))
+    at = cmd.index("--allowedTools")
+    return cmd[:at] + ["--mcp-config", str(path)] + cmd[at:] + ["mcp__claude-artifacts"]
 
 
 def behavior(case, acts):
@@ -150,7 +170,10 @@ def run_once(case, args, plugin_dir, work):
     to_end = bool(case.get("run_to_end"))
     limits = argparse.Namespace(**{**vars(args), "max_turns": args.max_turns_long if to_end else args.max_turns})
     timeout = args.timeout_long_s if to_end else args.timeout_s
-    proc = subprocess.Popen(crt.claude_cmd(limits, plugin_dir, work), cwd=repo, env=env, text=True,
+    cmd = crt.claude_cmd(limits, plugin_dir, work)
+    if case.get("mcp") == "artifacts":
+        cmd = with_artifact_stub(cmd, work)
+    proc = subprocess.Popen(cmd, cwd=repo, env=env, text=True,
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(work / "stderr.txt", "w"),
                             start_new_session=True)
     proc.stdin.write(prompt)
@@ -212,7 +235,7 @@ def one(case, rep, args, plugin_dir, out, work_root):
         if bad or not s["models"]:
             record_error(out, case, rep, "served_model_mismatch", f"models={s['models']}", extra)
             return
-        acts = actions(events)
+        acts = actions(events) + published(work)
         checks = behavior(case, acts)
         trace = [{"role": "system", "content": f"rkit を --plugin-dir {plugin_dir} で読み込んだ claude -p（作業ツリー: {case['fixture']}）"},
                  {"role": "user", "content": prompt}] + s["turns"]
