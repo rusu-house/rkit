@@ -31,6 +31,9 @@ func TestMain(m *testing.M) {
 			os.Unsetenv(key)
 		}
 	}
+	if dir, err := exec.Command("git", "--exec-path").Output(); err == nil {
+		os.Setenv("PATH", strings.TrimSpace(string(dir))+string(os.PathListSeparator)+os.Getenv("PATH"))
+	}
 
 	dir, err := os.MkdirTemp("", "rkit-test-")
 	if err != nil {
