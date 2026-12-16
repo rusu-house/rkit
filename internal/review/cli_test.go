@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"rkit/internal/core"
+	"rkit/internal/testkit"
 	"strings"
 	"testing"
 	"time"
@@ -53,6 +54,7 @@ type sandbox struct {
 var builtRkit string
 
 func TestMain(m *testing.M) {
+	testkit.Isolate()
 	dir, err := os.MkdirTemp("", "rkit-review-test-")
 	if err != nil {
 		panic(err)
@@ -84,16 +86,9 @@ func newSandbox(t *testing.T) sandbox {
 	if err := os.Link(builtRkit, filepath.Join(bin, "rkit")); err != nil {
 		t.Fatal(err)
 	}
-	out, e := exec.Command("git", "--exec-path").Output()
-	if e != nil {
-		t.Fatal(e)
-	}
-	tools := strings.TrimSpace(string(out))
+	tools := testkit.GitDir
 	herdr := filepath.Join(bin, "herdr")
-	if err := os.WriteFile(herdr, []byte(reviewTerminal), 0700); err != nil {
-		t.Fatal(err)
-	}
-	_ = exec.Command(herdr).Run()
+	testkit.Command(t, herdr, reviewTerminal)
 	write(t, filepath.Join(root, "shared/agents/worker-roles.json"), `{
    "roles":{"reviewer":{"profile":"review"}},
    "profiles":{"review":[{"kind":"claude","model":"fixture","effort":"high","write":false}]},
@@ -298,9 +293,7 @@ read -r line < sample.txt
 [ ! -e "$HOME/fail-check" ] || exit 24
 printf 'checked reviewed worktree\n'
 `
-	if err := os.WriteFile(filepath.Join(s.bin, "srt"), []byte(check), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testkit.Command(t, filepath.Join(s.bin, "srt"), check)
 	flag := filepath.Join(s.root, "fail-check")
 	write(t, flag, "fail")
 	_, stderr := s.invoke(t, 1, "", nil, "rkit", "land", s.repo, "--dry-run")

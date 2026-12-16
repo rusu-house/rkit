@@ -4,9 +4,15 @@ import (
 	"os"
 	"path/filepath"
 	"rkit/internal/core"
+	"rkit/internal/testkit"
 	"strings"
 	"testing"
 )
+
+func TestMain(m *testing.M) {
+	testkit.Isolate()
+	os.Exit(m.Run())
+}
 
 func isolatedHome(t *testing.T) string {
 	t.Helper()

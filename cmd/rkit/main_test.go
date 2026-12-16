@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"rkit/internal/args"
 	"rkit/internal/review"
+	"rkit/internal/testkit"
 	"slices"
 	"strings"
 	"testing"
@@ -24,18 +25,7 @@ type result struct {
 var rkitBinary string
 
 func TestMain(m *testing.M) {
-	// A test invoked from a Git hook must never stage changes in the caller's index,
-	// and tests must not read the caller's Git configuration, rkit state or Herdr terminal.
-	for _, kv := range os.Environ() {
-		key, _, _ := strings.Cut(kv, "=")
-		if strings.HasPrefix(key, "GIT_") || strings.HasPrefix(key, "RKIT_") || strings.HasPrefix(key, "HERDR_") || key == "XDG_CONFIG_HOME" || key == "XDG_STATE_HOME" {
-			os.Unsetenv(key)
-		}
-	}
-	if dir, err := exec.Command("git", "--exec-path").Output(); err == nil {
-		os.Setenv("PATH", strings.TrimSpace(string(dir))+string(os.PathListSeparator)+os.Getenv("PATH"))
-	}
-
+	testkit.Isolate()
 	dir, err := os.MkdirTemp("", "rkit-test-")
 	if err != nil {
 		panic(err)
@@ -57,7 +47,7 @@ func invoke(t *testing.T, dir, bin, stdin string, args ...string) result {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.Env = append(os.Environ(), "HOME="+t.TempDir())
+	cmd.Env = append(testkit.Environ(t), "HOME="+t.TempDir())
 	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader(stdin)
 	var stdout, stderr bytes.Buffer
@@ -74,8 +64,6 @@ func invoke(t *testing.T, dir, bin, stdin string, args ...string) result {
 func repo(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	t.Setenv("HOME", dir)
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	for _, args := range [][]string{
 		{"init", "--quiet", "-b", "main"},
 		{"-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "--quiet", "--allow-empty", "-m", "base"},
@@ -88,6 +76,7 @@ func repo(t *testing.T) string {
 }
 
 func TestStatusline(t *testing.T) {
+	t.Parallel()
 	dir := repo(t)
 	show := func(input string) {
 		t.Helper()
@@ -115,6 +104,7 @@ func TestStatusline(t *testing.T) {
 }
 
 func TestResetTime(t *testing.T) {
+	t.Parallel()
 	for minutes, want := range map[int]string{0: "0m", 59: "59m", 60: "1h00m", 125: "2h05m", 1440: "1d0h", 1560: "1d2h"} {
 		in := fmt.Sprintf(`{"rate_limits":{"five_hour":{"used_percentage":80,"resets_at":%d}}}`, minutes*60+1)
 		var out bytes.Buffer
@@ -126,6 +116,7 @@ func TestResetTime(t *testing.T) {
 }
 
 func TestFingerprint(t *testing.T) {
+	t.Parallel()
 	dir := repo(t)
 	check := func() string {
 		t.Helper()
@@ -181,6 +172,7 @@ func TestFingerprint(t *testing.T) {
 }
 
 func TestRegistry(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	help := invoke(t, dir, rkitBinary, "", "--help")
 	if help.code != 0 || help.stderr != "" || !strings.Contains(help.stdout, "session new") || strings.Contains(help.stdout, "review-gate") || strings.Contains(help.stdout, "pre-bash-guard") {
@@ -197,7 +189,7 @@ func TestRegistry(t *testing.T) {
 		}
 	}
 	seen := map[string]bool{}
-	t.Setenv("RKIT_ADVISOR", "")
+	testkit.Setenv(t, "RKIT_ADVISOR", "")
 	for _, c := range commands {
 		if c.run == nil {
 			t.Fatalf("missing handler for %s", c.name)
@@ -215,6 +207,7 @@ func TestRegistry(t *testing.T) {
 }
 
 func TestCommandSurface(t *testing.T) {
+	t.Parallel()
 	// The public names and order are observable by shell completions and tooling.
 	const want = `launch setup install update uninstall
 post-edit-format pre-bash-guard stop-verify statusline
@@ -237,14 +230,12 @@ resume config session inbox worker review pr layout doctor memory`
 
 // No executable from the developer's PATH is reachable, even on lookup failure.
 func TestImplicitLaunch(t *testing.T) {
+	t.Parallel()
 	for _, installed := range []bool{false, true} {
 		home := t.TempDir()
 		if installed {
 			script := "#!/bin/sh\nprintf 'argc=%s caller=%s session=%s\\n' \"$#\" \"$RKIT_CALLER_SESSION\" \"$CLAUDE_CODE_SESSION_ID\"\nexit 17\n"
-			if err := os.WriteFile(filepath.Join(home, "claude"), []byte(script), 0700); err != nil {
-				t.Fatal(err)
-			}
-			_ = exec.Command(filepath.Join(home, "claude")).Run()
+			testkit.Command(t, filepath.Join(home, "claude"), script)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -267,8 +258,9 @@ func TestImplicitLaunch(t *testing.T) {
 }
 
 func TestCLIDiagnostics(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
-	t.Setenv("LANG", "ja_JP.UTF-8")
+	testkit.Setenv(t, "LANG", "ja_JP.UTF-8")
 	for _, tc := range []struct{ args, want string }{
 		{"unknown-command", "Unknown command: unknown-command"},
 		{"install --mode invalid", "--mode must be interactive or autonomous"},
@@ -298,6 +290,7 @@ func TestCLIDiagnostics(t *testing.T) {
 // Every public command parses its own arguments the same way. launch and resume
 // are the exceptions because they pass unknown options to the agent.
 func TestUnknownOptions(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	var check func(path []string, topic args.Topic)
 	check = func(path []string, topic args.Topic) {
@@ -323,6 +316,7 @@ func TestUnknownOptions(t *testing.T) {
 }
 
 func TestDashDirectory(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	for _, name := range []string{"-x", "-h", "--help"} {
 		for _, input := range []string{
@@ -339,9 +333,11 @@ func TestDashDirectory(t *testing.T) {
 }
 
 func TestWorkSession(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
-	t.Setenv("RKIT_STATE_DIR", filepath.Join(root, "state with spaces"))
-	t.Setenv("RKIT_CALLER_SESSION", "chat-id")
+	state := filepath.Join(root, "state with spaces")
+	testkit.Setenv(t, "RKIT_STATE_DIR", state)
+	testkit.Setenv(t, "RKIT_CALLER_SESSION", "chat-id")
 	call := func(code int, args ...string) string {
 		t.Helper()
 		got := invoke(t, root, rkitBinary, "", args...)
@@ -359,7 +355,7 @@ func TestWorkSession(t *testing.T) {
 	if got := call(0, "session"); got != "No unfinished sessions." {
 		t.Fatal(got)
 	}
-	if _, err := os.Stat(os.Getenv("RKIT_STATE_DIR")); !os.IsNotExist(err) {
+	if _, err := os.Stat(state); !os.IsNotExist(err) {
 		t.Fatal("listing or invalid input created state")
 	}
 	dir := call(0, "session", "new", "確認する", "--acceptance", "A", "--acceptance", "B")
@@ -383,9 +379,9 @@ func TestWorkSession(t *testing.T) {
 	if got := call(0, "session", "show", dir); got != before {
 		t.Fatal("listing changed the session")
 	}
-	t.Setenv("RKIT_RUN_DIR", dir)
+	testkit.Setenv(t, "RKIT_RUN_DIR", dir)
 	call(2, "session", "done", dir, "self approval")
-	t.Setenv("RKIT_RUN_DIR", "")
+	testkit.Setenv(t, "RKIT_RUN_DIR", "")
 	call(2, "session", "done", dir, " ")
 	call(2, "session", "done", dir, "result", "--actor", "hook")
 	call(1, "session", "done", dir, "stale", "--expected-revision", "1")
@@ -401,19 +397,18 @@ func TestWorkSession(t *testing.T) {
 	if got := call(0, "session", "show", dir); !strings.Contains(got, "completed") {
 		t.Fatal(got)
 	}
-	t.Setenv("RKIT_ADVISOR", "1")
+	testkit.Setenv(t, "RKIT_ADVISOR", "1")
 	if got := call(0, "session"); got != "" {
 		t.Fatalf("advisor listed sessions: %s", got)
 	}
 }
 
 func TestCloneLauncher(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	recorder := filepath.Join(dir, "record args")
-	if err := os.WriteFile(recorder, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\"\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("RKIT_BIN", recorder)
+	testkit.Command(t, recorder, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n")
+	testkit.Setenv(t, "RKIT_BIN", recorder)
 	launcher, err := filepath.Abs("../../rkit.sh")
 	if err != nil {
 		t.Fatal(err)
@@ -444,6 +439,7 @@ func TestCloneLauncher(t *testing.T) {
 }
 
 func TestShortCommands(t *testing.T) {
+	t.Parallel()
 	dir := repo(t)
 	for _, tc := range [][2]string{
 		{"resume chat-id --agent codex --dry-run", "launch --resume chat-id --agent codex --dry-run"},

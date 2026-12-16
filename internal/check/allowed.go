@@ -22,6 +22,7 @@ var envExceptions = []envException{
 	{"GIT_DIR", envExternal},
 	{"GIT_INDEX_FILE", envExternal},
 	{"GIT_WORK_TREE", envExternal},
+	{"GOMAXPROCS", envExternal},
 	{"GOMODCACHE", envExternal},
 	{"GOPATH", envExternal},
 	{"HERDR_ENV", envExternal},

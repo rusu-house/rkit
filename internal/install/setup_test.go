@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"rkit/internal/core"
+	"rkit/internal/testkit"
 )
 
 func stubAt(t *testing.T, path, script string) {
@@ -15,9 +16,7 @@ func stubAt(t *testing.T, path, script string) {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte("#!/bin/sh\nset -eu\n"+script+"\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testkit.Command(t, path, "#!/bin/sh\nset -eu\n"+script+"\n")
 }
 
 func TestSetupRefusesUnrelatedBinary(t *testing.T) {

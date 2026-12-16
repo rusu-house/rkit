@@ -10,7 +10,16 @@ import (
 	"rkit/internal/core"
 	"rkit/internal/run"
 	"rkit/internal/shell"
+	"rkit/internal/testkit"
 )
+
+func TestMain(m *testing.M) {
+	// The recovery process keeps the environment its test prepared.
+	if os.Getenv("RKIT_TEST_RECOVERY") == "" {
+		testkit.Isolate()
+	}
+	os.Exit(m.Run())
+}
 
 // No inherited executable can act on a real session. Tests opt into
 // immediate receipts with BIND=yes or simulate a late receipt themselves.
@@ -62,9 +71,7 @@ func dispatchFixture(t *testing.T) string {
 		t.Setenv(k, v)
 	}
 	for name, script := range map[string]string{"herdr": fakeHerdr, "codex": fakeCodex} {
-		if err := os.WriteFile(filepath.Join(root, name), []byte(script), 0700); err != nil {
-			t.Fatal(err)
-		}
+		testkit.Command(t, filepath.Join(root, name), script)
 	}
 	dir := filepath.Join(root, "runs", "ledger", "test")
 	route := object{"kind": "codex", "role": "planner", "write": false, "brief": "Read {run_json}", "hooks_required": false}
@@ -193,9 +200,7 @@ func TestBusyShellCanBeRetried(t *testing.T) {
 	const script = `#!/bin/sh
 echo '{"result":{"process_info":{"shell_pid":1,"foreground_process_group_id":2}}}'
 `
-	if err := os.WriteFile(filepath.Join(bin, "herdr"), []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testkit.Command(t, filepath.Join(bin, "herdr"), script)
 	if err := waitShell("test-pane", 0); !errors.Is(err, errShellBusy) || !strings.Contains(err.Error(), "test-pane") {
 		t.Fatalf("unexpected busy shell result: %v", err)
 	}
@@ -208,9 +213,7 @@ func TestPromptRejectsUnrelatedRkit(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testkit.Command(t, path, "#!/bin/sh\nexit 1\n")
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

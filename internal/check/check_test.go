@@ -3,8 +3,8 @@ package check
 import (
 	"bytes"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"rkit/internal/testkit"
 	"slices"
 	"strings"
 	"testing"
@@ -12,12 +12,7 @@ import (
 
 // Keep repository variables from redirecting fixture operations into the caller's tree.
 func TestMain(m *testing.M) {
-	for _, pair := range os.Environ() {
-		key, _, _ := strings.Cut(pair, "=")
-		if strings.HasPrefix(key, "GIT_") {
-			os.Unsetenv(key)
-		}
-	}
+	testkit.Isolate()
 	os.Exit(m.Run())
 }
 
@@ -35,8 +30,6 @@ func fixture(t *testing.T) string {
 	t.Helper()
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_AUTHOR_NAME", "tester")
 	t.Setenv("GIT_AUTHOR_EMAIL", "tester@example.invalid")
 	t.Setenv("GIT_COMMITTER_NAME", "tester")
@@ -141,14 +134,10 @@ func TestPatternSources(t *testing.T) {
 func TestBoundary(t *testing.T) {
 	root := fixture(t)
 	bin := filepath.Join(os.Getenv("HOME"), "bin")
-	out, err := exec.Command("git", "--exec-path").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
 	if err := os.Mkdir(bin, 0700); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", bin+":"+strings.TrimSpace(string(out)))
+	t.Setenv("PATH", bin+":"+testkit.GitDir)
 	check := func(span string, want int) string {
 		t.Helper()
 		t.Setenv("RANGE", span)
@@ -167,9 +156,7 @@ func TestBoundary(t *testing.T) {
 		t.Error("continued after failed scan")
 	}
 	stub := filepath.Join(bin, "gitleaks")
-	if err := os.WriteFile(stub, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$HOME/args\"\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testkit.Command(t, stub, "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$HOME/args\"\n")
 	if !strings.Contains(check("HEAD", 1), "Missing patterns") {
 		t.Error("scanned without patterns")
 	}

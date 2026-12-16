@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"rkit/internal/testkit"
 	"sort"
 	"strings"
 	"testing"
@@ -69,15 +70,11 @@ func onlyHook(t *testing.T, event, matcher, name string) pluginHook {
 func installed(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
-	data, err := os.ReadFile(rkitBinary)
-	if err != nil {
-		t.Fatal(err)
-	}
 	bin := filepath.Join(home, ".local/bin")
 	if err := os.MkdirAll(bin, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(bin, "rkit"), data, 0700); err != nil {
+	if err := os.Link(rkitBinary, filepath.Join(bin, "rkit")); err != nil {
 		t.Fatal(err)
 	}
 	return home
@@ -122,10 +119,6 @@ func sampleEvent(event, matcher, dir string) map[string]any {
 
 func runHook(t *testing.T, home, dir string, h pluginHook, event map[string]any, env ...string) result {
 	t.Helper()
-	out, err := exec.Command("git", "--exec-path").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
 	root, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)
@@ -138,7 +131,7 @@ func runHook(t *testing.T, home, dir string, h pluginHook, event map[string]any,
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", h.command)
 	cmd.Dir = dir
-	cmd.Env = append([]string{"HOME=" + home, "PATH=" + strings.TrimSpace(string(out)) + ":/usr/bin:/bin", "TMPDIR=" + t.TempDir(), "GIT_CONFIG_NOSYSTEM=1", "CLAUDE_PROJECT_DIR=" + dir, "CLAUDE_PLUGIN_ROOT=" + root}, env...)
+	cmd.Env = append([]string{"HOME=" + home, "PATH=" + testkit.GitDir + ":/usr/bin:/bin", "TMPDIR=" + t.TempDir(), "GIT_CONFIG_NOSYSTEM=1", "CLAUDE_PROJECT_DIR=" + dir, "CLAUDE_PLUGIN_ROOT=" + root}, env...)
 	cmd.Stdin = bytes.NewReader(payload)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -152,6 +145,7 @@ func runHook(t *testing.T, home, dir string, h pluginHook, event map[string]any,
 }
 
 func TestPluginHooksRunInstalledBinary(t *testing.T) {
+	t.Parallel()
 	dir := repo(t)
 	home := installed(t)
 	hooks := pluginHooks(t)
@@ -173,6 +167,7 @@ func TestPluginHooksRunInstalledBinary(t *testing.T) {
 }
 
 func TestPluginGuardBlocksRecordedCommands(t *testing.T) {
+	t.Parallel()
 	dir := repo(t)
 	home := installed(t)
 	var chain []pluginHook
@@ -215,6 +210,7 @@ func TestPluginGuardBlocksRecordedCommands(t *testing.T) {
 }
 
 func TestPluginReviewGateBlocksUnreviewedPR(t *testing.T) {
+	t.Parallel()
 	dir := repo(t)
 	home := installed(t)
 	for _, args := range [][]string{
@@ -248,6 +244,7 @@ func TestPluginReviewGateBlocksUnreviewedPR(t *testing.T) {
 }
 
 func TestPluginStopHoldsCoordinatorWithPendingRun(t *testing.T) {
+	t.Parallel()
 	dir := repo(t)
 	home := installed(t)
 	event := sampleEvent("Stop", "", dir)

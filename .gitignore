@@ -120,6 +120,7 @@ evals/results/
 !/internal/**/
 !/internal/**/*.go
 !/internal/check/public.json
+!/internal/testkit/command.sh
 
 # --- 追跡対象のディレクトリ内でも機密情報や履歴を除外 ---
 **/.credentials.json

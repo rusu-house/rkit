@@ -4,9 +4,15 @@ import (
 	"os"
 	"path/filepath"
 	"rkit/internal/core"
+	"rkit/internal/testkit"
 	"strings"
 	"testing"
 )
+
+func TestMain(m *testing.M) {
+	testkit.Isolate()
+	os.Exit(m.Run())
+}
 
 func TestRecordedEvents(t *testing.T) {
 	home := t.TempDir()
@@ -136,9 +142,7 @@ func TestEditKeepsEventRepository(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(t.TempDir(), "other.txt")
 	exe := filepath.Join(root, "echo-event")
-	if err := os.WriteFile(exe, []byte("#!/bin/sh\n/bin/cat\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testkit.Command(t, exe, "#!/bin/sh\n/bin/cat\n")
 	s := step{handler: "post-edit-format", file: path}
 	code, out, _, err := s.invoke(exe, root, nil, object{"cwd": root})
 	v, e := core.DecodeJSON([]byte(out))
@@ -152,9 +156,7 @@ func TestMissingEditOrigin(t *testing.T) {
 	exe := filepath.Join(root, "capture")
 	file := filepath.Join(root, "saved")
 	t.Setenv("EVENT_PATH", file)
-	if err := os.WriteFile(exe, []byte("#!/bin/sh\nif [ \"$1\" = post-edit-format ]; then /bin/cat > \"$EVENT_PATH\"; fi\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testkit.Command(t, exe, "#!/bin/sh\nif [ \"$1\" = post-edit-format ]; then /bin/cat > \"$EVENT_PATH\"; fi\n")
 	for _, path := range []string{"relative.txt", filepath.Join(root, "absolute.txt")} {
 		_, _, err := serial(exe, nil, object{"hook_event_name": "PostToolUse", "tool_name": "apply_patch", "tool_input": object{"command": "*** Update File: " + path}})
 		event, e := core.Object(file)
