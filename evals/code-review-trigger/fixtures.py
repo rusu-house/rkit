@@ -147,9 +147,15 @@ README_DRAFT = """# retry-kit
 BASE = {"README.md": README, "retry.py": RETRY, "test_retry.py": TEST_RETRY}
 
 
+def git_env():
+    """操作先を変える GIT_DIR などを外し、固定の作者と日時だけを足す。"""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_ENV)
+    return env
+
+
 def _git(repo, *args):
-    env = dict(os.environ, **GIT_ENV)
-    subprocess.run(["git", *args], cwd=repo, env=env, check=True, capture_output=True, text=True)
+    subprocess.run(["git", *args], cwd=repo, env=git_env(), check=True, capture_output=True, text=True)
 
 
 def _write(root, files):
@@ -167,7 +173,8 @@ def _commit(repo, files, message):
 
 def _origin(repo, run_dir):
     origin = run_dir / "origin.git"
-    subprocess.run(["git", "clone", "-q", "--bare", str(repo), str(origin)], check=True, capture_output=True)
+    subprocess.run(["git", "clone", "-q", "--bare", str(repo), str(origin)], env=git_env(), check=True,
+                   capture_output=True)
     _git(repo, "remote", "add", "origin", str(origin))
     _git(repo, "fetch", "-q", "origin")
     _git(repo, "branch", "-q", "--set-upstream-to=origin/main", "main")

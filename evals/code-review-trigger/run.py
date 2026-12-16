@@ -35,7 +35,9 @@ FLOW_ROOT = ROOT / ".claude" / "hillclimb"
 FLOW = FLOW_ROOT / "code-review-trigger"
 TARGET_SKILL = "rkit:code-review"
 HARNESS_FILES = [HERE / "run.py", HERE / "fixtures.py", HERE / "cases.json", HERE / "cases-heldout.json"]
-SCRUB_PREFIXES = ("CLAUDECODE", "CLAUDE_CODE_", "CLAUDE_PID", "CLAUDE_EFFORT", "HERDR_", "RKIT_")
+SCRUB_PREFIXES = ("CLAUDECODE", "CLAUDE_CODE_", "CLAUDE_PID", "CLAUDE_EFFORT", "HERDR_", "RKIT_", "GIT_")
+KEEP_PREFIXES = ("CLAUDE_CODE_USE_", "CLAUDE_CODE_SKIP_")
+KEEP_NAMES = {"CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_API_KEY_HELPER_TTL_MS"}
 ALLOWED_TOOLS = ["Bash", "Read", "Edit", "Write", "Glob", "Grep", "Skill", "Agent", "TodoWrite"]
 lock = threading.Lock()
 
@@ -63,6 +65,29 @@ def check_harness(approve):
         print("ランナーかケースが承認時から変わっています。内容を確かめてから --approve-harness を実行してください。",
               file=sys.stderr)
         sys.exit(2)
+
+
+def plugin_sha(plugin_dir):
+    """起動の判断に効くプラグインのファイル（スキル、共通の指示、設定）の内容のハッシュ。"""
+    paths = sorted((plugin_dir / "shared/skills").glob("*/SKILL.md")) + [
+        plugin_dir / "shared/AGENTS.md", plugin_dir / "shared/modes/interactive.md", plugin_dir / "claude/settings.json"]
+    h = hashlib.sha256()
+    for p in paths:
+        h.update(str(p.relative_to(plugin_dir)).encode() + b"\0" + p.read_bytes() + b"\0")
+    return h.hexdigest()
+
+
+def check_conditions(out, conditions):
+    """同じ variant に、別の条件で測った結果を混ぜない。"""
+    path = out / "_conditions.json"
+    if path.exists():
+        if json.loads(path.read_text()) != conditions:
+            sys.exit(f"{out} は別の条件（ハーネス、プラグイン、モデル、ケース）で測った結果を含みます。"
+                     "別の --variant か --flow で実行してください。")
+    elif (out / "results.jsonl").exists():
+        sys.exit(f"{out} に条件の記録が無い結果があります。別の --variant か --flow で実行してください。")
+    else:
+        path.write_text(json.dumps(conditions, ensure_ascii=False, indent=1) + "\n")
 
 
 def settings_file(plugin_dir, work):
@@ -93,14 +118,15 @@ def claude_cmd(args, plugin_dir, work):
 
 
 def child_env(work):
-    env = {k: v for k, v in os.environ.items() if not k.startswith(SCRUB_PREFIXES)}
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith(SCRUB_PREFIXES) or k in KEEP_NAMES or k.startswith(KEEP_PREFIXES)}
     env.update(CLAUDE_CODE_DISABLE_AUTO_MEMORY="1", RKIT_STATE_DIR=str(work / "rkit-state"), GOTOOLCHAIN="local")
     return env
 
 
 def fires(ev):
-    """このイベントで rkit:code-review が Skill ツールから呼ばれたか。"""
-    if ev.get("type") != "assistant":
+    """メインのエージェントが、このイベントで rkit:code-review を Skill ツールから呼んだか。"""
+    if ev.get("type") != "assistant" or ev.get("parent_tool_use_id"):
         return False
     return any(b.get("type") == "tool_use" and b.get("name") == "Skill"
                and (b.get("input") or {}).get("skill") == TARGET_SKILL
@@ -119,7 +145,12 @@ def run_once(case, args, plugin_dir, work):
                             start_new_session=True)
     proc.stdin.write(case["prompt"])
     proc.stdin.close()
-    killer = threading.Timer(args.timeout_s, lambda: os.killpg(proc.pid, signal.SIGKILL))
+    killed = threading.Event()
+
+    def kill():
+        killed.set()
+        os.killpg(proc.pid, signal.SIGKILL)
+    killer = threading.Timer(args.timeout_s, kill)
     killer.start()
     try:
         for line in proc.stdout:
@@ -139,13 +170,16 @@ def run_once(case, args, plugin_dir, work):
         killer.cancel()
         raw.close()
     elapsed = time.monotonic() - start
-    timed_out = fired_at is None and elapsed >= args.timeout_s - 1
+    timed_out = fired_at is None and killed.is_set()
     return events, fired_at, elapsed, timed_out
 
 
 def summarize_events(events):
-    """使ったツール、呼ばれたスキル、モデル、使用量、トランスクリプトをまとめる。"""
-    skills, agents, tools, models, seen = [], [], 0, set(), {}
+    """使ったツール、呼ばれたスキル、モデル、使用量、トランスクリプトをまとめる。
+
+    スキルとモデルはメインのエージェントの分だけを数え、サブエージェントのモデルは sub_models に分ける。
+    """
+    skills, agents, tools, models, sub_models, seen = [], [], 0, set(), set(), {}
     turns, result = [], None
     for ev in events:
         t = ev.get("type")
@@ -153,8 +187,9 @@ def summarize_events(events):
             result = ev
         if t == "assistant":
             msg = ev.get("message", {})
+            sub = bool(ev.get("parent_tool_use_id"))
             if msg.get("model"):
-                models.add(msg["model"])
+                (sub_models if sub else models).add(msg["model"])
             if msg.get("usage"):
                 seen[msg.get("id")] = msg["usage"]
             for b in msg.get("content") or []:
@@ -165,7 +200,7 @@ def summarize_events(events):
                 elif b.get("type") == "tool_use":
                     tools += 1
                     inp = b.get("input", {})
-                    if b["name"] == "Skill":
+                    if b["name"] == "Skill" and not sub:
                         skills.append(inp.get("skill"))
                     if b["name"] in ("Agent", "Task"):
                         agents.append(inp.get("subagent_type"))
@@ -181,7 +216,8 @@ def summarize_events(events):
     keys = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
     source = [result["usage"]] if result and result.get("usage") else list(seen.values())
     usage = {k: sum(u.get(k) or 0 for u in source) for k in keys}
-    return {"skills": skills, "agents": agents, "tool_calls": tools, "models": sorted(models), "usage": usage,
+    return {"skills": skills, "agents": agents, "tool_calls": tools, "models": sorted(models),
+            "sub_models": sorted(sub_models), "usage": usage,
             "usage_partial": not (result and result.get("usage")), "turns": turns, "result": result}
 
 
@@ -201,7 +237,7 @@ def record_error(out, case, rep, cls, detail, extra=None):
 
 def one(case, rep, args, plugin_dir, out, work_root):
     for attempt in range(1, args.max_attempts + 1):
-        work = Path(tempfile.mkdtemp(prefix=f"{case['id']}_rep{rep}_", dir=work_root))
+        work = Path(tempfile.mkdtemp(prefix="run_", dir=work_root))
         events, fired_at, elapsed, timed_out = run_once(case, args, plugin_dir, work)
         s = summarize_events(events)
         fired = fired_at is not None
@@ -230,7 +266,7 @@ def one(case, rep, args, plugin_dir, out, work_root):
             "grade": grade(case, fired), "model": s["models"][0], "usage": s["usage"],
             "latency_s": round(fired_at if fired else elapsed, 1), "tool_calls": s["tool_calls"],
             "meta": {"label": case["label"], "fixture": case["fixture"], "skills": s["skills"], "agents": s["agents"],
-                     "attempt": attempt, "usage_partial": s["usage_partial"], "turn_cap_hit": (s["result"] or {}).get("subtype") == "error_max_turns",
+                     "sub_models": s["sub_models"], "attempt": attempt, "usage_partial": s["usage_partial"], "turn_cap_hit": (s["result"] or {}).get("subtype") == "error_max_turns",
                      "cli_cost_usd": (s["result"] or {}).get("total_cost_usd"), "work": str(work)},
         }
         with lock, open(out / "results.jsonl", "a") as f:
@@ -321,9 +357,11 @@ def main():
         cases = [c for c in cases if c["id"] in wanted]
     out = flow / args.variant
     (out / "traces").mkdir(parents=True, exist_ok=True)
+    plugin_dir = Path(args.plugin_dir).resolve()
+    check_conditions(out, {"harness": harness_sha(), "plugin": plugin_sha(plugin_dir), "model": args.model,
+                           "cases": cases_path.name, "max_turns": args.max_turns})
     work_root = Path(tempfile.gettempdir()) / "code-review-trigger-work" / args.flow / args.variant
     work_root.mkdir(parents=True, exist_ok=True)
-    plugin_dir = Path(args.plugin_dir).resolve()
     done = done_keys(out)
     todo = [(c, r) for r in range(args.reps) for c in cases if (c["id"], r) not in done]
     print(f"{len(todo)} 件を実行します（済み {len(done)} 件）。プラグイン: {plugin_dir}")

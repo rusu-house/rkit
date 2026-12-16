@@ -22,13 +22,15 @@
 
 ```bash
 python3 evals/code-review-trigger/run.py --approve-harness
-python3 evals/code-review-trigger/run.py --variant <name>
-python3 evals/code-review-trigger/run.py --variant <name> --summary
-python3 evals/code-review-trigger/run.py --variant <name> --cases evals/code-review-trigger/cases-heldout.json --flow code-review-trigger-heldout
+python3 evals/code-review-trigger/run.py --variant baseline --plugin-dir <変更前の rkit>
+python3 evals/code-review-trigger/run.py --variant v1
+python3 evals/code-review-trigger/run.py --variant v1 --summary
+python3 evals/code-review-trigger/run.py --variant v1 --cases evals/code-review-trigger/cases-heldout.json --flow code-review-trigger-heldout
+python3 evals/code-review-trigger/run.py --variant v1 --flow code-review-trigger-heldout --summary
 python3 -B -m unittest evals/code-review-trigger/test_run.py
 ```
 
-結果は `.claude/hillclimb/<flow>/<variant>/` に保存する。Git の追跡対象には含めない。`cases-heldout.json` は説明文の改善に使わず、改善が別の言い方にも効くかの確認だけに使う。
+`--variant` は `baseline` か `v<数字>` にする。`--plugin-dir` を省くと、このリポジトリの作業ツリーの rkit を読み込む。結果は `.claude/hillclimb/<flow>/<variant>/` に保存する。Git の追跡対象には含めない。ハーネス、プラグインのスキルと指示、モデル、ケースのどれかが変わったら、別の `--variant` か `--flow` で測る。同じ名前のままでは、古い結果と混ざらないよう実行を止める。`cases-heldout.json` は説明文の改善に使わず、改善が別の言い方にも効くかの確認だけに使う。
 
 2026-12 に Opus 5.5 で測った結果は次のとおり。説明文の変更で、観点を絞った依頼、「レビュー」と言わない依頼、未追跡ファイル、パッチファイルでも起動するようになった。
 
