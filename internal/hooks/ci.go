@@ -6,7 +6,6 @@ import (
 	"rkit/internal/agents"
 	"rkit/internal/core"
 	"slices"
-	"strconv"
 	"strings"
 )
 
@@ -18,31 +17,11 @@ func inboxCommand(event object, run, exe string) bool {
 	words := agents.Foreground(str(input["command"]))
 	return len(words) >= 4 && words[0] == exe && (words[1] == "inbox" || words[1] == "run-inbox") && words[2] == realPath(run) && slices.Contains([]string{"list", "pull", "ack", "send", "reply"}, words[3])
 }
-func watchAllowed(args []string, pr string) bool {
-	if len(args) < 3 || (args[0] != "pr" && args[0] != "pr-watch") || args[1] != "watch" || args[2] != pr {
-		return false
-	}
-	for i := 3; i < len(args); i++ {
-		name, value, ok := strings.Cut(args[i], "=")
-		if !ok {
-			i++
-			if i == len(args) {
-				return false
-			}
-			value = args[i]
-		}
-		n, err := strconv.ParseFloat(value, 64)
-		if err != nil || !(name == "--timeout" && n >= 1 && n <= 600 || name == "--interval" && n >= 10 && n <= 300) {
-			return false
-		}
-	}
-	return true
-}
 
 var attemptReport = regexp.MustCompile(`^attempts/[1-9][0-9]*/report\.md$`)
 var runID = regexp.MustCompile(`^[0-9]+$`)
 
-func ciPath(run, name string, nativeWatch bool) bool {
+func ciPath(run, name string) bool {
 	if strings.HasPrefix(name, "-") || slices.Contains(strings.Split(name, "/"), "..") {
 		return false
 	}
@@ -62,10 +41,8 @@ func ciPath(run, name string, nativeWatch bool) bool {
 		return false
 	}
 	switch relative {
-	case ".", "run.json", "status.json", "progress.md", "report.md":
+	case ".", "run.json", "status.json", "progress.md", "report.md", "pr-watch/latest.json":
 		return true
-	case "pr-watch/latest.json":
-		return nativeWatch
 	}
 	return attemptReport.MatchString(relative)
 }
@@ -92,7 +69,7 @@ func ghAllowed(argv []string, pr string) bool {
 	}
 	return false
 }
-func ciAllowed(event object, run, exe string) bool {
+func ciAllowed(event object, run string) bool {
 	if event["tool_name"] == "update_plan" {
 		return true
 	}
@@ -111,24 +88,21 @@ func ciAllowed(event object, run, exe string) bool {
 	if err != nil {
 		return false
 	}
-	trigger := obj(spec["trigger"])
-	pr := str(trigger["pr_url"])
+	pr := str(obj(spec["trigger"])["pr_url"])
 	if pr == "" {
 		return false
 	}
 	switch argv[0] {
 	case "ls", "cat":
 		for _, name := range argv[1:] {
-			if !ciPath(run, name, trigger["native_watch"] == true) {
+			if !ciPath(run, name) {
 				return false
 			}
 		}
 		return true
-	case exe:
-		return watchAllowed(argv[1:], pr) || (argv[1] == "pr" || argv[1] == "pr-watch") && slices.Equal(argv[2:], []string{"threads", pr, "--unreplied"})
 	default:
 		return ghAllowed(argv, pr)
 	}
 }
 
-const ciRefusal = "CI manager can only run approved GitHub reads and the PR watcher"
+const ciRefusal = "CI manager can only run approved GitHub reads"

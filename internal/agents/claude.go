@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"rkit/internal/adapter"
 	"rkit/internal/core"
-	"rkit/internal/worker"
 	"strings"
 )
 
@@ -124,16 +123,6 @@ func validateSettings(path string, write bool) (object, error) {
 	return data, nil
 }
 
-func watcher() (string, error) {
-	if home := os.Getenv("HOME"); filepath.IsAbs(home) {
-		path := core.InstalledBin(home)
-		if core.IsRkit(path) {
-			return filepath.EvalSymlinks(path)
-		}
-	}
-	return os.Executable()
-}
-
 func (l launch) declared(name, target string) (string, error) {
 	if err := l.summary(nil); err != nil {
 		return "", err
@@ -153,20 +142,6 @@ func (l launch) declared(name, target string) (string, error) {
 	allow, ok := permissions["allow"].([]any)
 	if !ok {
 		return "", errors.New("invalid CI allow rules")
-	}
-	exe, err := watcher()
-	if err != nil {
-		return "", err
-	}
-	for i, rule := range allow {
-		for _, action := range []string{"watch", "threads"} {
-			switch rule {
-			case "Bash(*/rkit pr " + action + " *)":
-				allow[i] = "Bash(" + worker.Quote(exe) + " pr " + action + " *)"
-			case "Bash(*/rkit pr-watch " + action + " *)":
-				allow[i] = "Bash(" + worker.Quote(exe) + " pr-watch " + action + " *)"
-			}
-		}
 	}
 	if len(l.roots) > 1 {
 		for _, rule := range rules("Read", l.roots[1]) {

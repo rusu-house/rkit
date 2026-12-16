@@ -102,8 +102,8 @@ func reconcileCI(dir string, s, r object, pane func() string) (string, error) {
 	if truth(s["followup_request"]) {
 		return retained, nil
 	}
-	if s["state"] == "queued" && !truth(at(s, "worker", "name")) && at(r, "trigger", "native_watch") == true {
-		return "native PR watcher scheduled", spawn("pr-watch", "supervise", dir, pane())
+	if s["state"] == "queued" && !truth(at(s, "worker", "name")) {
+		return "PR monitor scheduled", spawn("pr-watch", "supervise", dir, pane())
 	}
 	if pane() == "" {
 		return "", nil

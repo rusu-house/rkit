@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"rkit/internal/adapter"
 	"rkit/internal/agents"
-	"strings"
 )
 
 const channelFlag = "--claude-channel"
@@ -13,12 +12,6 @@ const channelFlag = "--claude-channel"
 func init() {
 	hosts.Register(adapter.Claude, host{
 		reviewerPrompt: true,
-		ciPrompt: func(exe string, native bool, _ *strings.Replacer) (string, error) {
-			if native {
-				return "", nil
-			}
-			return "\n返信の無いレビューのスレッドは `" + exe + " pr threads <url> --unreplied` で確かめる。", nil
-		},
 		notify: func(dir, assignment, session, prompt string) object {
 			if agents.Send(dir, assignment, session, prompt) != nil {
 				return pending("Cannot notify the local Claude Code channel")

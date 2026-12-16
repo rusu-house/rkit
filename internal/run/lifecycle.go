@@ -198,9 +198,7 @@ func (h workerHook) lifecycle(s obj) int {
 			_ = h.pulse()
 		}
 	case "PostToolUse", "PostToolUseFailure":
-		if h.pulse() == nil && h.role == "ci-manager" {
-			h.checkCI(hook)
-		}
+		_ = h.pulse()
 	case "PreCompact":
 		if h.pulse() == nil {
 			_ = h.withStatus(func(s obj) error {

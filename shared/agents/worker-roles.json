@@ -95,7 +95,7 @@
       "cwd": "run-dir",
       "reserve_summary": "CI 監視エージェントの {attempt} 回目の試行を予約中",
       "reserve_next_action": "失敗したジョブの根拠を読み、次の対応を勧める",
-      "brief": "CI 監視の割り当て {assignment_id}。委譲しない。{run_json} を読む。native_watch なら pr-watch/latest.json を読み、保存された SHA で失敗したチェックだけを、ジョブのリンクと長さを限ったログの抜粋で診断し、原因、根拠、次の対応を進行役に返す。変更、再実行、レビューの振り分けはしない。古い run に限り、{harness_bin} pr watch <pr_url> で監視し、timeout なら繰り返す。レビューの指摘をコードと照らし合わせるときは、run.json に記録された cwd のリポジトリを読む。そこは PR の HEAD と同じとは限らない。report.md は Stop が保存する。",
+      "brief": "CI 監視の割り当て {assignment_id}。委譲しない。{run_json} を読む。pr-watch/latest.json を読み、保存された SHA で失敗したチェックだけを、ジョブのリンクと長さを限ったログの抜粋で診断し、原因、根拠、次の対応を進行役に返す。変更、再実行、レビューの振り分けはしない。ログをコードと照らし合わせるときは、run.json に記録された cwd のリポジトリを読む。そこは PR の HEAD と同じとは限らない。report.md は Stop が保存する。",
       "lifecycle": "timed"
     },
     "planner": {

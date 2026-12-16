@@ -5,11 +5,6 @@
       "Bash(gh pr checks:*)",
       "Bash(gh run view:*)",
       "Bash(gh run list:*)",
-      "Bash(sleep:*)",
-      "Bash(*/rkit pr watch *)",
-      "Bash(*/rkit pr threads *)",
-      "Bash(*/rkit pr-watch watch *)",
-      "Bash(*/rkit pr-watch threads *)",
       "Read(./**)"
     ],
     "deny": [

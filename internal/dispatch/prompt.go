@@ -100,10 +100,6 @@ func assignmentPrompt(dir string, w, current object, role string) (string, error
 	}
 	assignment := str(w["assignment_id"])
 	body := template
-	ci := strings.NewReplacer("{harness_bin}", exe, "<absolute harness path>", exe)
-	if role == "ci-manager" {
-		body = ci.Replace(body)
-	}
 	for _, pair := range [][2]string{{"{assignment_id}", assignment}, {"{run_json}", filepath.Join(dir, "run.json")}, {"{status_json}", filepath.Join(dir, "status.json")}, {"{run_dir}", dir}, {"{hooks_dir}", filepath.Join(assetRoot(), "claude/hooks")}} {
 		body = strings.ReplaceAll(body, pair[0], pair[1])
 	}
@@ -112,13 +108,8 @@ func assignmentPrompt(dir string, w, current object, role string) (string, error
 	}
 	guide := ""
 	if role == "ci-manager" {
-		meta, err := spec(dir)
-		if err != nil {
-			return "", err
-		}
-		native := obj(meta["trigger"])["native_watch"] == true
 		if build := hosts[str(w["kind"])].ciPrompt; build != nil {
-			note, err := build(exe, native, ci)
+			note, err := build()
 			if err != nil {
 				return "", err
 			}

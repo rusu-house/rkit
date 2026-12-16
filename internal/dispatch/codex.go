@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os/exec"
 	"rkit/internal/adapter"
-	"strings"
 	"time"
 )
 
@@ -47,15 +46,10 @@ func validateRunDir(dir, repo, target string, worktree bool) error {
 	return nil
 }
 
-func monitorPrompt(_ string, native bool, ci *strings.Replacer) (string, error) {
+func monitorPrompt() (string, error) {
 	note, err := instructions("ci-manager.md")
 	if err != nil {
 		return "", err
 	}
-	body := "\n\n" + strings.NewReplacer("PR watcher (`rkit pr-watch`)", "PR watcher").Replace(ci.Replace(note))
-	if !native {
-		body += "\nPR の URL は、run.json の trigger.pr_url にあるものをそのまま使う。unified-exec のセッションはフォアグラウンドで動かし続け、監視が終了するまで write_stdin でポーリングする。"
-	}
-	body += "\ngh run view と gh run list のコマンドには、必ず --repo OWNER/REPO を付ける。OWNER/REPO は保存された PR の URL から求める。cwd や引き継いだ GH_REPO には頼らない。"
-	return body, nil
+	return "\n\n" + note + "\ngh run view と gh run list のコマンドには、必ず --repo OWNER/REPO を付ける。OWNER/REPO は保存された PR の URL から求める。cwd や引き継いだ GH_REPO には頼らない。", nil
 }

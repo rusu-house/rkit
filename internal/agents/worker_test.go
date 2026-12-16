@@ -27,32 +27,6 @@ func TestWorkerSecrets(t *testing.T) {
 		}
 	}
 }
-func TestClaudeCIWatcherCommands(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("HOME", dir)
-	t.Setenv("RKIT_ROOT", "../..")
-	role := object{"kind": "claude", "role": "ci-manager", "settings": "ci-manager-settings.json"}
-	if _, err := WorkerArgs(role, dir, dir, object{"cwd": dir}); err != nil {
-		t.Fatal(err)
-	}
-	settings, err := validateSettings(filepath.Join(dir, ".role-settings.json"), false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	exe, err := watcher()
-	if err != nil {
-		t.Fatal(err)
-	}
-	allow := settings["permissions"].(object)["allow"].([]any)
-	// Resumed assignments can still contain the original pr-watch instruction.
-	for _, cmd := range []string{"pr watch", "pr threads", "pr-watch watch", "pr-watch threads"} {
-		rule := "Bash(" + worker.Quote(exe) + " " + cmd + " *)"
-		if !slices.Contains(allow, any(rule)) || slices.Contains(allow, any("Bash(*/rkit "+cmd+" *)")) {
-			t.Errorf("expected %s pinned to the installed executable", cmd)
-		}
-	}
-}
-
 func fakeCodex(t *testing.T, body string) {
 	t.Helper()
 	bin := t.TempDir()
@@ -201,15 +175,7 @@ func TestWorkerRejectsUnrelatedRkit(t *testing.T) {
 	if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
 	if got := worker.GateExecutable(); got != "" {
 		t.Fatalf("unexpected gate executable %q", got)
-	}
-	got, err := watcher()
-	if err != nil || got != self {
-		t.Fatalf("watcher: %q, %v", got, err)
 	}
 }
