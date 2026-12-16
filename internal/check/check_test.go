@@ -173,22 +173,22 @@ func TestBoundary(t *testing.T) {
 			t.Error(span)
 		}
 	}
-	if !strings.Contains(check("HEAD", 1), "not-run  gitleaks") {
+	if out := check("HEAD", 1); !strings.Contains(out, "gitleaks not found") || !strings.Contains(out, "not-run  internal-refs") {
 		t.Error("continued after failed scan")
-	}
-	write(t, os.Getenv("RKIT_INTERNAL_PATTERNS"), "fruit")
-	if !strings.Contains(check("HEAD", 1), "gitleaks not found") {
-		t.Error("missing gitleaks")
 	}
 	stub := filepath.Join(bin, "gitleaks")
 	if err := os.WriteFile(stub, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$HOME/args\"\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	check("HEAD", 0)
+	if !strings.Contains(check("HEAD", 1), "Missing patterns") {
+		t.Error("scanned without patterns")
+	}
 	got, err := os.ReadFile(filepath.Join(os.Getenv("HOME"), "args"))
 	if err != nil || string(got) != "git\n--redact\n--log-opts=-m HEAD\n.\n" {
 		t.Errorf("%q, %v", got, err)
 	}
+	write(t, os.Getenv("RKIT_INTERNAL_PATTERNS"), "fruit")
+	check("HEAD", 0)
 	if !strings.Contains(check("HEAD..HEAD", 0), "not-run  internal-refs") {
 		t.Error("empty range")
 	}
