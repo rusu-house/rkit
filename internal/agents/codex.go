@@ -241,16 +241,9 @@ func closeServers(args, roots []string) ([]string, error) {
 	if slices.Contains(open, "*") {
 		return args, nil
 	}
-	list := []string{"mcp", "list", "--json"}
-	for i := 0; i+1 < len(args); i++ {
-		if args[i] == "-c" {
-			i++
-			list = append(list, "-c", args[i])
-		}
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, adapter.Lookup(adapter.Codex).Program, list...)
+	cmd := exec.CommandContext(ctx, adapter.Lookup(adapter.Codex).Program, append(slices.Clone(args), "mcp", "list", "--json")...)
 	for _, root := range roots {
 		if isDir(root) {
 			cmd.Dir = root

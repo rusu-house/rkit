@@ -169,15 +169,8 @@ echo '[{"name":"slack"},{"name":"docs"},{"name":"a\"b"}]'
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{dir, "mcp", "list", "--json"}
-	overrides := args[:len(args)-2]
-	for i := 0; i+1 < len(overrides); i++ {
-		if overrides[i] == "-c" {
-			i++
-			want = append(want, "-c", overrides[i])
-		}
-	}
-	if got := strings.Split(strings.TrimSuffix(string(listed), "\n"), "\n"); !slices.Equal(got, want) {
+	want := append(append([]string{dir}, args[:len(args)-2]...), "mcp", "list", "--json")
+	if got := strings.Split(strings.TrimSuffix(string(listed), "\n"), "\n"); !slices.Contains(got, "-p") || !slices.Equal(got, want) {
 		t.Fatalf("listed servers with %q, want %q", got, want)
 	}
 	if args, err := launch(`["*"]`); err != nil || strings.Contains(strings.Join(args, " "), "mcp_servers") {

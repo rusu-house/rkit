@@ -12,7 +12,7 @@ import (
 
 const fakeNative = `#!/bin/sh
 set -eu
-case "$*" in "mcp list --json"*) echo '[]'; exit 0 ;; esac
+case "$*" in *" mcp list --json") echo '[]'; exit 0 ;; esac
 test -z "${HERDR_ENV:-}${HERDR_PANE_ID:-}${CODEX_THREAD_ID:-}${CLAUDE_CODE_SESSION_ID:-}"
 test ! -e local-only
 input=$(cat)

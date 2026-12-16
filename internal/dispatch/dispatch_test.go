@@ -35,7 +35,7 @@ esac
 `
 
 const fakeCodex = `#!/bin/sh
-case "$*" in "mcp list --json"*) echo '[]' ;; *) exit 2 ;; esac
+case "$*" in *" mcp list --json") echo '[]' ;; *) exit 2 ;; esac
 `
 
 func storeRecord(t *testing.T, dir, file string, v object) {
