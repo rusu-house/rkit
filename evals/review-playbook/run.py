@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Review past changes with one rkit binary and compare the must-fix findings."""
+"""Review past changes with one rkit binary and list the must-fix findings."""
 import argparse
 import concurrent.futures
 import json
@@ -44,10 +44,8 @@ def review(case, args):
     out = subprocess.run([str(args.rkit.resolve()), "review", "findings", parent],
                          cwd=home / "repo", env=env, capture_output=True, text=True, check=True)
     found = [f for f in json.loads(out.stdout)["findings"] if f["severity"] == MUST]
-    files = {f["location"].split(":")[0] for f in found}
     row = {"id": case["id"], "kind": case["kind"], "must": len(found), "review": parent,
-           "hit": bool(files & set(case["files"])) if case["files"] else None,
-           "findings": [f'{f["condition"]} {f["location"]} {f["summary"]}' for f in found]}
+           "known": case["known"], "findings": [f'{f["condition"]} {f["location"]} {f["summary"]}' for f in found]}
     result.write_text(json.dumps(row, ensure_ascii=False, indent=2))
     return row
 

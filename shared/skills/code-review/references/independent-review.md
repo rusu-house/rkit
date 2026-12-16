@@ -1,6 +1,6 @@
 # コミット済みの差分を独立レビューに出す
 
-- 通常は `rkit review start` で設定済みの CLI を起動し、報告を待つ。ペインで対話するときは Herdr で `rkit review start --herdr` を使う。文書の `self-check` が返ったら本文を確認する。普段の変更は設定の先頭にあるエージェントだけが見る。認証・権限・機密情報・公開に関わるパス、`.rkit/review.json` の `protected`、中身を確かめられない差分は全員が見る。パスでは分からないが影響が大きい変更や、全員のレビューを明示された場合は `--full` を付ける。通常のレビューは HEAD と base（既定は `origin/HEAD`、違うなら `--base`）の差分を対象に run を作る。Herdr で失効したペインを引き継いだ場合は、実在を確認した coordinator の ID を `--coordinator-pane` で指定する。エージェントへの返信は、その ID が `HERDR_PANE_ID` に入った coordinator ペイン内で行う。作者の意図は `--context <file>` で渡す。
+- 通常は `rkit review start` で設定済みの CLI を起動し、報告を待つ。ペインで対話するときは Herdr で `rkit review start --herdr` を使う。文書の `self-check` が返ったら本文を確認する。普段の変更は設定の先頭にあるエージェントだけが見る。認証・権限・機密情報・公開に関わるパス、`.rkit/review.json` の `protected`、中身を確かめられない差分は全員が見る。パスでは分からないが影響が大きい変更（多数のファイルの整理、設定の既定値の変更など）や、全員のレビューを明示された場合は `--full` を付ける。通常のレビューは HEAD と base（既定は `origin/HEAD`、違うなら `--base`）の差分を対象に run を作る。Herdr で失効したペインを引き継いだ場合は、実在を確認した coordinator の ID を `--coordinator-pane` で指定する。エージェントへの返信は、その ID が `HERDR_PANE_ID` に入った coordinator ペイン内で行う。作者の意図は `--context <file>` で渡す。
 - `--native` では初回と再レビューの報告を自動で取り込み、各子 run を完了にする。中断時は `rkit review pending <親 run>` で未回答分を確認し、原因を解消してから `rkit review retry <親 run>` で再試行する。受領後は指摘を確認し、親 run のみを自分で完了にする。
 - 人の確認は `start` の `human_review` を見る。判定だけなら `rkit review assess --base origin/main`。対象のコミットが変わったら判定し直す。判定不能、または `enforced` と `required` が両方 true なら直接統合を保留し、理由を返す。無人実行では返事を待たない。省略できるのは追加の人手確認だけで、独立レビューや必須検査、操作の許可は別に守る。
 - 失敗したエージェントを別のエージェントに差し替えて合格扱いにしない。1 人のレビューを終えたあとで影響の大きい箇所に触れたら、`--full` を付けて `start` し直す。
