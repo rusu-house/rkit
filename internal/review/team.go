@@ -1,57 +1,51 @@
 package review
 
 import (
-	"bytes"
 	"rkit/internal/config"
-	"strconv"
+	"rkit/internal/core"
 )
 
-// Only small, explicitly routine changes qualify for the configured single seat.
-// Missing statistics, binaries and unfamiliar output keep the whole team.
-func smallDiff(stats []byte) bool {
-	rows := bytes.Split(bytes.TrimSuffix(stats, []byte{0}), []byte{0})
-	if len(rows) > 8 {
-		return false
-	}
-	remaining := 200
-	for _, row := range rows {
-		fields := bytes.SplitN(row, []byte{'\t'}, 3)
-		if len(fields) != 3 || len(fields[2]) == 0 {
-			return false
-		}
-		for _, v := range fields[:2] {
-			n, err := strconv.Atoi(string(v))
-			if err != nil || n < 0 || n > remaining {
-				return false
-			}
-			remaining -= n
-		}
-	}
-	return true
-}
-
-func singleSeat(d diff, human object) bool {
-	if human["required"] == false {
-		stats, err := git(d.cwd, "diff", "--numstat", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", d.fork, d.head, "--")
-		return err == nil && smallDiff(stats)
+// ordinary changes need one reviewer. Protected paths and diffs that could not
+// be inspected need all of them.
+func ordinary(human object) bool {
+	switch human["reason"] {
+	case "routine", "unclassified", "deletion":
+		return true
 	}
 	return false
 }
 
-func selectTeam(d diff, human object) ([]object, error) {
-	return config.DefaultReviewTeam(singleSeat(d, human))
+// selectTeam puts the lead reviewer first, in the configured order.
+func selectTeam(human object, all bool) ([]object, error) {
+	team, err := config.Resolve("reviewer", "", "", "", "", true)
+	if err != nil || all || !ordinary(human) {
+		return team, err
+	}
+	return team[:min(1, len(team))], nil
+}
+
+// shortTeam reports whether the change came to need more reviewers than the
+// review started with.
+func shortTeam(cwd string, trigger object, base, head string) bool {
+	slots, explicit := trigger["reviewer_slots"]
+	if !explicit {
+		return false
+	}
+	human, err := Assess(cwd, base, head)
+	if err != nil {
+		return true
+	}
+	team, err := selectTeam(human, false)
+	return err != nil || len(core.Array(slots)) < len(team)
 }
 
 // Advice never relaxes project checks, review or publication permissions.
-func recommendations(human object, single bool) object {
-	risk, plan, models, team := "standard", "as_needed", "as_needed", "configured"
-	if human["required"] == false && single {
-		risk, plan, models = "minor", "skip", "configured"
-		if seats, err := config.DefaultReviewTeam(true); err == nil && len(seats) == 1 {
-			team, models = "single", "skip"
-		}
-	} else if human["required"] != false {
-		risk, plan, models = "high", "recommended", "recommended_if_available"
+func recommendations(human object) object {
+	risk, plan, models, team := "standard", "as_needed", "as_needed", "single"
+	if !ordinary(human) {
+		risk, plan, models, team = "high", "recommended", "recommended_if_available", "all"
+	} else if human["reason"] == "routine" {
+		risk, plan, models = "minor", "skip", "skip"
 	}
 	return object{"risk": risk, "detailed_plan": plan, "multiple_models": models, "delivery_review": team, "parallel": "estimate_with_worker_plan"}
 }

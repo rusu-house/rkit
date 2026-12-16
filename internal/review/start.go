@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"rkit/internal/args"
-	"rkit/internal/config"
 	"rkit/internal/core"
 	"rkit/internal/origin"
 	"strings"
@@ -82,10 +81,10 @@ func coordinator(explicit string) (string, error) {
 type request struct {
 	external, native bool
 	diff
-	human                              object
-	root, pane, session, over, context string
-	team                               []object
-	focus                              []string
+	human                        object
+	root, pane, session, context string
+	team                         []object
+	focus                        []string
 }
 
 func callerError(err error) error {
@@ -97,7 +96,7 @@ func start(a args.Args) error {
 	if err != nil {
 		return err
 	}
-	self := !a.Has("--reviewer") && !a.Has("--full") && DocumentsOnly(req.cwd, req.fork, req.head)
+	self := !a.Has("--full") && DocumentsOnly(req.cwd, req.fork, req.head)
 	if req.focus != nil || !self {
 		if err := req.pickTeam(a); err != nil {
 			return err
@@ -111,11 +110,8 @@ func start(a args.Args) error {
 	if req.root == "" {
 		return refuse("Cannot start review without a GitHub remote")
 	}
-	req.over = strings.TrimSpace(a.Get("--over-limit"))
-	if req.over == "" {
-		if prev, done := counted(req.root, req.cwd, req.branch, req.head); done >= reviewLimit {
-			return prev.limit(done)
-		}
+	if prev, done := counted(req.root, req.cwd, req.branch, req.head); done >= reviewLimit {
+		return prev.limit(done)
 	}
 	req.external = req.native || a.Has("--external")
 	if req.external && a.Has("--coordinator-pane") {
@@ -169,24 +165,13 @@ func newRequest(a args.Args) (request, error) {
 	if err != nil {
 		return req, err
 	}
-	if len(a.Values["--reviewer"]) > 1 {
-		return req, refuse("Specify --reviewer once or use --full for all reviewers")
-	}
-	if a.Has("--reviewer") && a.Has("--full") {
-		return req, refuse("--full conflicts with --reviewer")
-	}
 	req.human, err = Assess(req.cwd, req.target, req.head)
 	return req, err
 }
 
 func (q *request) pickTeam(a args.Args) error {
 	var err error
-	if !a.Has("--reviewer") && !a.Has("--full") && q.focus == nil && q.native {
-		q.team, err = selectTeam(q.diff, q.human)
-	} else {
-		q.team, err = config.ReviewTeam(a.Values["--reviewer"], q.human["required"] == false)
-	}
-	if err != nil {
+	if q.team, err = selectTeam(q.human, a.Has("--full")); err != nil {
 		return callerError(err)
 	}
 	if q.focus == nil {
@@ -195,7 +180,7 @@ func (q *request) pickTeam(a args.Args) error {
 		}
 	}
 	if len(q.focus) != len(q.team) {
-		return refuse("Received %d focus values for %d reviewers. Pass one comma-separated value per reviewer in order.", len(q.focus), len(q.team))
+		return refuse("Received %d focus values for %d reviewers. Pass one comma-separated value per reviewer in order. Use --full for all reviewers.", len(q.focus), len(q.team))
 	}
 	return nil
 }

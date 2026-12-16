@@ -179,55 +179,6 @@ func configuredSeat(reg object, defaults []any, choice object) (seat object, kin
 	return seat, kind, model, effort
 }
 
-// DefaultReviewTeam only scales down if the user opted into one-or-all.
-func DefaultReviewTeam(smallRoutine bool) ([]object, error) {
-	return selectReviewTeam(nil, smallRoutine, true)
-}
-
-// ReviewTeam distinguishes an omitted selector from an explicit empty name.
-func ReviewTeam(selectors []string, routine bool) ([]object, error) {
-	return selectReviewTeam(selectors, routine, false)
-}
-
-func selectReviewTeam(selectors []string, routine, automatic bool) ([]object, error) {
-	cfg, err := Load()
-	if err != nil {
-		return nil, err
-	}
-	team, err := resolveConfigured(cfg, "reviewer", "", "", "", "")
-	if err != nil {
-		return nil, err
-	}
-	if automatic && routine && cfg["review_selection"] == "one-or-all" {
-		selectors = []string{"auto"}
-	}
-	if len(selectors) == 0 {
-		return team, nil
-	}
-	if cfg["review_selection"] != "one-or-all" {
-		return nil, errors.New("Set review_selection to one-or-all to select a reviewer")
-	}
-	selected := selectors[0]
-	// Only an explicitly routine change can reduce automatic review to one seat.
-	// Unknown risk keeps every configured reviewer.
-	if selected == "auto" {
-		if routine {
-			return team[:min(1, len(team))], nil
-		}
-		return team, nil
-	}
-	var matches []object
-	for _, v := range team {
-		if v["kind"] == selected {
-			matches = append(matches, v)
-		}
-	}
-	if len(matches) == 1 {
-		return matches, nil
-	}
-	return nil, errors.New("Specify one configured agent with --reviewer")
-}
-
 var namePattern = regexp.MustCompile("^[a-zA-Z0-9._-]{1,100}$")
 
 func uintValue(v any) (uint64, bool) {

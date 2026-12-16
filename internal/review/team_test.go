@@ -1,25 +1,24 @@
 package review
 
 import (
+	"os"
 	"path/filepath"
-	"rkit/internal/core"
+	"strings"
 	"testing"
 )
 
 func TestReviewRecommendations(t *testing.T) {
-	for _, tc := range []struct {
-		required   any
-		small      bool
-		risk, team string
-	}{
-
-		{false, false, "standard", "configured"},
-		{true, true, "high", "configured"},
-		{nil, false, "high", "configured"},
+	for _, tc := range []struct{ reason, risk, team string }{
+		{"routine", "minor", "single"},
+		{"unclassified", "standard", "single"},
+		{"deletion", "standard", "single"},
+		{"protected", "high", "all"},
+		{"unverified", "high", "all"},
+		{"", "high", "all"},
 	} {
-		got := recommendations(object{"required": tc.required}, tc.small)
+		got := recommendations(object{"reason": tc.reason})
 		if got["risk"] != tc.risk || got["delivery_review"] != tc.team {
-			t.Fatal(got)
+			t.Error(tc.reason, got)
 		}
 	}
 }
@@ -32,20 +31,16 @@ func TestSameSecondReviewOrder(t *testing.T) {
 	}
 }
 
-func TestAssessmentFollowsSelection(t *testing.T) {
+func TestAssessProtectedAfterSymlink(t *testing.T) {
 	t.Parallel()
-	s := teamFixture(t, `"codex","claude"`)
-	s.commit(t, "small")
-	for _, tc := range []struct{ selection, team, models string }{
-		{"", "configured", "configured"},
-		{`"review_selection":"all",`, "configured", "configured"},
-		{`"review_selection":"one-or-all",`, "single", "skip"},
-	} {
-		write(t, filepath.Join(s.root, "cfg.json"), `{`+tc.selection+`"workers":{"reviewers":["codex","claude"]}}`)
-		out := s.review(t, 0, "assess", "--base", "origin/main")
-		got := core.Obj(core.Obj(decode(t, out))["recommendations"])
-		if got["risk"] != "minor" || got["delivery_review"] != tc.team || got["multiple_models"] != tc.models {
-			t.Fatal(tc, out)
-		}
+	s := shipFixture(t)
+	if err := os.Symlink("sample.txt", filepath.Join(s.repo, "a-link")); err != nil {
+		t.Fatal(err)
+	}
+	s.git(t, "add", "a-link")
+	s.commitFile(t, "release.txt", "changed\n")
+	out := s.review(t, 1, "assess", "--base", "origin/main")
+	if !strings.Contains(out, `"reason":"protected"`) {
+		t.Fatal(out)
 	}
 }

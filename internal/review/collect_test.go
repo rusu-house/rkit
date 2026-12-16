@@ -1,6 +1,7 @@
 package review
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"rkit/internal/core"
@@ -118,10 +119,9 @@ func TestNativeReview(t *testing.T) {
 	if data, err := os.ReadFile(filepath.Join(s.root, "claude-count")); err != nil || string(data) != "run\n" {
 		t.Fatal("replayed successful slot", string(data), err)
 	}
-	for _, r := range core.Array(started["reviewers"]) {
-		write(t, filepath.Join(core.Str(core.Obj(r)["checkout"]), "generated.txt"), "left by the reviewer")
-		readOnly(core.Str(core.Obj(r)["checkout"]))
-	}
+	lead := core.Str(core.Obj(core.Array(started["reviewers"])[0])["checkout"])
+	write(t, filepath.Join(lead, "generated.txt"), "left by the reviewer")
+	readOnly(lead)
 	write(t, filepath.Join(s.repo, "generated.txt"), "generated\n")
 	s.git(t, "add", "generated.txt")
 	head := s.commit(t, "changed again")
@@ -130,15 +130,13 @@ func TestNativeReview(t *testing.T) {
 	if !strings.Contains(out, "report.md") || len(pending()) != 0 {
 		t.Fatal(out)
 	}
-	for _, name := range []string{"claude", "codex"} {
-		data, err := os.ReadFile(filepath.Join(s.root, name+"-prompt"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, want := range []string{"artifacts/re-review.md", "対象 " + head, "-change\n+changed again"} {
-			if !strings.Contains(string(data), want) {
-				t.Fatalf("%s missing %q", name, want)
-			}
+	data, err := os.ReadFile(filepath.Join(s.root, "claude-prompt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"artifacts/re-review.md", "対象 " + head, "-change\n+changed again"} {
+		if !strings.Contains(string(data), want) {
+			t.Fatalf("missing %q", want)
 		}
 	}
 	if got := core.Obj(decode(t, s.review(t, 0, "finish", parent, "--summary", "reviewed"))); got["reviewed_head"] != head {
@@ -192,14 +190,6 @@ func TestShipLocal(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(s.root, "calls")); !os.IsNotExist(err) {
 		t.Fatal("used Herdr")
-	}
-}
-
-func TestSmallDiff(t *testing.T) {
-	for input, want := range map[string]bool{"": false, "1\t199\tx\x00": true, "200\t1\tx\x00": false, "-\t-\tx\x00": false, strings.Repeat("1\t1\tx\x00", 9): false} {
-		if smallDiff([]byte(input)) != want {
-			t.Errorf("stats %q", input)
-		}
 	}
 }
 
@@ -324,23 +314,148 @@ func teamFixture(t *testing.T, order string) sandbox {
 		t.Fatal(e)
 	}
 	path := filepath.Join(s.root, "cfg.json")
-	write(t, path, `{"review_selection":"one-or-all","workers":{"reviewers":[`+order+`]}}`)
+	write(t, path, `{"workers":{"reviewers":[`+order+`]}}`)
 	s.env = append(s.env, "RKIT_CONFIG="+path)
-	write(t, filepath.Join(s.repo, ".rkit/review.json"), `{"routine":["sample.txt"]}`)
-	s.git(t, "add", ".rkit/review.json")
-	base := s.commit(t, "base with policy")
-	s.git(t, "update-ref", "refs/remotes/origin/main", base)
 	return s
 }
 
-func TestShipReviewTeam(t *testing.T) {
+func (s sandbox) commitFile(t *testing.T, name, content string) string {
+	t.Helper()
+	write(t, filepath.Join(s.repo, name), content)
+	s.git(t, "add", name)
+	return s.commit(t, name)
+}
+
+func (s sandbox) asked(t *testing.T) string {
+	t.Helper()
+	var names []string
+	for _, name := range []string{"codex", "claude"} {
+		path := filepath.Join(s.root, name+"-prompt")
+		if core.IsFile(path) {
+			names = append(names, name)
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	return strings.Join(names, " ")
+}
+
+func TestReviewTeam(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ file, text, flag, want string }{
+		{"sample.txt", "changed\n", "--native", "codex"},
+		{"sample.txt", "changed\n", "--full", "codex claude"},
+		{"auth/login.txt", "changed\n", "--native", "codex claude"},
+		{"logo.png", "\x00", "--native", "codex claude"},
+	} {
+		s := teamFixture(t, `"codex","claude"`)
+		s.commitFile(t, tc.file, tc.text)
+		s.review(t, 0, "start", tc.flag)
+		if got := s.asked(t); got != tc.want {
+			t.Errorf("%s %s asked %q", tc.file, tc.flag, got)
+		}
+	}
+}
+
+// Only the reviewer with an open finding checks the fix. The branch stops after
+// three rounds.
+func TestRereviewTeam(t *testing.T) {
 	t.Parallel()
 	s := teamFixture(t, `"codex","claude"`)
-	s.git(t, "switch", "-c", "small")
-	s.commit(t, "small")
-	s.invoke(t, 0, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
-	if _, err := os.Stat(filepath.Join(s.root, "claude-count")); !os.IsNotExist(err) {
-		t.Fatal("small change launched full team")
+	shipVerdict(t, s, false)
+	parent := core.Str(core.Obj(decode(t, s.review(t, 0, "start", "--full")))["review_run"])
+	s.asked(t)
+	s.review(t, 0, "dispose", parent, "claude-R1", "--fixed", s.commit(t, "fixed"))
+	shipVerdict(t, s, true)
+	s.review(t, 0, "rereview", parent)
+	if got := s.asked(t); got != "claude" {
+		t.Fatal("asked", got)
+	}
+	s.review(t, 0, "finish", parent, "--summary", "verified")
+	head := s.commit(t, "new work")
+	s.review(t, 0, "rereview", parent)
+	if got := s.asked(t); got != "claude" {
+		t.Fatal("asked", got)
+	}
+	s.review(t, 0, "finish", parent, "--summary", "verified again")
+	if got := reviewedHead(parent, load(parent).trigger); got != head {
+		t.Fatal("covered", got)
+	}
+	s.commit(t, "more work")
+	for _, args := range [][]string{{"rereview", parent}, {"start"}} {
+		_, msg := s.invoke(t, 1, "", nil, append([]string{"rkit", "review"}, args...)...)
+		if !strings.Contains(msg, "Review limit reached (3/3)") || s.asked(t) != "" {
+			t.Fatal(msg)
+		}
+	}
+}
+
+// A single reviewer is not enough once the branch touches a protected path.
+func TestPushNeedsWholeTeam(t *testing.T) {
+	t.Parallel()
+	s := teamFixture(t, `"codex","claude"`)
+	event, err := json.Marshal(object{"tool_name": "Bash", "cwd": s.repo, "tool_input": object{"command": "git push -u origin feature"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(s.bin, "gh"), []byte("#!/bin/sh\necho 'no pull requests found' >&2\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	push := func(code int) string {
+		_, msg := s.invoke(t, code, string(event), nil, "rkit", "review-gate")
+		return msg
+	}
+	parent := core.Str(core.Obj(decode(t, s.review(t, 0, "start")))["review_run"])
+	s.review(t, 0, "finish", parent, "--summary", "verified")
+	s.moveMain(t, "auth/other.txt", "from main\n")
+	push(0)
+	s.commitFile(t, "auth/login.txt", "changed\n")
+	s.review(t, 0, "rereview", parent)
+	s.review(t, 0, "finish", parent, "--summary", "verified again")
+	if msg := push(2); !strings.Contains(msg, "review start --full") {
+		t.Fatal(msg)
+	}
+	parent = core.Str(core.Obj(decode(t, s.review(t, 0, "start", "--full")))["review_run"])
+	s.review(t, 0, "finish", parent, "--summary", "whole team")
+	push(0)
+}
+
+func TestRereviewOptionalFix(t *testing.T) {
+	t.Parallel()
+	s := teamFixture(t, `"codex","claude"`)
+	optional := strings.Replace(fakeReviewCLI, "判定: 合格 — 対象 %s", `判定: 合格 — 対象 %s\\n**R1 / 任意 / sample.txt:1**\\nsimpler`, 1)
+	if err := os.WriteFile(filepath.Join(s.bin, "claude"), []byte(optional), 0700); err != nil {
+		t.Fatal(err)
+	}
+	parent := core.Str(core.Obj(decode(t, s.review(t, 0, "start", "--full")))["review_run"])
+	s.asked(t)
+	s.review(t, 0, "dispose", parent, "claude-R1", "--fixed", s.commit(t, "simpler"))
+	s.review(t, 0, "rereview", parent)
+	if got := s.asked(t); got != "claude" {
+		t.Fatal("asked", got)
+	}
+}
+
+func TestShipStopsAfterThreeRounds(t *testing.T) {
+	t.Parallel()
+	s := teamFixture(t, `"codex","claude"`)
+	ship := func(code int) string {
+		_, msg := s.invoke(t, code, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+		return msg
+	}
+	ship(0)
+	s.commit(t, "second")
+	ship(0)
+	s.asked(t)
+	s.commitFile(t, "auth/login.txt", "third\n")
+	ship(0)
+	if got := s.asked(t); got != "codex claude" {
+		t.Fatal("asked", got)
+	}
+	s.commit(t, "fourth")
+	if msg := ship(1); !strings.Contains(msg, "Review limit reached (3/3)") || s.asked(t) != "" {
+		t.Fatal(msg)
 	}
 }
 
@@ -400,14 +515,13 @@ func TestShipAfterPartialReview(t *testing.T) {
 func TestShipWithExternalDiff(t *testing.T) {
 	t.Parallel()
 	s := shipFixture(t)
-	s.git(t, "config", "diff.external", "true")
-	for rounds := 1; rounds < 3; rounds++ {
+	s.git(t, "config", "diff.external", "/usr/bin/true")
+	for _, want := range []string{"run\n", "run\nrun\n"} {
+		s.commit(t, "work after "+want)
 		s.invoke(t, 0, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
-		count, err := os.ReadFile(filepath.Join(s.root, "claude-count"))
-		if err != nil || strings.Count(string(count), "run") != rounds {
-			t.Fatalf("want %d rounds: %q, %v", rounds, count, err)
+		if count, err := os.ReadFile(filepath.Join(s.root, "claude-count")); err != nil || string(count) != want {
+			t.Fatalf("want %q: %q, %v", want, count, err)
 		}
-		s.commit(t, strings.Repeat("more work\n", rounds))
 	}
 }
 
@@ -448,11 +562,10 @@ func TestShipAfterDroppedFix(t *testing.T) {
 func TestShipGrowingReview(t *testing.T) {
 	t.Parallel()
 	s := teamFixture(t, `"claude","codex"`)
-	s.commit(t, "small")
 	shipVerdict(t, s, false)
 	out, _ := s.invoke(t, 1, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
 	p := core.Str(core.Obj(decode(t, out))["review_run"])
-	fix := s.commit(t, strings.Repeat("corrected line\n", 210))
+	fix := s.commitFile(t, "auth/login.txt", "corrected\n")
 	s.review(t, 0, "dispose", p, "claude-R1", "--fixed", fix)
 	shipVerdict(t, s, true)
 	ship := func() string {

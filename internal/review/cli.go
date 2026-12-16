@@ -46,9 +46,6 @@ func parse(command string, argv []string) (args.Args, error) {
 			return a, a.Exclusive("--file", "--from-pane")
 		}
 	}
-	if a.Has("--over-limit") && strings.TrimSpace(a.Get("--over-limit")) == "" {
-		return a, errors.New("Use --over-limit to record the user's decision to continue")
-	}
 	return a, nil
 }
 
@@ -102,7 +99,7 @@ func execute(cmd string, a args.Args) error {
 		if err != nil {
 			return err
 		}
-		core.PrintJSON(object{"base_sha": d.fork, "head": d.head, "target": d.target, "human_review": human, "recommendations": recommendations(human, singleSeat(d, human))}, false)
+		core.PrintJSON(object{"base_sha": d.fork, "head": d.head, "target": d.target, "human_review": human, "recommendations": recommendations(human)}, false)
 		if human["required"] == true {
 			return refusal("")
 		}

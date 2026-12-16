@@ -1,6 +1,5 @@
 {
   "orchestrator": {"agent": "claude", "model": "claude-opus-5-5"},
-  "review_selection": "one-or-all",
   "workers": {
     "planner": "claude",
     "integrator": "claude",

@@ -97,7 +97,7 @@ func (p policy) matches(key, path string) bool {
 	return false
 }
 
-var sensitiveWord = regexp.MustCompile(`(?i)(^|[^a-z0-9])(auth|authn|authz|authentication|authorization|login|oauth|billing|payments?|permissions|credentials?|secrets?|security|migrations?|codeowners)([^a-z0-9]|$)`)
+var sensitiveWord = regexp.MustCompile(`(?i)(^|[^a-z0-9])(auth|authn|authz|authentication|authorization|login|oauth|billing|payments?|permissions?|credentials?|secrets?|security|migrations?|codeowners|publish|releases?|deploy|deployments?)([^a-z0-9]|$)`)
 
 func sensitive(path string) bool {
 	for _, part := range strings.Split(path, "/") {
@@ -105,7 +105,7 @@ func sensitive(path string) bool {
 			return true
 		}
 	}
-	return sensitiveWord.MatchString(path) || strings.IndexFunc(path, unicode.IsControl) >= 0
+	return sensitiveWord.MatchString(path) || strings.IndexFunc(path, unicode.IsControl) >= 0 || !utf8.ValidString(path)
 }
 
 func escapedPath(path string) string {
@@ -159,11 +159,11 @@ func Assess(cwd, base, head string) (object, error) {
 		}
 		return true
 	})
-	if reason == "" {
+	switch {
+	case clean:
+		reason = "routine"
+	case reason == "" || reason != "protected" && hasBinary(cwd, base, head):
 		reason = "unverified"
-		if clean {
-			reason = "routine"
-		}
 	}
 	return object{"required": !clean, "enforced": p != nil, "reason": reason, "path": file}, nil
 }

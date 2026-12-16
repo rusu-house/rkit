@@ -23,7 +23,7 @@ func ForShip(cwd, branch, base, head, repo, context string, human object) (strin
 			return "", err
 		}
 	}
-	q.team, err = selectTeam(q.diff, q.human)
+	q.team, err = selectTeam(q.human, false)
 	if err != nil {
 		return "", err
 	}
@@ -37,15 +37,19 @@ func ForShip(cwd, branch, base, head, repo, context string, human object) (strin
 	switch {
 	case r.dir == "":
 	case r.asked(q):
-		if r.completed() && r.covers(head) {
+		// A change that outgrew a single reviewer needs a review by the whole team.
+		enough := len(core.Array(r.trigger["reviewer_slots"])) >= len(q.team)
+		if enough && r.completed() && r.covers(head) {
 			fmt.Fprintln(os.Stderr, "Reusing review:", r.dir)
-		} else if err := r.advance(q); err != nil {
-			return "", err
+		} else if enough || !r.completed() {
+			if err := r.advance(q); err != nil {
+				return "", err
+			}
 		}
-		// A change that outgrew a single reviewer still needs the whole team.
-		if len(core.Array(r.trigger["reviewer_slots"])) >= len(q.team) {
+		if enough {
 			return r.dir, r.approved(head)
 		}
+		_, done = countedFrom(q.root, cwd, branch, head, base)
 	case !r.completed():
 		return "", fmt.Errorf("Review context changed. Resolve the outstanding review first: %s", r.dir)
 	}

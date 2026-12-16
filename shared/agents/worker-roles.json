@@ -52,18 +52,18 @@
     ],
     "review": [
       {
-        "kind": "claude",
-        "model": "opus",
-        "effort": "xhigh",
-        "write": false,
-        "why": "2 人一組の片方。大事なのは人数ではなく、モデルの多様さ"
-      },
-      {
         "kind": "codex",
         "model": "gpt-6.3-astra",
         "effort": "xhigh",
         "write": false,
-        "why": "2 人一組のもう片方。同じモデルをもう 1 つ置いても、同じ見落としを繰り返す"
+        "why": "先頭は普段の変更を 1 人で見る。既定の実装役である Claude とは別の系統にする"
+      },
+      {
+        "kind": "claude",
+        "model": "opus",
+        "effort": "xhigh",
+        "write": false,
+        "why": "影響の大きい変更で加わる 2 人目。同じモデルを並べても、同じ見落としを繰り返す"
       }
     ],
     "advise": [
