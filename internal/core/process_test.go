@@ -3,6 +3,7 @@ package core
 import (
 	"bufio"
 	"context"
+	"errors"
 	"io"
 	"os/exec"
 	"strconv"
@@ -38,10 +39,13 @@ func TestKillTreeOnCancel(t *testing.T) {
 	for _, target := range []int{cmd.Process.Pid, group} {
 		outsider := exec.Command("sleep", "60")
 		outsider.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pgid: target}
-		if outsider.Start() == nil {
+		err := outsider.Start()
+		if err == nil {
 			_ = outsider.Process.Kill()
 			_ = outsider.Wait()
-			t.Fatal("a process outside the tree joined group", target)
+		}
+		if !errors.Is(err, syscall.EPERM) {
+			t.Fatalf("joining group %d from outside the tree: %v, want EPERM", target, err)
 		}
 	}
 	for range 99 {
