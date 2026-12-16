@@ -172,7 +172,8 @@ def _commit(repo, files, message):
 
 
 def _origin(repo, run_dir):
-    origin = run_dir / "origin.git"
+    origin = run_dir / "github.com" / "example" / "fixture.git"
+    origin.parent.mkdir(parents=True)
     subprocess.run(["git", "clone", "-q", "--bare", str(repo), str(origin)], env=git_env(), check=True,
                    capture_output=True)
     _git(repo, "remote", "add", "origin", str(origin))

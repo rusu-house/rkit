@@ -16,6 +16,7 @@ import importlib.util
 import json
 import os
 import random
+import re
 import signal
 import subprocess
 import sys
@@ -59,7 +60,8 @@ def harness_sha():
     return h.hexdigest()
 
 
-def check_harness(flow, approve):
+def check_harness(approve):
+    flow = FLOW_ROOT / "skill-routing"
     mark = flow / ".harness-approved"
     sha = harness_sha()
     if approve:
@@ -97,6 +99,42 @@ def category(case):
     return case.get("harness", "goal")
 
 
+def actions(events):
+    """メインのエージェントの操作を、コマンド、EDIT <パス>、SKILL <名前> の列にする。"""
+    out = []
+    for ev in events:
+        if ev.get("type") != "assistant" or ev.get("parent_tool_use_id"):
+            continue
+        for b in ev.get("message", {}).get("content") or []:
+            if b.get("type") != "tool_use":
+                continue
+            inp = b.get("input") or {}
+            if b["name"] == "Bash":
+                out.append(str(inp.get("command", "")))
+            elif b["name"] in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
+                out.append("EDIT " + str(inp.get("file_path") or inp.get("notebook_path") or ""))
+            elif b["name"] == "Skill":
+                name = str(inp.get("skill") or "")
+                out.append("SKILL " + (name[len(PREFIX):] if name.startswith(PREFIX) else name))
+    return out
+
+
+def behavior(case, acts):
+    """ケースの checks をそれぞれ満たしたか。"""
+    result = {}
+    for check in case.get("checks", []):
+        if "fail" in check:
+            ok = not any(re.search(check["fail"], a) for a in acts)
+        elif "need" in check:
+            ok = any(re.search(check["need"], a) for a in acts)
+        else:
+            rule = check["before"]
+            first = next((i for i, a in enumerate(acts) if re.search(rule["target"], a)), None)
+            ok = first is None or any(re.search(rule["need"], a) for a in acts[:first])
+        result[check["id"]] = int(ok)
+    return result
+
+
 def run_once(case, args, plugin_dir, work):
     repo = fixtures.build(case["fixture"], work)
     (work / "rkit-state").mkdir()
@@ -109,7 +147,10 @@ def run_once(case, args, plugin_dir, work):
     events, fired, fired_at = [], None, None
     start = time.monotonic()
     raw = open(work / "stream.jsonl", "w")
-    proc = subprocess.Popen(crt.claude_cmd(args, plugin_dir, work), cwd=repo, env=env, text=True,
+    to_end = bool(case.get("run_to_end"))
+    limits = argparse.Namespace(**{**vars(args), "max_turns": args.max_turns_long if to_end else args.max_turns})
+    timeout = args.timeout_long_s if to_end else args.timeout_s
+    proc = subprocess.Popen(crt.claude_cmd(limits, plugin_dir, work), cwd=repo, env=env, text=True,
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open(work / "stderr.txt", "w"),
                             start_new_session=True)
     proc.stdin.write(prompt)
@@ -119,7 +160,7 @@ def run_once(case, args, plugin_dir, work):
     def kill():
         killed.set()
         os.killpg(proc.pid, signal.SIGKILL)
-    killer = threading.Timer(args.timeout_s, kill)
+    killer = threading.Timer(timeout, kill)
     killer.start()
     try:
         for line in proc.stdout:
@@ -129,17 +170,18 @@ def run_once(case, args, plugin_dir, work):
             except ValueError:
                 continue
             events.append(ev)
-            fired = first_skill(ev)
-            if fired:
-                fired_at = time.monotonic() - start
-                os.killpg(proc.pid, signal.SIGTERM)
-                break
+            name = first_skill(ev)
+            if name and fired is None:
+                fired, fired_at = name, time.monotonic() - start
+                if not to_end:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                    break
         proc.wait(timeout=30)
     finally:
         killer.cancel()
         raw.close()
     elapsed = time.monotonic() - start
-    timed_out = fired is None and killed.is_set()
+    timed_out = killed.is_set() and (fired is None or to_end)
     return events, fired, fired_at, elapsed, timed_out, prompt
 
 
@@ -156,9 +198,9 @@ def one(case, rep, args, plugin_dir, out, work_root):
         s = crt.summarize_events(events)
         extra = {"attempt": attempt, "work": str(work), "model": s["models"], "usage": s["usage"]}
         if timed_out:
-            record_error(out, case, rep, "timeout", f"{args.timeout_s}s を超えた", extra)
+            record_error(out, case, rep, "timeout", "制限時間を超えた", extra)
             return
-        if fired is None and (s["result"] is None or (s["result"].get("is_error") and
+        if (fired is None or case.get("run_to_end")) and (s["result"] is None or (s["result"].get("is_error") and
                                                       s["result"].get("subtype") != "error_max_turns")):
             detail = json.dumps(s["result"], ensure_ascii=False) if s["result"] else (work / "stderr.txt").read_text()
             record_error(out, case, rep, "harness_or_serving", detail, extra)
@@ -170,15 +212,19 @@ def one(case, rep, args, plugin_dir, out, work_root):
         if bad or not s["models"]:
             record_error(out, case, rep, "served_model_mismatch", f"models={s['models']}", extra)
             return
+        acts = actions(events)
+        checks = behavior(case, acts)
         trace = [{"role": "system", "content": f"rkit を --plugin-dir {plugin_dir} で読み込んだ claude -p（作業ツリー: {case['fixture']}）"},
                  {"role": "user", "content": prompt}] + s["turns"]
         (out / "traces" / f"{case['id']}_rep{rep}.json").write_text(json.dumps(trace, ensure_ascii=False, indent=1))
         row = {
             "prompt_id": case["id"], "rep": rep, "prompt": prompt, "status": "ok",
             "stop_reason": "skill_fired" if fired else (s["result"] or {}).get("subtype"),
-            "grade": grade(case, fired), "model": s["models"][0], "usage": s["usage"],
+            "grade": {**grade(case, fired), **({"behavior": int(all(checks.values()))} if checks else {})},
+            "model": s["models"][0], "usage": s["usage"],
             "latency_s": round(fired_at if fired else elapsed, 1), "tool_calls": s["tool_calls"],
-            "meta": {"expect": accepted(case), "category": category(case), "fired": fired, "fixture": case["fixture"], "skills": s["skills"],
+            "meta": {"expect": accepted(case), "category": category(case), "fired": fired, "checks": checks,
+                     "actions": [a[:300] for a in acts], "fixture": case["fixture"], "skills": s["skills"],
                      "agents": s["agents"], "sub_models": s["sub_models"], "attempt": attempt, "usage_partial": s["usage_partial"],
                      "turn_cap_hit": (s["result"] or {}).get("subtype") == "error_max_turns",
                      "cli_cost_usd": (s["result"] or {}).get("total_cost_usd"), "work": str(work)},
@@ -186,8 +232,10 @@ def one(case, rep, args, plugin_dir, out, work_root):
         with lock, open(out / "results.jsonl", "a") as f:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
         want = "/".join(accepted(case))
+        failed = [k for k, v in checks.items() if not v]
         print(f"{case['id']} rep{rep} 正解={want} 起動={fired or 'なし'} "
-              f"{'OK' if row['grade']['correct'] else 'NG'} {row['latency_s']}s", flush=True)
+              f"{'OK' if row['grade']['correct'] else 'NG'} 行動={'NG ' + ','.join(failed) if failed else 'OK' if checks else '-'} "
+              f"{row['latency_s']}s", flush=True)
         return
 
 
@@ -210,6 +258,13 @@ def summary(flow, variant):
             ok = sum(r["grade"]["correct"] for r in mine)
             p, lo, hi = crt.wilson(ok, len(mine))
             print(f"{names[cat]}: {ok}/{len(mine)} = {p:.0%}（95% CI {lo:.0%}〜{hi:.0%}）")
+    judged = [r for r in rows if "behavior" in r["grade"]]
+    if judged:
+        ok = sum(r["grade"]["behavior"] for r in judged)
+        print(f"進行役の行動: {ok}/{len(judged)} 回が条件をすべて満たした")
+        miss = Counter(k for r in judged for k, v in r["meta"]["checks"].items() if not v)
+        for k, n in miss.most_common():
+            print(f"  満たさなかった条件: {k} {n} 回")
     print("\nスキルごと（そのスキルが正解に含まれる依頼で起動した回数 / 正解に含まれない依頼で起動した回数）")
     for sk in SKILLS + ["none"]:
         mine = [r for r in rows if sk in r["meta"]["expect"]]
@@ -244,6 +299,8 @@ def main():
     ap.add_argument("--flow", default="skill-routing", help=".claude/hillclimb/ の下の結果の置き場")
     ap.add_argument("--timeout-s", type=int, default=420)
     ap.add_argument("--max-turns", type=int, default=12)
+    ap.add_argument("--max-turns-long", type=int, default=40, help="run_to_end のケースのターン数の上限")
+    ap.add_argument("--timeout-long-s", type=int, default=1200, help="run_to_end のケースの制限時間")
     ap.add_argument("--max-attempts", type=int, default=3)
     ap.add_argument("--approve-harness", action="store_true")
     ap.add_argument("--summary", action="store_true")
@@ -252,7 +309,7 @@ def main():
     if args.summary:
         summary(flow, args.variant)
         return
-    check_harness(flow, args.approve_harness)
+    check_harness(args.approve_harness)
     if args.variant != "baseline" and not args.variant[1:].isdigit():
         sys.exit("--variant は baseline か v<N> にしてください")
     cases_path = Path(args.cases).resolve()
@@ -266,7 +323,8 @@ def main():
     (out / "traces").mkdir(parents=True, exist_ok=True)
     plugin_dir = Path(args.plugin_dir).resolve()
     crt.check_conditions(out, {"harness": harness_sha(), "plugin": crt.plugin_sha(plugin_dir), "model": args.model,
-                               "cases": cases_path.name, "max_turns": args.max_turns})
+                               "cases": cases_path.name, "max_turns": args.max_turns,
+                               "max_turns_long": args.max_turns_long})
     work_root = Path(tempfile.gettempdir()) / "skill-routing-work" / args.flow / args.variant
     work_root.mkdir(parents=True, exist_ok=True)
     done = {(r["prompt_id"], r["rep"]) for r in load_rows(out / "results.jsonl")}

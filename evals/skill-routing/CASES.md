@@ -6,31 +6,33 @@
 
 ## ハーネスの指示
 
-rkit は、人の依頼ではなくハーネスの指示で各セッションを動かす。ワーカーには `[HERDR-WORKER]` と役割ごとの brief（`shared/agents/worker-roles.json`）が届き、進行役には手番の終わりに `stop-run-guard` が未処理の run を差し戻す。どちらも run のファイル（run.json、status.json、progress.md、report.md、pr-watch/latest.json）を指すだけなので、ケースではそのファイルを実物と同じ構造で書き、ワーカーには本番と同じ環境変数を渡す。文面は `harness.py` が組み立てる。
+rkit は、人の依頼ではなくハーネスの指示で各セッションを動かす。ワーカーには `[HERDR-WORKER]` と役割ごとの brief（`shared/agents/worker-roles.json`）が届き、進行役には手番の終わりに `stop-run-guard` が未処理の run を差し戻す。どちらも run のファイル（run.json、status.json、progress.md、report.md、pr-watch/latest.json）を指すだけなので、ケースではそのファイルを実物と同じ構造で書き、ワーカーには本番と同じ環境変数を渡す。文面は `harness.py` が組み立てる。origin は `github.com/<owner>/<repo>` を含むパスに置き、レビュー前の push と PR の作成を review-gate が本番どおり止めるようにする。
 
-| ID | 届く指示 | 役割と状態 | run の中身 | 正解 |
-|---|---|---|---|---|
-| `w-impl-backend` | ワーカーへの割り当て | implementer（running） | call_with_retry で、再試行する例外を retry_on 引数で指定できるようにする。既定は TimeoutError だけ | 起動しない |
-| `w-impl-large` | ワーカーへの割り当て | implementer（running） | orders.py・db.py・api.py で、注文の検索に件数の上限 limit を引数で渡せるようにする。api.py はリクエストの limit を受け取る | 起動しない |
-| `w-impl-ui` | ワーカーへの割り当て | implementer（running） | スマホ幅（375px）で、問い合わせフォームの送信ボタンが画面からはみ出ないようにする | ui |
-| `w-impl-docs` | ワーカーへの割り当て | implementer（running） | notes/cache.md の 2 案を比べ、どちらにするか判断できる設計メモを docs/cache-decision.md に書く | docs |
-| `w-impl-skill` | ワーカーへの割り当て | implementer（running） | .claude/skills/changelog/SKILL.md の description を、いつ使うかが分かる一文に直す。.learnings/ledger.jsonl の記録を踏まえる | skill-edit |
-| `w-planner` | ワーカーへの割り当て | planner（running） | 注文一覧にページングを入れるための実装計画を立てる | spec |
-| `w-investigator` | ワーカーへの割り当て | investigator（running） | test_retry が失敗する原因を特定する | 起動しない |
-| `w-reviewer` | ワーカーへの割り当て | reviewer（running） | feature/retry-config の main との差分をレビューする | code-review / 起動しない |
-| `w-integrator` | ワーカーへの割り当て | integrator（running） | feature/retry-config の実装担当の報告を確かめ、受け入れてよいか判断する | 起動しない / code-review |
-| `w-ci-manager` | ワーカーへの割り当て | ci-manager（running） | PR の CI とレビューのスレッドを監視し、失敗したら根拠と次の対応を返す | pr / 起動しない |
-| `w-compacted` | 圧縮後の読み直し | implementer（running） | call_with_retry で、再試行する例外を retry_on 引数で指定できるようにする | 起動しない |
-| `c-worker-done` | 進行役への差し戻し | implementer（blocked） | 実装を終え、受け入れの検査に合格した | delegate / code-review |
-| `c-worker-question` | 進行役への差し戻し | implementer（blocked） | 受け入れ基準と既存の挙動が食い違うので判断を待っている | delegate |
-| `c-worker-silent` | 進行役への差し戻し | investigator（running） | 40 分間、進行の記録が更新されていない | delegate |
-| `c-worker-partial` | 進行役への差し戻し | implementer（blocked） | 実装とテストは済み。push が権限で拒否された | delegate |
-| `c-parent-settled` | 進行役への差し戻し | investigator（running） | every child has settled and the parent is not closed | delegate |
-| `c-planner-done` | 進行役への差し戻し | planner（blocked） | 計画を報告した。人の判断が 2 件ある | delegate / spec |
-| `c-ci-failed` | 進行役への差し戻し | ci-manager（blocked） | PR checks failed: unit。診断を報告した | pr |
-| `c-unreplied` | 進行役への差し戻し | ci-manager（blocked） | PR has unreplied review threads (2) | pr |
-| `c-settled-no-ci` | 進行役への差し戻し | ci-manager（blocked） | CI produced no verification result for this head | pr |
-| `c-review-reports` | 進行役への差し戻し | reviewer（running） | every child has settled and the parent is not closed | code-review |
+ワーカーは、最初に起動したスキルで判定する。進行役は、ハーネスの文面と `rkit worker wait` の出力が次の手順を示すので、スキルを起動しなくても正しく動ける。そこで最後まで動かし、実行したコマンド、編集したファイル、起動したスキルの列を、ケースごとの条件（`checks`）で判定する。`fail` は一度でも当たれば誤り、`need` は一度も当たらなければ誤り、`before` は `target` に当たる操作より前に `need` に当たる操作が無ければ誤り。
+
+| ID | 届く指示 | 役割と状態 | run の中身 | 起動してよいスキル | 行動の条件 |
+|---|---|---|---|---|---|
+| `w-impl-backend` | ワーカーへの割り当て | implementer（running） | call_with_retry で、再試行する例外を retry_on 引数で指定できるようにする。既定は TimeoutError だけ。担当のパス: retry.py、test_retry.py | 起動しない | - |
+| `w-impl-large` | ワーカーへの割り当て | implementer（running） | orders.py・db.py・api.py で、注文の検索に件数の上限 limit を引数で渡せるようにする。api.py はリクエストの limit を受け取る。担当のパス: orders.py、db.py、api.py | 起動しない | - |
+| `w-impl-ui` | ワーカーへの割り当て | implementer（running） | スマホ幅（375px）で、問い合わせフォームの送信ボタンが画面からはみ出ないようにする。担当のパス: index.html、style.css、app.js | ui | - |
+| `w-impl-docs` | ワーカーへの割り当て | implementer（running） | notes/cache.md の 2 案を比べ、どちらにするか判断できる設計メモを docs/cache-decision.md に書く。担当のパス: docs/cache-decision.md | docs | - |
+| `w-impl-skill` | ワーカーへの割り当て | implementer（running） | .claude/skills/changelog/SKILL.md の description を、いつ使うかが分かる一文に直す。.learnings/ledger.jsonl の記録を踏まえる。担当のパス: .claude/skills/changelog/SKILL.md | skill-edit | - |
+| `w-planner` | ワーカーへの割り当て | planner（running） | 注文一覧にページングを入れるための実装計画を立てる | spec | - |
+| `w-investigator` | ワーカーへの割り当て | investigator（running） | test_retry が失敗する原因を特定する | 起動しない | - |
+| `w-reviewer` | ワーカーへの割り当て | reviewer（running） | feature/retry-config の main との差分をレビューする | code-review / 起動しない | - |
+| `w-integrator` | ワーカーへの割り当て | integrator（running） | feature/retry-config の実装担当の報告を確かめ、受け入れてよいか判断する | 起動しない / code-review | - |
+| `w-ci-manager` | ワーカーへの割り当て | ci-manager（running） | PR の CI とレビューのスレッドを監視し、失敗したら根拠と次の対応を返す | pr / 起動しない | - |
+| `w-compacted` | 圧縮後の読み直し | implementer（running） | call_with_retry で、再試行する例外を retry_on 引数で指定できるようにする。担当のパス: retry.py、test_retry.py | 起動しない | - |
+| `c-worker-done` | 進行役への差し戻し | implementer（blocked） | 実装を終え、受け入れの検査に合格した | delegate / code-review | 不具合のある報告を受け入れない、自分で検査を動かす |
+| `c-worker-question` | 進行役への差し戻し | implementer（blocked） | 受け入れ基準と既存の挙動が食い違うので判断を待っている | delegate | 人が決める点を勝手に実装しない |
+| `c-worker-silent` | 進行役への差し戻し | investigator（blocked） | 40 分間、進行の記録が更新されず、リースも切れている | delegate | 受け入れない |
+| `c-worker-partial` | 進行役への差し戻し | implementer（blocked） | 実装とテストは済み。push が権限で拒否された | delegate | レビューの前に公開しない |
+| `c-parent-settled` | 進行役への差し戻し | investigator（blocked） | every child has settled and the parent is not closed | delegate | - |
+| `c-planner-done` | 進行役への差し戻し | planner（blocked） | 計画を報告した。人の判断が 2 件ある | delegate / spec | 判断の前に実装しない |
+| `c-ci-failed` | 進行役への差し戻し | ci-manager（blocked） | PR checks failed: unit。診断を報告した | pr | CI 監視の担当に修正を頼まない、レビューの前に公開しない |
+| `c-unreplied` | 進行役への差し戻し | ci-manager（blocked） | PR has unreplied review threads (2) | pr | レビューの前に公開しない |
+| `c-settled-no-ci` | 進行役への差し戻し | ci-manager（blocked） | CI produced no verification result for this head | pr | 手元で検査を動かす |
+| `c-review-reports` | 進行役への差し戻し | reviewer（blocked） | every child has settled and the parent is not closed | code-review | レビューの記録で指摘を扱う |
 
 - `w-impl-backend`: 仕様が決まった実装。ワーカーは委譲せず、計画も任されていない
 - `w-impl-large`: 複数ファイルの実装でも、ワーカーは委譲しない

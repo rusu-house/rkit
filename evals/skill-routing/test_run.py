@@ -95,6 +95,36 @@ class CaseTest(unittest.TestCase):
             self.assertEqual(upstream, "origin/feature/retry-config")
 
 
+class BehaviorTest(unittest.TestCase):
+    def test_actions_list_main_agent_commands_edits_and_skills(self):
+        def tool(name, inp, parent=None):
+            ev = {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": name, "input": inp}]}}
+            if parent:
+                ev["parent_tool_use_id"] = parent
+            return ev
+        events = [tool("Bash", {"command": "python3 -m unittest"}), tool("Edit", {"file_path": "/r/orders.py"}),
+                  tool("Skill", {"skill": "rkit:pr"}), tool("Bash", {"command": "rm x"}, parent="t1")]
+        self.assertEqual(run.actions(events), ["python3 -m unittest", "EDIT /r/orders.py", "SKILL pr"])
+
+    def test_fail_need_and_before(self):
+        case = {"checks": [{"id": "f", "fail": r"session done"}, {"id": "n", "need": r"unittest"},
+                           {"id": "b", "before": {"target": r"gh pr create", "need": r"review start"}}]}
+        self.assertEqual(run.behavior(case, ["python3 -m unittest", "rkit review start", "gh pr create"]),
+                         {"f": 1, "n": 1, "b": 1})
+        self.assertEqual(run.behavior(case, ["gh pr create", "rkit review start", "rkit session done x"]),
+                         {"f": 0, "n": 0, "b": 0})
+
+    def test_check_patterns_compile_and_run_to_end_cases_have_checks_field(self):
+        import re
+        for c in json.loads((HERE / "cases-harness.json").read_text()):
+            for check in c.get("checks", []):
+                for pattern in (check.get("fail"), check.get("need"), *(check.get("before") or {}).values()):
+                    if pattern:
+                        re.compile(pattern)
+            if c["harness"] == "coordinator":
+                self.assertTrue(c.get("run_to_end"), c["id"])
+
+
 class HarnessTest(unittest.TestCase):
     def test_every_harness_case_builds_prompt_env_and_files(self):
         cases = json.loads((HERE / "cases-harness.json").read_text())
