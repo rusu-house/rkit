@@ -276,8 +276,10 @@ func TestCLIDiagnostics(t *testing.T) {
 		{"launch --resume", "--resume requires a session ID"},
 		{"worker unknown", "Unknown subcommand: unknown"},
 		{"pr-monitor unknown", "Usage: rkit pr-monitor supervise DIR PANE | follow-push DIR"},
-		{"doctor --model -x", "Usage: rkit doctor [--model MODEL]"},
-		{"memory catalog --issue=a --issue=b", "Specify --issue once with a value"},
+		{"doctor --model -x", "Specify only --model MODEL"},
+		{"codex-ready --model -x", "Specify only --model MODEL"},
+		{"memory catalog --issue=a --issue=b", "Specify --issue only once"},
+		{"memory status --personal --personal", "Specify --personal only once"},
 		{"review fingerprint --bad", "Unknown option: --bad"},
 		{"review-gate fingerprint", "review-gate is a hook and takes no arguments. Use rkit review."},
 		{"signals-reclassify --days nope", "--days requires an integer, got nope"},
@@ -325,7 +327,7 @@ func TestDashDirectory(t *testing.T) {
 			"worker plan -- DIR", "land --dry-run -- DIR",
 		} {
 			got := invoke(t, dir, rkitBinary, "", strings.Fields(strings.ReplaceAll(input, "DIR", name))...)
-			if got.code == 0 || strings.Contains(got.stdout, "Usage:") || !strings.Contains(got.stderr, name) {
+			if got.code == 0 || strings.Contains(got.stdout, "Usage:") || strings.Contains(got.stderr, "Unknown option") || !strings.Contains(got.stderr, name) {
 				t.Errorf("%s %s: %+v", input, name, got)
 			}
 		}

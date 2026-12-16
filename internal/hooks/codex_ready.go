@@ -27,14 +27,14 @@ var Doctor = args.Topic{
 
 func RunDoctor(_ string, argv []string) int {
 	a, err := Doctor.Parse(argv)
-	model := a.Get("--model")
-	if err == nil && (len(a.Pos) > 0 || a.Has("--model") && model == "" || strings.HasPrefix(model, "-")) {
-		err = errors.New("Usage: rkit doctor [--model MODEL]")
+	if err == nil {
+		err = checkModel(a)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 2
 	}
+	model := a.Get("--model")
 	if model == "" {
 		local, err := config.Load()
 		if err != nil {
@@ -52,24 +52,25 @@ func RunDoctor(_ string, argv []string) int {
 	return 0
 }
 
-func ready(args []string) int {
-	const usage = "codex-ready [--local | --model MODEL]"
-	switch {
-	case len(args) == 0:
-		return checkHooks(true, "")
-	case len(args) == 1 && args[0] == "--local":
-		return checkHooks(false, "")
-	case len(args) == 1 && (args[0] == "--help" || args[0] == "-h"):
-		fmt.Println(usage)
-		return 0
-	case len(args) == 1 && !strings.HasPrefix(args[0], "-"):
-		return checkHooks(true, args[0])
-	case len(args) == 2 && args[0] == "--model":
-		return checkHooks(true, args[1])
-	default:
-		fmt.Fprintln(os.Stderr, usage)
+func ready(argv []string) int {
+	a, err := args.Parse(argv, "--model", "--local")
+	if err == nil {
+		err = checkModel(a)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		return 2
 	}
+	return checkHooks(!a.Has("--local"), a.Get("--model"))
+}
+
+// Codex would report a bad model argument as missing hooks, so reject it here.
+func checkModel(a args.Args) error {
+	model := a.Get("--model")
+	if len(a.Pos) > 0 || a.Has("--model") && model == "" || strings.HasPrefix(model, "-") {
+		return errors.New("Specify only --model MODEL")
+	}
+	return nil
 }
 
 func checkHooks(live bool, model string) int {
