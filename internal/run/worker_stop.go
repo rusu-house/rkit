@@ -92,15 +92,13 @@ func (h workerHook) finishWork(s object, report, path string) (stopResult, error
 	_, hasEvidence := s["report_evidence"]
 	unreported := report == "" && (!core.IsFile(path) || core.Obj(s["followup_request"])["outcome"] == "received" && !hasEvidence)
 	malformed := !early && contract && report != "" && !stated.complete() && s["outcome_prompted"] != key
-	if (unreported || malformed) && !core.Truth(h.data["stop_hook_active"]) && core.Int(s["stop_rejected"], -1) != rev(s) {
-		rule, message := "no-report", "止まる前に最終報告を送る。"
-		if malformed {
-			rule, message = "report-format", stated.prompt()
-			s["outcome_prompted"] = key
-		} else if contract {
-			message += " " + reportFormat
-		}
-		return h.rejectStop(s, rule, message)
+	retried := core.Truth(h.data["stop_hook_active"]) || core.Int(s["stop_rejected"], -1) == rev(s)
+	switch {
+	case malformed && !retried:
+		s["outcome_prompted"] = key
+		return h.rejectStop(s, "report-format", stated.prompt())
+	case unreported && !retried:
+		return h.rejectStop(s, "no-report", h.reportRequest())
 	}
 	delete(s, "stop_rejected")
 	if unreported {
@@ -141,6 +139,14 @@ func (h workerHook) continueWork(s object, key, report string) (bool, error) {
 	r, _ := Spec(h.dir)
 	fmt.Fprintln(os.Stderr, continuation(n+1, paths(r["acceptance_criteria"])))
 	return true, nil
+}
+
+func (h workerHook) reportRequest() string {
+	message := "止まる前に最終報告を送る。"
+	if h.role == "ci-manager" {
+		return message
+	}
+	return message + " " + reportFormat
 }
 
 func (h workerHook) rejectStop(s object, rule, message string) (stopResult, error) {

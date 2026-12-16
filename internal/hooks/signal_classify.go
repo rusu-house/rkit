@@ -206,10 +206,12 @@ func toolKind(p string, args []string) (string, bool) {
 	}
 	if python.MatchString(p) {
 		switch {
-		case sub == "-m" || testScript.MatchString(sub):
+		case sub == "-m":
 			return "test", true
 		case sub == "" || strings.HasPrefix(sub, "-"):
 			return "", true
+		case testScript.MatchString(sub):
+			return "test", true
 		}
 		return verb(first(args[1:])), true
 	}

@@ -221,3 +221,24 @@ func TestOlderCheckCannotOverwriteNewerFailure(t *testing.T) {
 		t.Fatalf("%v %v", s, err)
 	}
 }
+
+func TestFollowupChecksChildIdentity(t *testing.T) {
+	dir := t.TempDir()
+	record := object{"run_id": "child"}
+	status := object{"state": "completed", "worker": object{"external": true}}
+	record["trigger"] = object{"external": true, "type": "local.review"}
+	for _, tc := range []struct {
+		child any
+		ok    bool
+	}{
+		{nil, true},
+		{object{"run_dir": core.RealPath(dir)}, true},
+		{object{"run_dir": "/elsewhere"}, false},
+		{"damaged", false},
+	} {
+		parent := object{"children": object{"child": tc.child}}
+		if err := followable(dir, record, status, parent, nil, true); (err == nil) != tc.ok {
+			t.Errorf("child %v: %v", tc.child, err)
+		}
+	}
+}

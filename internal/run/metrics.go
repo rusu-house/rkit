@@ -176,11 +176,17 @@ func (u *usageTotal) add(e object) {
 		*total += n
 		return true
 	}
-	u.partialTime = !sum(&u.duration, "duration_ms") || u.partialTime
-	u.partialTokens = !sum(&u.tokens, "tokens") || u.partialTokens
-	n, ok := amount(e["cost_usd"])
-	u.cost += n
-	u.unpriced = !ok || u.unpriced
+	if !sum(&u.duration, "duration_ms") {
+		u.partialTime = true
+	}
+	if !sum(&u.tokens, "tokens") {
+		u.partialTokens = true
+	}
+	if n, ok := amount(e["cost_usd"]); ok {
+		u.cost += n
+	} else {
+		u.unpriced = true
+	}
 }
 
 func (u usageTotal) report(m object) {

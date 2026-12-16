@@ -1,6 +1,7 @@
 package check
 
 import (
+	"cmp"
 	"strings"
 	"unicode/utf8"
 )
@@ -8,13 +9,6 @@ import (
 // Go applies \w, \d, \s and \b to ASCII only. Expand them to Unicode, and
 // refuse constructs that would silently change meaning.
 func translate(expr string) (string, string) {
-	const (
-		start = iota
-		atom
-		assertion
-		repeat
-		lazy
-	)
 	last := start
 	var out strings.Builder
 	ignore := []bool{false}
@@ -63,40 +57,10 @@ func translate(expr string) (string, string) {
 			last = assertion
 		case '*', '+', '?', '{':
 			if c == '{' {
-				token = repeatRE.FindString(expr)
-				if token == "" {
-					if part := spacedRE.FindString(expr); strings.ContainsAny(part, "0123456789") && strings.ContainsAny(part, " \t\r\n\f") {
-						return "", "whitespace inside braces"
-					}
-					return "", unreadable
-				}
-				n = len(token)
-				// Rust accepts leading zeros, which Go reads as a literal.
-				parts := strings.Split(token[1:n-1], ",")
-				if parts[0] == "" {
-					return "", unreadable
-				}
-				for i, part := range parts {
-					if part != "" {
-						parts[i] = strings.TrimLeft(part, "0")
-						if parts[i] == "" {
-							parts[i] = "0"
-						}
-					}
-				}
-				token = "{" + strings.Join(parts, ",") + "}"
+				token, n, reason = braces(expr)
 			}
-			switch {
-			case last == assertion:
-				return "", "repeated anchor or word boundary"
-			case last == repeat && c == '?':
-				last = lazy
-			case last == repeat && c == '+':
-				return "", "`*+`, `++`, `?+`, `{…}+`"
-			case last == repeat || last == lazy:
-				return "", "repeated quantifier"
-			case last == atom:
-				last = repeat
+			if reason == "" {
+				last, reason = quantify(last, c)
 			}
 		default:
 			last = atom
@@ -112,6 +76,54 @@ func translate(expr string) (string, string) {
 		out.WriteString(token)
 	}
 	return out.String(), ""
+}
+
+// preceding is the part of a pattern that a quantifier would apply to.
+type preceding int
+
+const (
+	start preceding = iota
+	atom
+	assertion
+	repeat
+	lazy
+)
+
+func quantify(last preceding, c rune) (preceding, string) {
+	switch {
+	case last == assertion:
+		return last, "repeated anchor or word boundary"
+	case last == repeat && c == '?':
+		return lazy, ""
+	case last == repeat && c == '+':
+		return last, "`*+`, `++`, `?+`, `{…}+`"
+	case last == repeat || last == lazy:
+		return last, "repeated quantifier"
+	case last == atom:
+		return repeat, ""
+	}
+	return last, ""
+}
+
+// braces drops leading zeros, which would make Go read the counts as text.
+func braces(expr string) (string, int, string) {
+	token := repeatRE.FindString(expr)
+	if token == "" {
+		if part := spacedRE.FindString(expr); strings.ContainsAny(part, "0123456789") && strings.ContainsAny(part, " \t\r\n\f") {
+			return "", 0, "whitespace inside braces"
+		}
+		return "", 0, unreadable
+	}
+	parts := strings.Split(token[1:len(token)-1], ",")
+	if parts[0] == "" {
+		return "", 0, unreadable
+	}
+	for i, part := range parts {
+		if part != "" {
+			parts[i] = cmp.Or(strings.TrimLeft(part, "0"), "0")
+		}
+	}
+	return "{" + strings.Join(parts, ",") + "}", len(token), ""
 }
 
 func group(expr string, leading, fold bool) (string, int, bool, bool, string) {

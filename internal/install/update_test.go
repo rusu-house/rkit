@@ -106,6 +106,24 @@ esac
 	call(0, "update", "--check")
 	unchanged(t, before)
 
+	saved, err := os.ReadFile(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for body, want := range map[string]string{
+		`{"agents":["codex","codex"]}`: "Invalid update targets",
+		"not json":                     "No update targets registered",
+	} {
+		write(profile, body)
+		if out := call(2, "update", "--check"); !strings.Contains(out, want) {
+			t.Fatalf("%s: %s", body, out)
+		}
+	}
+	if err := os.WriteFile(profile, saved, 0600); err != nil {
+		t.Fatal(err)
+	}
+	before[profile] = inspect(t, profile)
+
 	checksum := filepath.Join(home, "checksum")
 	write(checksum, strings.Repeat("0", 64))
 	if out := call(2, "update"); !strings.Contains(out, "checksum mismatch") {

@@ -98,7 +98,7 @@ func followable(dir string, r, s, parent, identity object, external bool) error 
 	if mode(r) != "execution" || !slices.Contains([]string{"completed", "blocked", "waiting"}, core.Str(s["state"])) || outcome == "pending" || outcome == "uncertain" {
 		return errNoFollowup
 	}
-	if child := core.Obj(core.Obj(parent["children"])[core.Str(r["run_id"])]); child != nil && child["run_dir"] != core.RealPath(dir) {
+	if child := core.Obj(parent["children"])[core.Str(r["run_id"])]; core.Truth(child) && core.Obj(child)["run_dir"] != core.RealPath(dir) {
 		return errors.New("Child identity differs from the parent record")
 	}
 	if !external {

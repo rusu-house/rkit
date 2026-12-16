@@ -254,9 +254,10 @@ func nextAttempt(dir string, r, s object, at string) (object, error) {
 	listed := slices.ContainsFunc(core.Array(s["attempts"]), func(a any) bool {
 		return core.Int(core.Obj(a)["attempt"], -1) == core.Int(entry["attempt"], -1)
 	})
-	if entry == nil || listed {
+	if listed {
 		entry = nil
-	} else {
+	}
+	if entry != nil {
 		s["attempts"] = append(core.Array(s["attempts"]), entry)
 	}
 	for _, key := range []string{"context_release", "followup_request", "report_evidence", "outcome_prompted"} {

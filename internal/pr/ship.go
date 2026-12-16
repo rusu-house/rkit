@@ -27,18 +27,9 @@ type shipment struct {
 }
 
 func ship(a args.Args) error {
-	if len(a.Pos) > 0 || a.Has("--merge") && !a.Has("--publish") || !a.Has("--merge") && (a.Has("--allow-no-ci") || a.Has("--timeout") || a.Has("--ci-workflow")) || !a.Has("--publish") && (a.Has("--title") || a.Has("--body-file")) {
-		return errors.New("Use pr ship [--publish [--merge [--allow-no-ci]]]. See --help")
-	}
-	if os.Getenv("RKIT_ROLE") != "" || os.Getenv("RKIT_RUN_DIR") != "" {
-		return errors.New("Only the coordinator can ship")
-	}
-	timeout, err := strconv.Atoi(a.Default("--timeout", "600"))
-	if err != nil || timeout < 1 || timeout > 86400 {
-		return errors.New("Use --timeout 1..86400 seconds")
-	}
-	if a.Has("--ci-workflow") && (strings.TrimSpace(a.Get("--ci-workflow")) == "" || a.Has("--allow-no-ci")) {
-		return errors.New("Specify a non-empty --ci-workflow without --allow-no-ci")
+	timeout, err := checkShipArgs(a)
+	if err != nil {
+		return err
 	}
 	l, err := preflight(".", false)
 	if err != nil {
@@ -53,38 +44,11 @@ func ship(a args.Args) error {
 	}
 	defer lock.Close()
 	s := shipment{landing: l, workflow: a.Get("--ci-workflow"), repo: review.Repository(l.cwd, "origin", l.branch)}
-	if err = s.origin(); err != nil {
+	if err := s.findBase(a.Has("--publish")); err != nil {
 		return err
 	}
-	if a.Has("--publish") {
-		if err = s.fetchMain(); err != nil {
-			return err
-		}
-	}
-	s.base, err = gitText(l.cwd, "rev-parse", "--verify", "refs/remotes/origin/main")
-	if err != nil || s.base == s.head || core.Git(l.cwd, "merge-base", s.base, s.head) != s.base {
-		return errors.New("Update the feature branch with origin/main first")
-	}
-	if ref := core.Git(l.cwd, "symbolic-ref", "-q", "refs/remotes/origin/HEAD"); ref != "" && ref != "refs/remotes/origin/main" {
-		return errors.New("pr ship requires main as the default branch")
-	}
-	risk, err := review.Assess(l.cwd, s.base, s.head)
+	risk, err := s.checkAndReview(a)
 	if err != nil {
-		return err
-	}
-	s.human = risk["required"] == true && risk["enforced"] == true
-	s.verification, err = run.VerifyShip(s.head, a.Values["--check"])
-	if err != nil {
-		return err
-	}
-	if err = s.current(); err != nil {
-		return err
-	}
-	s.approval, err = review.ForShip(l.cwd, l.branch, s.base, s.head, s.repo, a.Get("--context"), risk)
-	if err != nil {
-		return err
-	}
-	if err = s.current(); err != nil {
 		return err
 	}
 	if !a.Has("--publish") {
@@ -99,7 +63,64 @@ func ship(a args.Args) error {
 	if !a.Has("--merge") {
 		return nil
 	}
-	return s.merge(p, time.Now().Add(time.Duration(timeout)*time.Second), a.Has("--allow-no-ci"))
+	return s.merge(p, time.Now().Add(timeout), a.Has("--allow-no-ci"))
+}
+
+func checkShipArgs(a args.Args) (time.Duration, error) {
+	if len(a.Pos) > 0 || a.Has("--merge") && !a.Has("--publish") || !a.Has("--merge") && (a.Has("--allow-no-ci") || a.Has("--timeout") || a.Has("--ci-workflow")) || !a.Has("--publish") && (a.Has("--title") || a.Has("--body-file")) {
+		return 0, errors.New("Use pr ship [--publish [--merge [--allow-no-ci]]]. See --help")
+	}
+	if os.Getenv("RKIT_ROLE") != "" || os.Getenv("RKIT_RUN_DIR") != "" {
+		return 0, errors.New("Only the coordinator can ship")
+	}
+	seconds, err := strconv.Atoi(a.Default("--timeout", "600"))
+	if err != nil || seconds < 1 || seconds > 86400 {
+		return 0, errors.New("Use --timeout 1..86400 seconds")
+	}
+	if a.Has("--ci-workflow") && (strings.TrimSpace(a.Get("--ci-workflow")) == "" || a.Has("--allow-no-ci")) {
+		return 0, errors.New("Specify a non-empty --ci-workflow without --allow-no-ci")
+	}
+	return time.Duration(seconds) * time.Second, nil
+}
+
+func (s *shipment) findBase(fetch bool) error {
+	if err := s.origin(); err != nil {
+		return err
+	}
+	if fetch {
+		if err := s.fetchMain(); err != nil {
+			return err
+		}
+	}
+	var err error
+	s.base, err = gitText(s.cwd, "rev-parse", "--verify", "refs/remotes/origin/main")
+	if err != nil || s.base == s.head || core.Git(s.cwd, "merge-base", s.base, s.head) != s.base {
+		return errors.New("Update the feature branch with origin/main first")
+	}
+	if ref := core.Git(s.cwd, "symbolic-ref", "-q", "refs/remotes/origin/HEAD"); ref != "" && ref != "refs/remotes/origin/main" {
+		return errors.New("pr ship requires main as the default branch")
+	}
+	return nil
+}
+
+func (s *shipment) checkAndReview(a args.Args) (object, error) {
+	risk, err := review.Assess(s.cwd, s.base, s.head)
+	if err != nil {
+		return nil, err
+	}
+	s.human = risk["required"] == true && risk["enforced"] == true
+	s.verification, err = run.VerifyShip(s.head, a.Values["--check"])
+	if err != nil {
+		return nil, err
+	}
+	if err := s.current(); err != nil {
+		return nil, err
+	}
+	s.approval, err = review.ForShip(s.cwd, s.branch, s.base, s.head, s.repo, a.Get("--context"), risk)
+	if err != nil {
+		return nil, err
+	}
+	return risk, s.current()
 }
 
 // Git checks out a branch in one worktree at a time, so this also keeps two

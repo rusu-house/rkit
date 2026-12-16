@@ -143,14 +143,15 @@ func update(args []string) error {
 		}
 		defer lock.Close()
 	}
-	if !core.IsFile(profilePath(share)) {
+	saved, err := core.Object(profilePath(share))
+	if err != nil {
 		return errors.New("No update targets registered. " + first)
 	}
-	profile, err := readProfile(share)
+	names, err := stringList(saved["agents"])
 	if err != nil {
 		return err
 	}
-	names, err := selectedAgents(core.SortedKeys(profile.agents))
+	names, err = selectedAgents(names)
 	if err != nil {
 		return err
 	}
@@ -181,7 +182,7 @@ func update(args []string) error {
 		return err
 	}
 	if order > 0 {
-		if err := installRelease(repository, latest, strings.Join(names, ","), profile.config); err != nil {
+		if err := installRelease(repository, latest, strings.Join(names, ","), core.Str(saved["config"])); err != nil {
 			return err
 		}
 	}
