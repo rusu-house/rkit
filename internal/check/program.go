@@ -22,9 +22,11 @@ func (r *runner) commands() ([]string, error) {
 	return lines(string(data)), nil
 }
 
-func (r *runner) program(args ...string) (outcome, error) {
+func (r *runner) program(args ...string) (outcome, error) { return r.command(nil, args...) }
+
+func (r *runner) command(env []string, args ...string) (outcome, error) {
 	cmd := exec.Command(args[0], args[1:]...)
-	cmd.Dir, cmd.Stdout, cmd.Stderr = r.root, r.out, r.stderr
+	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = r.root, env, r.out, r.stderr
 	if err := cmd.Run(); err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
 			return fail, fmt.Errorf("%s not found. Install it and retry.", args[0])
@@ -75,10 +77,14 @@ func (r *runner) tests() (outcome, error) {
 	if result, err := r.program("go", "build", "-o", binaryPath, "./cmd/rkit"); result != pass {
 		return result, err
 	}
-	if result, err := r.program("go", "test", "-count=1", "./..."); result != pass {
+	env := os.Environ()
+	if out, err := exec.Command("git", "--exec-path").Output(); err == nil {
+		env = append(env, "PATH="+strings.TrimSpace(string(out))+string(os.PathListSeparator)+os.Getenv("PATH"))
+	}
+	if result, err := r.command(env, "go", "test", "-count=1", "./..."); result != pass {
 		return result, err
 	}
-	return r.program("go", "test", "-count=1", "-tags", "rkit_test", "-run", "Adapter", "./internal/...")
+	return r.command(env, "go", "test", "-count=1", "-tags", "rkit_test", "-run", "Adapter", "./internal/...")
 }
 
 func (r *runner) pythonTests() (outcome, error) {
