@@ -125,8 +125,15 @@ func TestShipRefusesMovedMain(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	s := shipment{landing: landing{cwd: root, common: run("rev-parse", "--absolute-git-dir"), head: run("rev-parse", "HEAD"), branch: "feature"}, base: base, repo: "example/project"}
-	lock, err := core.Lock(filepath.Join(s.common, "rkit-merge.lock"), false)
+	linked := filepath.Join(dir, "linked")
+	run("switch", "-qc", "other")
+	run("worktree", "add", "-q", linked, "feature")
+	l, err := preflight(linked, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := shipment{landing: l, base: base, repo: "example/project"}
+	lock, err := core.Lock(filepath.Join(root, ".git", "rkit-merge.lock"), false)
 	if err != nil {
 		t.Fatal(err)
 	}
