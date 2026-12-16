@@ -48,7 +48,7 @@ export PATH="$HOME/.local/bin:$PATH"
 <details>
 <summary>ソースからビルドする場合</summary>
 
-Go 1.22 以上が必要です。以下は Codex だけを使う新規インストールの例です。旧版をお使いの場合は、先に下の移行手順を確認してください。
+Go 1.22 以上が必要です。以下は Codex だけを使う新規インストールの例です。
 
 ```sh
 git clone https://github.com/rusu-house/rkit.git
@@ -98,15 +98,12 @@ cp -n examples/codex.json rkit.local.json
 </details>
 
 <details>
-<summary>アップデート・移行・アンインストール</summary>
+<summary>アップデート・アンインストール</summary>
 
-更新や移行の前に、実行中のエージェントと PR 監視を停止し、実行ファイル、設定、共有ファイル（`~/.local/share/rkit`）、作業記録（`~/.local/state/rkit`）をバックアップしてください。
+更新の前に、実行中のエージェントと PR 監視を停止し、実行ファイル、設定、共有ファイル（`~/.local/share/rkit`）、作業記録（`~/.local/state/rkit`）をバックアップしてください。
 
 - **更新** — 配布版は `rkit update`、ソース版は `git pull --ff-only` の後に初回と同じオプションで `./install.sh` を実行します。`rkit --version` と `rkit session` で結果を確認します。
-- **移行** — 旧リポジトリとは別の場所に公開版をクローンします。旧形式のデータがある場合は、ソースのルートで `python3 scripts/migrate.py` を実行し、移行先を確認してから `python3 scripts/migrate.py --apply` を実行します。以前の設定を使うには `./install.sh --config` に設定ファイルの絶対パスを指定します。
 - **アンインストール** — `rkit uninstall` でエージェントとの連携を解除します。実行ファイル、設定、作業記録は残ります。Claude Code のプラグインも登録した場合は `claude plugin uninstall rkit@rkit` と `claude plugin marketplace remove rkit` を実行します。
-
-旧版の環境変数 `AI_HARNESS_*` は `RKIT_*` に変更し、各プロジェクトの `.ai-harness/` にある `verification.json` と `review.json` は `.rkit/` に移してください。Git の設定キーは `rkit.land` と `rkit.landCheck` です。
 
 以前のバージョンに戻す場合は `rkit uninstall --agent=all` で連携を解除してから、実行ファイルと関連ファイルを復元し、同じ設定で再インストールします。更新後の作業記録を古いバックアップで上書きしないでください。
 

@@ -14,7 +14,7 @@ func TestMeasuredTotals(t *testing.T) {
 	if a.report()["usd_per_success"] != nil || a.correct.n != 3 || a.unattended.n != 2 {
 		t.Fatal(a)
 	}
-	if measuredTask(obj{"kind": "task", "trigger": obj{"type": "delivery.checks"}}, nil) {
+	if measuredTask(obj{"kind": "task", "trigger": obj{"type": "delivery.checks"}}) {
 		t.Fatal("double counted verification")
 	}
 }
@@ -32,15 +32,15 @@ func TestMixedChecks(t *testing.T) {
 	last := obj{"state": "passed", "fingerprint": "after", "attempt": 0, "exit_code": 0}
 	s := obj{"state": "completed", "verification": obj{"test": last}}
 	r["trigger"] = "manual"
-	if !measuredTask(r, s) || currentPass(r, s, "test", "after") {
-		t.Fatal("legacy ordinary success reused")
+	if !measuredTask(r) || currentPass(r, s, "test", "after") {
+		t.Fatal("ordinary success reused")
 	}
 	if _, missing := checkReport(r, s, "after"); len(missing) != 1 {
 		t.Fatal(missing)
 	}
 	s["baselines"] = obj{"test": obj{"fingerprint": "before", "exit_code": 1}}
 	if currentPass(r, s, "test", "after") {
-		t.Fatal("legacy success despite baseline")
+		t.Fatal("success despite baseline")
 	}
 	last["original"] = "before"
 	last["proof"] = "regression"
@@ -57,34 +57,8 @@ func TestMixedChecks(t *testing.T) {
 	}
 }
 
-func TestLegacyEvidence(t *testing.T) {
-	const head = "0123456789012345678901234567890123456789"
-	r := obj{"kind": "task", "objective": "Verify " + head, "trigger": obj{}}
-	s := obj{"state": "completed"}
-	if !measuredTask(r, s) {
-		t.Fatal("excluded by title")
-	}
-	s["summary"] = "Delivery checks passed for " + head
-	if !measuredTask(r, s) {
-		t.Fatal("excluded legacy user task without checks")
-	}
-	r["checks"] = []any{"true"}
-	if !measuredTask(r, s) {
-		t.Fatal("excluded unexecuted check")
-	}
-	s["verification"] = obj{"true": obj{"state": "passed"}}
-	if measuredTask(r, s) {
-		t.Fatal("included legacy delivery")
-	}
-	r["trigger"] = "manual"
-	if !measuredTask(r, s) {
-		t.Fatal("excluded explicitly triggered legacy task")
-	}
-	r["trigger"] = obj{}
-	r["delivery_tag_supported"] = true
-	if !measuredTask(r, s) {
-		t.Fatal("excluded new task")
-	}
+func TestUnidentifiedProbe(t *testing.T) {
+	r, s := obj{}, obj{}
 	t.Setenv("PATH", t.TempDir())
 	for _, group := range []string{"verification", "baselines"} {
 		s[group] = obj{"check-fix": obj{"exit_code": 0}}
@@ -117,6 +91,6 @@ func TestAuditAfterRetries(t *testing.T) {
 	}
 	rememberProbe(s, "probe", obj{"exit_code": 0})
 	if !sameProbe(obj{}, s, "probe", []string{"./oracle"}, "third") {
-		t.Fatal("unknown legacy program")
+		t.Fatal("unknown program")
 	}
 }

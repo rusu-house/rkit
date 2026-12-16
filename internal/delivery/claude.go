@@ -17,7 +17,7 @@ import (
 	"rkit/internal/core"
 )
 
-const legacyLearnings = "~/.claude/learnings"
+const defaultLearnings = "~/.claude/learnings"
 
 func claudeHome(home string) string {
 	return fallback(os.Getenv("CLAUDE_HOME"), fallback(os.Getenv("CLAUDE_CONFIG_DIR"), filepath.Join(home, ".claude")))
@@ -92,7 +92,7 @@ func (req installation) claudeFiles(p *plan, dir string) error {
 			}
 		} else {
 			if !tracked {
-				// Rust writes Vec<u8> as a JSON number array, not a base64 string.
+				// Keep bytes readable as a JSON number array instead of a base64 string.
 				originals[relative] = nil
 				if err == nil {
 					raw := make([]int, len(current))
@@ -329,7 +329,7 @@ func (req installation) claude(p *plan) error {
 var claudeBlock = marks{"<!-- >>> rkit managed block >>> -->", "<!-- <<< rkit managed block <<< -->"}
 
 func init() {
-	installers.Register(adapter.Claude, installer{apply: installation.claude, prepare: preparePlugin, block: claudeBlock, learnings: func() string { return legacyLearnings }})
+	installers.Register(adapter.Claude, installer{apply: installation.claude, prepare: preparePlugin, block: claudeBlock, learnings: func() string { return defaultLearnings }})
 	assetRenderers["claude/hooks/hooks.json"] = hookManifest
 }
 
@@ -366,21 +366,17 @@ func preparePlugin(home, share, version string) (func() error, error) {
 	if err != nil {
 		return nil, err
 	}
-	registered, legacy := false, false
+	registered := false
 	for _, entry := range markets {
 		m := obj(entry)
-		if m["name"] != "rkit" && m["name"] != "ai-harness" {
+		if m["name"] != "rkit" {
 			continue
 		}
 		actual, err := filepath.EvalSymlinks(str(m["path"]))
 		if m["source"] != "directory" || err != nil || actual != root {
-			return nil, fmt.Errorf("Check the %s marketplace. Expected the local directory %s", m["name"], root)
+			return nil, fmt.Errorf("Check the rkit marketplace. Expected the local directory %s", root)
 		}
-		if m["name"] == "ai-harness" {
-			legacy = true
-		} else {
-			registered = true
-		}
+		registered = true
 	}
 	return func() error {
 		data, err := core.ReadJSON(filepath.Join(share, ".claude-plugin/plugin.json"))
@@ -393,30 +389,6 @@ func preparePlugin(home, share, version string) (func() error, error) {
 		plugins, err := list("Cannot list Claude Code plugins", "list", "--json")
 		if err != nil {
 			return err
-		}
-		// Only migrate the user plugin from our own directory. Do not register
-		// a second set of hooks if another scope still owns the old ID.
-		const oldID = "ai-harness@ai-harness"
-		remove := false
-		for _, item := range plugins {
-			record := obj(item)
-			if record["id"] != oldID {
-				continue
-			}
-			if !legacy || record["scope"] != "user" {
-				return errors.New("Remove the old ai-harness@ai-harness plugin in its original scope before enabling rkit")
-			}
-			remove = true
-		}
-		if remove {
-			if err := execute(plugin("uninstall", oldID, "--scope", "user", "--keep-data"), "Cannot retire the previous Claude plugin"); err != nil {
-				return err
-			}
-		}
-		if legacy {
-			if err := execute(plugin("marketplace", "remove", "ai-harness"), "Cannot retire the previous local marketplace"); err != nil {
-				return err
-			}
 		}
 		if !registered {
 			if err := execute(plugin("marketplace", "add", share), "Cannot register Claude Code marketplace"); err != nil {

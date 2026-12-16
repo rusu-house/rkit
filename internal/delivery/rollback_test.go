@@ -76,67 +76,28 @@ func buildCLI(t *testing.T, flags ...string) string {
 	return bin
 }
 
-func candidate(t *testing.T) string {
-	t.Helper()
-	path := os.Getenv("RKIT_PARITY_BIN")
-	if path == "" {
-		return buildCLI(t)
-	}
-	if !filepath.IsAbs(path) {
-		t.Fatal("RKIT_PARITY_BIN must be absolute")
-	}
-	return path
-}
-
 func TestRollbackFromBackup(t *testing.T) {
-	bin := candidate(t)
-	t.Run("Go", func(t *testing.T) {
-		// Make the two builds distinct without editing the source or publishing.
-		previous := buildCLI(t, "-ldflags=-X rkit.ReleaseRepo=example/previous")
-		rollback(t, previous, bin)
-	})
-	if rust := os.Getenv("RKIT_REFERENCE"); rust != "" {
-		t.Run("Rust", func(t *testing.T) {
-			if !filepath.IsAbs(rust) {
-				t.Fatal("RKIT_REFERENCE must be absolute")
-			}
-			rollback(t, rust, bin)
-		})
-	}
-}
-
-func rollback(t *testing.T, previous, bin string) {
+	// Make the two builds distinct without editing the source or publishing.
+	previous := buildCLI(t, "-ldflags=-X rkit.ReleaseRepo=example/previous")
+	bin := buildCLI(t)
 	home := isolatedHome(t)
 	config := filepath.Join(home, "agent settings.json")
 	dir := filepath.Join(home, ".local/state/rkit/runs/repo/id")
 	if err := core.AtomicJSON(config, object{"orchestrator": "codex"}); err != nil {
 		t.Fatal(err)
 	}
-	legacy := previous == os.Getenv("RKIT_REFERENCE")
-	legacyBin := filepath.Join(home, ".local/bin/ai-harness")
-	if legacy {
-		dir = filepath.Join(home, ".local/state/ai-harness/runs/repo/id")
-	}
 	call := func(exe string, args ...string) []byte {
 		t.Helper()
 		cmd := exec.Command(exe, args...)
 		cmd.Dir = home
 		cmd.Env = []string{"HOME=" + home, "PATH=" + home, "RKIT_ROOT=" + os.Getenv("RKIT_ROOT")}
-		if legacy && (exe == previous || exe == legacyBin) {
-			cmd.Env = []string{"HOME=" + home, "PATH=" + home, "AI_HARNESS_ROOT=" + filepath.Join(home, ".local/share/ai-harness")}
-		}
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%s %v: %v\n%s", exe, args, err, out)
 		}
 		return out
 	}
-	current := core.InstalledBin(home)
-	installed := current
-	if legacy {
-		installed = legacyBin
-	}
-	original := installed
+	installed := core.InstalledBin(home)
 	transition := func(state, revision string, opts ...string) {
 		t.Helper()
 		args := []string{"run-state", "update", dir, "--actor", "coordinator", "--state", state, "--summary", state, "--expected-revision", revision}
@@ -157,24 +118,15 @@ func rollback(t *testing.T, previous, bin string) {
 	call(installed, "run-state", "init", dir, "--run-id", "id", "--kind", "test", "--objective", "verify", "--cwd", home)
 	transition("waiting", "0", "--increment-attempt", "--worker-json", `{"name":"w","assignment_id":"a"}`)
 	message := notify()
-	if legacy {
-		migratePrevious(t, home)
-		dir = filepath.Join(home, ".local/state/rkit/runs/repo/id")
-	}
 	suspended := files(t, dir)
 	call(bin, "install", "--agent=all")
 	unchanged(t, suspended)
-	installed = current
-	// The legacy executable stays in place. Same-name upgrades make a backup.
-	recovery := original
-	if original == installed {
-		backups, err := filepath.Glob(installed + ".bak-*")
-		if err != nil || len(backups) != 1 {
-			t.Fatalf("expected one backup: %v %v", backups, err)
-		}
-		recovery = backups[0]
+	backups, err := filepath.Glob(installed + ".bak-*")
+	if err != nil || len(backups) != 1 {
+		t.Fatalf("expected one backup: %v %v", backups, err)
 	}
-	if inspect(t, installed).sum != inspect(t, bin).sum || inspect(t, recovery).sum != before[original].sum {
+	recovery := backups[0]
+	if inspect(t, installed).sum != inspect(t, bin).sum || inspect(t, recovery).sum != before[installed].sum {
 		t.Fatal("the update did not preserve the previous executable")
 	}
 	transition("running", "1")
@@ -189,23 +141,7 @@ func rollback(t *testing.T, previous, bin string) {
 	if err := os.WriteFile(asset, []byte(`{"version":"2.0.0"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if original != current {
-		// The legacy installer cannot parse the newer shared/ asset manifest.
-		call(current, "uninstall", "--agent=all")
-		// The old installer rejects symlinks and needs the historical asset directory.
-		oldShare := filepath.Join(home, ".local/share/ai-harness")
-		if link, err := os.Readlink(oldShare); err != nil || link != "rkit" {
-			t.Fatal(link, err)
-		}
-		if err := os.Remove(oldShare); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Rename(os.Getenv("RKIT_ROOT"), oldShare); err != nil {
-			t.Fatal(err)
-		}
-	}
 	call(recovery, "install", "--agent=all", "--config", config)
-	installed = original
 	unchanged(t, before)
 	unchanged(t, suspended)
 	transition("running", "3")
@@ -223,7 +159,7 @@ func rollback(t *testing.T, previous, bin string) {
 }
 
 func TestShellEntryPoints(t *testing.T) {
-	bin := candidate(t)
+	bin := buildCLI(t)
 	home := isolatedHome(t)
 	checkout := filepath.Join(home, "checkout with spaces")
 	if err := os.Mkdir(checkout, 0700); err != nil {

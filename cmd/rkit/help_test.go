@@ -19,8 +19,8 @@ func TestPublicHelp(t *testing.T) {
 	read := func(path string) string {
 		t.Helper()
 		argv := strings.Fields(path)
-		long := invoke(t, root, candidate, "", append(argv, "--help")...)
-		short := invoke(t, root, candidate, "", append(argv, "-h")...)
+		long := invoke(t, root, rkitBinary, "", append(argv, "--help")...)
+		short := invoke(t, root, rkitBinary, "", append(argv, "-h")...)
 		if long != short || long.code != 0 || long.stderr != "" || !strings.Contains(long.stdout, "Usage: rkit ") {
 			t.Fatalf("%s: long=%+v short=%+v", path, long, short)
 		}
@@ -88,13 +88,13 @@ func TestHelpPaths(t *testing.T) {
 		{"launch", "[options] [-- AGENT_ARGS...]"},
 		{"--dry-run", "rkit worker --help"},
 	} {
-		got := invoke(t, root, candidate, "", strings.Fields(tc.path+" --help")...)
+		got := invoke(t, root, rkitBinary, "", strings.Fields(tc.path+" --help")...)
 		if got.code != 0 || !strings.Contains(got.stdout, tc.contains) {
 			t.Errorf("%s: want %q in %+v", tc.path, tc.contains, got)
 		}
 	}
 	for _, path := range []string{"launch --dry-run -- --help", "--dry-run -- -h", "resume chat-id --dry-run -- --help"} {
-		got := invoke(t, root, candidate, "", strings.Fields(path)...)
+		got := invoke(t, root, rkitBinary, "", strings.Fields(path)...)
 		if got.code != 0 || strings.Contains(got.stdout, "Usage:") || !strings.Contains(got.stdout, "-h") {
 			t.Errorf("%s: agent help was not forwarded: %+v", path, got)
 		}

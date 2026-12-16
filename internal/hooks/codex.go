@@ -176,7 +176,7 @@ func serial(exe string, args []string, event object) ([]string, string, error) {
 	pre := event["hook_event_name"] == "PreToolUse"
 	inbox := pre && assigned && inboxCommand(event, run, exe)
 	if pre && role == "ci-manager" && !inbox && !ciAllowed(event, run, exe) {
-		return nil, ciRefusal(event, run, exe), nil
+		return nil, ciRefusal, nil
 	}
 	var contexts []string
 	if launch, ok := os.LookupEnv("RKIT_LAUNCH_TERMINAL"); ok && !worker && event["hook_event_name"] == "SessionStart" {

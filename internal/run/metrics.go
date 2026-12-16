@@ -1,7 +1,6 @@
 package run
 
 import (
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"math"
@@ -12,25 +11,8 @@ import (
 )
 
 // A delivery verification session is not a second user task.
-func measuredTask(r, s obj) bool {
-	trigger := object(r["trigger"])
-	if r["kind"] != "task" || truth(r["parent_run_dir"]) || trigger["type"] == "delivery.checks" {
-		return false
-	}
-	if r["delivery_tag_supported"] != true && s["verified_snapshot"] == nil && r["proofs"] == nil && len(array(r["acceptance_criteria"])) == 0 && trigger != nil && len(trigger) == 0 && s["state"] == "completed" {
-		head, ok := strings.CutPrefix(str(r["objective"]), "Verify ")
-		if ok && (len(head) == 40 || len(head) == 64) && s["summary"] == "Delivery checks passed for "+head {
-			if _, err := hex.DecodeString(head); err == nil && len(array(r["checks"])) > 0 {
-				// Legacy delivery always executed at least one successful check.
-				for _, v := range object(s["verification"]) {
-					if object(v)["state"] == "passed" {
-						return false
-					}
-				}
-			}
-		}
-	}
-	return true
+func measuredTask(r obj) bool {
+	return r["kind"] == "task" && !truth(r["parent_run_dir"]) && object(r["trigger"])["type"] != "delivery.checks"
 }
 
 func amount(v any) (float64, bool) {
@@ -59,7 +41,7 @@ func metrics(dir string, o options) (obj, error) {
 		if err = coordinatorOnly(); err != nil {
 			return nil, err
 		}
-		if !measuredTask(r, s) || !Terminal(s["state"]) {
+		if !measuredTask(r) || !Terminal(s["state"]) {
 			return nil, errors.New("Record independent measurements after a task closes")
 		}
 		data := obj{}

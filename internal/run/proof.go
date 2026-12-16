@@ -238,7 +238,7 @@ func programID(cmd *exec.Cmd) string {
 }
 
 // Preserve identities across retries, including when a later launch fails.
-// An empty identity means a legacy execution could not be identified.
+// An empty identity means the program could not be identified.
 func rememberProbe(s obj, key string, previous obj) {
 	if previous == nil || previous["launched"] == false {
 		return
@@ -265,7 +265,7 @@ func sameProbe(r, s obj, check string, argv []string, id string) bool {
 	if ids[""] == true || ids[id] == true || (id == "" && len(ids) > 0) {
 		return true
 	}
-	// Legacy records cannot establish independence by resolving today's PATH.
+	// Today's PATH cannot establish which program an unidentified record ran.
 	for _, group := range []string{"verification", "baselines"} {
 		if record, ok := object(s[group])[check]; ok {
 			if object(record)["launched"] == false {
@@ -320,7 +320,7 @@ func auditTask(dir string, argv []string) error {
 	if err != nil {
 		return err
 	}
-	if !measuredTask(r, s) || s["run_id"] != r["run_id"] || s["state"] != "completed" || before != s["verified_snapshot"] {
+	if !measuredTask(r) || s["run_id"] != r["run_id"] || s["state"] != "completed" || before != s["verified_snapshot"] {
 		return errors.New("Audit requires the completed task's verified worktree")
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)

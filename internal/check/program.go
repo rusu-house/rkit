@@ -79,7 +79,7 @@ func (r *runner) tests() (outcome, error) {
 }
 
 func (r *runner) pythonTests() (outcome, error) {
-	for _, dir := range []string{"evals/model-impact", "evals/decisions", "scripts"} {
+	for _, dir := range []string{"evals/model-impact", "evals/decisions"} {
 		if result, err := r.program("python3", "-B", "-m", "unittest", "discover", "-s", dir); result != pass {
 			return result, err
 		}

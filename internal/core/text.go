@@ -8,8 +8,7 @@ import (
 	"unicode/utf8"
 )
 
-// Rust's regex engine uses Unicode White_Space for \s. Go's \s only
-// covers ASCII. Use the same delimiters here and in the value scan. A control
+// Go's \s only covers ASCII. Use Unicode White_Space as the delimiters here and in the value scan. A control
 // character may separate a key from its value or belong to the value, so the
 // key rule runs once for each reading: White_Space only, with C0 added, and
 // with every control character. A C0 separator may precede a value that holds

@@ -127,7 +127,7 @@ func (w *watcher) save() error {
 	defer lock.Close()
 	path := filepath.Join(w.dir, "state.json")
 	saved, _ := core.Object(path)
-	if _, legacy := saved["head"]; saved == nil || legacy {
+	if saved == nil {
 		saved = object{}
 	}
 	saved[w.url] = w.state.record()
