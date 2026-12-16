@@ -4,11 +4,17 @@ import (
 	"os"
 	"path/filepath"
 	"rkit/internal/core"
+	"rkit/internal/testkit"
 	"rkit/internal/workertools"
 	"slices"
 	"strings"
 	"testing"
 )
+
+func TestMain(m *testing.M) {
+	testkit.Isolate()
+	os.Exit(m.Run())
+}
 
 func TestWorkerSecrets(t *testing.T) {
 	for _, name := range []string{"GITHUB_PAT", "myAccessToken", "PGPASSWORD", "AWS_SECRET_ACCESS_KEY", "service.credentials"} {
@@ -30,9 +36,7 @@ func TestWorkerSecrets(t *testing.T) {
 func fakeCodex(t *testing.T, body string) {
 	t.Helper()
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\n"+body), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testkit.Command(t, filepath.Join(bin, "codex"), "#!/bin/sh\n"+body)
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 }
 

@@ -4,26 +4,18 @@ import (
 	"os"
 	"path/filepath"
 	"rkit/internal/core"
+	"rkit/internal/testkit"
 	"strings"
 	"testing"
 )
 
-func isolateGit(t *testing.T) {
-	t.Helper()
-	for _, pair := range os.Environ() {
-		key, _, _ := strings.Cut(pair, "=")
-		if strings.HasPrefix(key, "GIT_") {
-			t.Setenv(key, "")
-			os.Unsetenv(key)
-		}
-	}
-	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
-	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+func TestMain(m *testing.M) {
+	testkit.Isolate()
+	os.Exit(m.Run())
 }
 
 func TestShipBranchOnly(t *testing.T) {
-	isolateGit(t)
+	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
 	root := t.TempDir()
 	remote := filepath.Join(root, "remote.git")
 	run := func(args ...string) string {
@@ -52,7 +44,7 @@ func TestShipBranchOnly(t *testing.T) {
 }
 
 func TestShipLocksOneWorktree(t *testing.T) {
-	isolateGit(t)
+	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
 	root := t.TempDir()
 	other := filepath.Join(t.TempDir(), "other")
 	for _, args := range [][]string{
@@ -85,7 +77,7 @@ func TestShipLocksOneWorktree(t *testing.T) {
 }
 
 func TestShipRefusesMovedMain(t *testing.T) {
-	isolateGit(t)
+	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
 	dir := t.TempDir()
 	remote, root := filepath.Join(dir, "remote.git"), filepath.Join(dir, "work")
 	run := func(args ...string) string {
@@ -102,9 +94,7 @@ func TestShipRefusesMovedMain(t *testing.T) {
 	// Serve the GitHub URL from a local repository instead of the network.
 	t.Setenv("GIT_ALLOW_PROTOCOL", "file:ssh")
 	ssh := filepath.Join(dir, "ssh")
-	if err := os.WriteFile(ssh, []byte("#!/bin/sh\nexec git upload-pack '"+remote+"'\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testkit.Command(t, ssh, "#!/bin/sh\nexec git upload-pack '"+remote+"'\n")
 	run("init", "-q", "--template=", "-b", "feature")
 	run("init", "-q", "--bare", "--template=", remote)
 	run("config", "user.name", "test")
@@ -121,9 +111,7 @@ func TestShipRefusesMovedMain(t *testing.T) {
 
 	calls := filepath.Join(dir, "calls")
 	gh := "#!/bin/sh\necho \"$*\" >> '" + calls + "'\n"
-	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(gh), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testkit.Command(t, filepath.Join(dir, "gh"), gh)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	linked := filepath.Join(dir, "linked")
 	run("switch", "-qc", "other")
@@ -143,9 +131,7 @@ func TestShipRefusesMovedMain(t *testing.T) {
 	lock.Close()
 	run("config", "core.hooksPath", dir)
 	hook := "#!/bin/sh\n[ \"$1\" != prepared ] || sleep 0.2\n"
-	if err := os.WriteFile(filepath.Join(dir, "reference-transaction"), []byte(hook), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testkit.Command(t, filepath.Join(dir, "reference-transaction"), hook)
 	fetched := make(chan error, 2)
 	for range 2 {
 		go func() { fetched <- s.fetchMain() }()

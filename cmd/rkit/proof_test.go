@@ -4,17 +4,19 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"rkit/internal/testkit"
 	"strings"
 	"testing"
 )
 
 func TestTaskProof(t *testing.T) {
+	t.Parallel()
 	root := repo(t)
-	t.Setenv("RKIT_STATE_DIR", t.TempDir())
-	t.Setenv("RKIT_ROLE", "")
-	t.Setenv("RKIT_RUN_DIR", "")
+	testkit.Setenv(t, "RKIT_STATE_DIR", t.TempDir())
+	testkit.Setenv(t, "RKIT_ROLE", "")
+	testkit.Setenv(t, "RKIT_RUN_DIR", "")
 	counter := filepath.Join(t.TempDir(), "counter")
-	t.Setenv("COUNTER", counter)
+	testkit.Setenv(t, "COUNTER", counter)
 	write := func(name, body string) {
 		t.Helper()
 		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0700); err != nil {
@@ -83,8 +85,9 @@ func TestTaskProof(t *testing.T) {
 }
 
 func TestRejectInvalidBaseline(t *testing.T) {
+	t.Parallel()
 	root := repo(t)
-	t.Setenv("RKIT_STATE_DIR", t.TempDir())
+	testkit.Setenv(t, "RKIT_STATE_DIR", t.TempDir())
 	for _, pair := range [][2]string{{"--regression", "true"}, {"--regression", "no-such-program-rkit"}, {"--equivalent", "true"}, {"--equivalent", "false"}} {
 		got := invoke(t, root, rkitBinary, "", "session", "new", "repro", pair[0], pair[1])
 		if got.code != 0 {
@@ -97,17 +100,16 @@ func TestRejectInvalidBaseline(t *testing.T) {
 }
 
 func TestAuditChangedPath(t *testing.T) {
+	t.Parallel()
 	root := repo(t)
-	t.Setenv("RKIT_STATE_DIR", t.TempDir())
-	t.Setenv("RKIT_ROLE", "")
-	t.Setenv("RKIT_RUN_DIR", "")
+	testkit.Setenv(t, "RKIT_STATE_DIR", t.TempDir())
+	testkit.Setenv(t, "RKIT_ROLE", "")
+	testkit.Setenv(t, "RKIT_RUN_DIR", "")
 	bin := t.TempDir()
 	probe := filepath.Join(bin, "check-fix")
-	if err := os.WriteFile(probe, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testkit.Command(t, probe, "#!/bin/sh\nexit 0\n")
 	original := os.Getenv("PATH")
-	t.Setenv("PATH", bin+":"+original)
+	testkit.Setenv(t, "PATH", bin+":"+original)
 	call := func(code int, args ...string) string {
 		t.Helper()
 		got := invoke(t, root, rkitBinary, "", append([]string{"session"}, args...)...)
@@ -119,7 +121,7 @@ func TestAuditChangedPath(t *testing.T) {
 	dir := call(0, "new", "Verify 0123456789012345678901234567890123456789", "--prove", "check-fix")
 	call(0, "verify", dir, "--", "check-fix")
 	call(0, "done", dir, "checked")
-	t.Setenv("PATH", original)
+	testkit.Setenv(t, "PATH", original)
 	call(2, "audit", dir, "--", probe)
 	call(0, "audit", dir, "--", "true")
 }

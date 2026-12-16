@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"rkit/internal/core"
 	"rkit/internal/run"
+	"rkit/internal/testkit"
 	"strings"
 	"testing"
 	"time"
@@ -69,9 +70,7 @@ case "$input" in
  *use-evidence*) echo "$input" | grep -q '"untrusted_previous_report":"done"' ;;
 esac`, 1)
 	for _, name := range []string{"codex", "claude"} {
-		if err := os.WriteFile(filepath.Join(os.Getenv("HOME"), name), []byte(script), 0700); err != nil {
-			t.Fatal(err)
-		}
+		testkit.Command(t, filepath.Join(os.Getenv("HOME"), name), script)
 	}
 	return newTask
 }

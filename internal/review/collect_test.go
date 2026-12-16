@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"rkit/internal/core"
+	"rkit/internal/testkit"
 	"strings"
 	"testing"
 )
@@ -59,9 +60,7 @@ func TestNativeReview(t *testing.T) {
  "models":{"claude":"fixture","codex":"fixture"}
  }`)
 	for _, name := range []string{"claude", "codex"} {
-		if err := os.WriteFile(filepath.Join(s.bin, name), []byte(fakeReviewCLI), 0700); err != nil {
-			t.Fatal(err)
-		}
+		testkit.Command(t, filepath.Join(s.bin, name), fakeReviewCLI)
 	}
 	s.git(t, "init", "-q", "--template=", "-b", "main")
 	base := s.commit(t, "base")
@@ -150,9 +149,7 @@ func TestNativeReview(t *testing.T) {
 func TestShipLocal(t *testing.T) {
 	t.Parallel()
 	s := newSandbox(t)
-	if err := os.WriteFile(filepath.Join(s.bin, "claude"), []byte(fakeReviewCLI), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testkit.Command(t, filepath.Join(s.bin, "claude"), fakeReviewCLI)
 	s.git(t, "init", "-q", "--template=", "-b", "main")
 	write(t, filepath.Join(s.repo, ".rkit/verification.json"), `{"mode":"enforce","checks":["git diff --check"]}`)
 	s.git(t, "add", ".rkit/verification.json")
@@ -196,9 +193,7 @@ func TestShipLocal(t *testing.T) {
 func shipFixture(t *testing.T) sandbox {
 	t.Helper()
 	s := newSandbox(t)
-	if err := os.WriteFile(filepath.Join(s.bin, "claude"), []byte(fakeReviewCLI), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testkit.Command(t, filepath.Join(s.bin, "claude"), fakeReviewCLI)
 	s.git(t, "init", "-q", "--template=", "-b", "main")
 	base := s.commit(t, "base")
 	s.git(t, "remote", "add", "origin", "https://github.com/example/project.git")
@@ -228,13 +223,9 @@ func TestShipOpenFinding(t *testing.T) {
 	s := shipFixture(t)
 	path := filepath.Join(s.bin, "claude")
 	failed := strings.Replace(fakeReviewCLI, "判定: 合格 — 対象 %s", `判定: 要修正 — 対象 %s\\n**R1 / 普段の操作 / 必ず直す / sample.txt:1**\\nincorrect result`, 1)
-	if err := os.WriteFile(path, []byte(failed), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testkit.Command(t, path, failed)
 	s.invoke(t, 1, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
-	if err := os.WriteFile(path, []byte(fakeReviewCLI), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testkit.Command(t, path, fakeReviewCLI)
 	s.commit(t, "another change")
 	_, msg := s.invoke(t, 1, "", nil, "rkit", "review", "start", "--full")
 	if !strings.Contains(msg, "Finish the open review") {
@@ -251,9 +242,7 @@ func TestShipRecovery(t *testing.T) {
 	s := shipFixture(t)
 	path := filepath.Join(s.bin, "git")
 	failing := "#!/bin/sh\ncase \"$*\" in *'--no-write-fetch-head'*) exit 1;; esac\nexec '" + strings.ReplaceAll(filepath.Join(s.tools, "git"), "'", `'\''`) + "' \"$@\"\n"
-	if err := os.WriteFile(path, []byte(failing), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testkit.Command(t, path, failing)
 	out, _ := s.invoke(t, 1, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
 	parent := core.Str(core.Obj(decode(t, out))["review_run"])
 	if err := os.Remove(path); err != nil {
@@ -272,9 +261,7 @@ func shipVerdict(t *testing.T, s sandbox, fix bool) {
 		body = `判定: 合格 — 対象 %s\\n| ID | 状態 | 確かめ方 |\\n|---|---|---|\\n| R1 | 閉じた | sample.txt:1 |`
 	}
 	script := strings.Replace(fakeReviewCLI, "判定: 合格 — 対象 %s", body, 1)
-	if err := os.WriteFile(filepath.Join(s.bin, "claude"), []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testkit.Command(t, filepath.Join(s.bin, "claude"), script)
 }
 
 func TestShipForkedReview(t *testing.T) {
@@ -286,9 +273,7 @@ func TestShipForkedReview(t *testing.T) {
 	shipVerdict(t, s, false)
 	s.review(t, 0, "rereview", parent)
 	s.git(t, "switch", "release")
-	if err := os.WriteFile(filepath.Join(s.bin, "claude"), []byte(fakeReviewCLI), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testkit.Command(t, filepath.Join(s.bin, "claude"), fakeReviewCLI)
 	s.invoke(t, 0, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
 }
 
@@ -310,9 +295,7 @@ func TestShipWithoutOriginHEAD(t *testing.T) {
 func teamFixture(t *testing.T, order string) sandbox {
 	s := shipFixture(t)
 	write(t, filepath.Join(s.root, "shared/agents/worker-roles.json"), `{"roles":{"reviewer":{"profile":"review"}},"profiles":{"review":[{"kind":"codex","model":"fixture","write":false},{"kind":"claude","model":"fixture","write":false}]},"models":{"codex":"fixture","claude":"fixture"}}`)
-	if e := os.WriteFile(filepath.Join(s.bin, "codex"), []byte(fakeReviewCLI), 0700); e != nil {
-		t.Fatal(e)
-	}
+	testkit.Command(t, filepath.Join(s.bin, "codex"), fakeReviewCLI)
 	path := filepath.Join(s.root, "cfg.json")
 	write(t, path, `{"workers":{"reviewers":[`+order+`]}}`)
 	s.env = append(s.env, "RKIT_CONFIG="+path)
@@ -399,9 +382,7 @@ func TestPushNeedsWholeTeam(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(s.bin, "gh"), []byte("#!/bin/sh\necho 'no pull requests found' >&2\nexit 1\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testkit.Command(t, filepath.Join(s.bin, "gh"), "#!/bin/sh\necho 'no pull requests found' >&2\nexit 1\n")
 	push := func(code int) string {
 		_, msg := s.invoke(t, code, string(event), nil, "rkit", "review-gate")
 		return msg
@@ -425,9 +406,7 @@ func TestRereviewOptionalFix(t *testing.T) {
 	t.Parallel()
 	s := teamFixture(t, `"codex","claude"`)
 	optional := strings.Replace(fakeReviewCLI, "判定: 合格 — 対象 %s", `判定: 合格 — 対象 %s\\n**R1 / 任意 / sample.txt:1**\\nsimpler`, 1)
-	if err := os.WriteFile(filepath.Join(s.bin, "claude"), []byte(optional), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testkit.Command(t, filepath.Join(s.bin, "claude"), optional)
 	parent := core.Str(core.Obj(decode(t, s.review(t, 0, "start", "--full")))["review_run"])
 	s.asked(t)
 	s.review(t, 0, "dispose", parent, "claude-R1", "--fixed", s.commit(t, "simpler"))

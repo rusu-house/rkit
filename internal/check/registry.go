@@ -29,7 +29,7 @@ func (r *runner) steps(span string) []step {
 		return func() (outcome, error) { return r.program(args...) }
 	}
 	return []step{
-		code("shellcheck", "lint", "Shell scripts", program("shellcheck", "rkit.sh", "install.sh", "uninstall.sh", "scripts/release-check.sh", "scripts/native-smoke.sh")),
+		code("shellcheck", "lint", "Shell scripts", program("shellcheck", "rkit.sh", "install.sh", "uninstall.sh", "scripts/release-check.sh", "scripts/native-smoke.sh", "internal/testkit/command.sh")),
 		code("json", "lint", "JSON configuration syntax", r.json),
 		code("workflows", "lint", "Workflow script syntax", r.workflows),
 		code("fmt", "lint", "Go formatting", r.format),

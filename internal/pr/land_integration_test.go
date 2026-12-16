@@ -2,39 +2,24 @@ package pr
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"rkit/internal/core"
 	"rkit/internal/review"
+	"rkit/internal/testkit"
 )
 
 // A private bare repository and a stub srt exercise the whole command without
 // a credential helper, a network transport, or a real sandbox.
 func TestLand(t *testing.T) {
-	out, err := exec.Command("git", "--exec-path").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
 	root := t.TempDir()
-	for _, pair := range os.Environ() {
-		key, _, _ := strings.Cut(pair, "=")
-		if strings.HasPrefix(key, "GIT_") {
-			t.Setenv(key, "")
-			if err := os.Unsetenv(key); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
 	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("HOME", root)
 	t.Setenv("TMPDIR", root)
 	t.Setenv("RKIT_STATE_DIR", filepath.Join(root, "state"))
-	t.Setenv("PATH", root+":"+strings.TrimSpace(string(out)))
+	t.Setenv("PATH", root+":"+testkit.GitDir)
 	t.Setenv("GH_TOKEN", "fixture")
 	run := func(dir string, args ...string) string {
 		t.Helper()
@@ -110,9 +95,7 @@ test -z "$GH_TOKEN" && test "$TMPDIR" = "$CLAUDE_CODE_TMPDIR" || exit 3
 echo "$4"
 test "$4" = "make check"
 `
-	if err := os.WriteFile(filepath.Join(root, "srt"), []byte(stub), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testkit.Command(t, filepath.Join(root, "srt"), stub)
 	run(tree, "config", "rkit.landCheck", "broken")
 	land("Sandbox check failed", base)
 	run(tree, "config", "--unset", "rkit.landCheck")

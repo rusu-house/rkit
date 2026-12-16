@@ -3,10 +3,15 @@ package origin
 import (
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"rkit/internal/testkit"
 	"testing"
 )
+
+func TestMain(m *testing.M) {
+	testkit.Isolate()
+	os.Exit(m.Run())
+}
 
 func TestHerdrApproval(t *testing.T) {
 	dir := t.TempDir()
@@ -25,10 +30,7 @@ func TestHerdrApproval(t *testing.T) {
 		"herdr": "echo \"$TEST_FAILURE\" >&2; exit 1",
 	} {
 		path := filepath.Join(dir, name)
-		if err := os.WriteFile(path, []byte("#!/bin/sh\n"+command+"\n"), 0700); err != nil {
-			t.Fatal(err)
-		}
-		_ = exec.Command(path).Run()
+		testkit.Command(t, path, "#!/bin/sh\n"+command+"\n")
 	}
 	const denied = `Error: Os { code: 1, kind: PermissionDenied, message: "Operation not permitted" }`
 	t.Setenv("TEST_FAILURE", denied)

@@ -6,9 +6,15 @@ import (
 	"os/exec"
 	"path/filepath"
 	"rkit/internal/core"
+	"rkit/internal/testkit"
 	"testing"
 	"time"
 )
+
+func TestMain(m *testing.M) {
+	testkit.Isolate()
+	os.Exit(m.Run())
+}
 
 // Stop the sender after the inbox commit, while its notification is in flight.
 // A retry with the same message key must not launch a second notification.
@@ -38,10 +44,7 @@ func TestInterruptedSend(t *testing.T) {
 	marker := filepath.Join(home, "notifications")
 	script := "#!/bin/sh\n[ \"$1\" = notification ] || exit 1\necho sent >> notifications\nexec /bin/sleep 1\n"
 	herdr := filepath.Join(home, "herdr")
-	if err := os.WriteFile(herdr, []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
-	_ = exec.Command(herdr).Run()
+	testkit.Command(t, herdr, script)
 	send := []string{"inbox", dir, "send", "--kind", "note", "--body", "ready", "--key", "only"}
 	c := command(send...)
 	if err := c.Start(); err != nil {

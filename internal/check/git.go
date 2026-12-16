@@ -142,12 +142,26 @@ func (s *scanner) history(root string, commits []string) error {
 			data = body[size+1:]
 		}
 	}
-	for _, commit := range commits {
-		body, err := gitText(root, "log", "-1", "--format=%B", commit)
-		if err != nil {
-			return err
+	if len(commits) == 0 {
+		return nil
+	}
+	log, err := git(root, []byte(strings.Join(commits, "\n")+"\n"), "log", "--no-walk=unsorted", "--no-show-signature", "--stdin", "-z", "--format=%H%n%B")
+	if err != nil {
+		return err
+	}
+	if !utf8.Valid(log) {
+		return errors.New("git log output is not UTF-8")
+	}
+	messages := strings.Split(strings.TrimSuffix(string(log), "\x00"), "\x00")
+	if len(messages) != len(commits) {
+		return errors.New("Truncated git log output")
+	}
+	for i, message := range messages {
+		id, body, _ := strings.Cut(message, "\n")
+		if id != commits[i] {
+			return fmt.Errorf("Missing commit in git log output: %s", commits[i])
 		}
-		s.scan(body, fmt.Sprintf("commit %.9s message", commit))
+		s.scan(body, fmt.Sprintf("commit %.9s message", id))
 	}
 	return nil
 }
