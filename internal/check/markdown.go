@@ -1,26 +1,17 @@
 package check
 
 import (
-	"fmt"
-	"os"
 	"path"
 	"path/filepath"
 	"regexp"
+	"rkit/internal/core"
 	"strconv"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 )
 
 func (r *runner) document(file string) (string, error) {
-	b, err := os.ReadFile(filepath.Join(r.root, file))
-	if err != nil {
-		return "", fmt.Errorf("%s: %w", file, err)
-	}
-	if !utf8.Valid(b) {
-		return "", fmt.Errorf("%s: invalid UTF-8", file)
-	}
-	return string(b), nil
+	return core.ReadText(filepath.Join(r.root, file))
 }
 
 type mdLine struct {

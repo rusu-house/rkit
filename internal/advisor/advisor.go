@@ -134,14 +134,10 @@ func question(a args.Args, cwd string, relay bool) (string, error) {
 		if !filepath.IsAbs(path) {
 			path = filepath.Join(cwd, path)
 		}
-		b, e := os.ReadFile(path)
-		if e != nil {
-			return "", e
+		var err error
+		if text, err = core.ReadText(path); err != nil {
+			return "", err
 		}
-		if !utf8.Valid(b) {
-			return "", fmt.Errorf("%s: invalid UTF-8", path)
-		}
-		text = string(b)
 	}
 	text = strings.TrimSpace(text)
 	if text == "" {

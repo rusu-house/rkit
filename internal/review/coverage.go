@@ -82,7 +82,7 @@ func (r reviewRun) reach(requests []any, rv reviewer) []string {
 		head := core.Str(req["head"])
 		if r.trigger["external"] == true {
 			receipt := core.Str(req["report_header"])
-			text, err := readText(filepath.Join(rv.dir, rv.Rounds[n-1].Report))
+			text, err := core.ReadText(filepath.Join(rv.dir, rv.Rounds[n-1].Report))
 			if err != nil || receipt == "" || !strings.HasPrefix(text, "# "+receipt+"\n") || !strings.HasPrefix(head, rv.Rounds[n-1].Target) {
 				continue
 			}

@@ -11,7 +11,6 @@ import (
 	"strings"
 	"syscall"
 	"unicode"
-	"unicode/utf8"
 
 	assets "rkit"
 )
@@ -394,14 +393,10 @@ func (m marks) positions(text string) ([]int, []int) {
 	return starts, ends
 }
 func (j *journal) writeInstructions(path string, m marks, body string) (string, error) {
-	b, err := os.ReadFile(path)
+	text, err := core.ReadText(path)
 	if err != nil && !os.IsNotExist(err) {
 		return "", err
 	}
-	if !utf8.Valid(b) {
-		return "", errors.New("invalid UTF-8")
-	}
-	text := string(b)
 	begin, end := m.positions(text)
 	block := m.wrap(body)
 	var state string

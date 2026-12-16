@@ -3,12 +3,21 @@ package memory
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"rkit/internal/core"
 	"strings"
 	"testing"
 )
+
+func runMemory(argv []string, out io.Writer, confirm func(string) bool) error {
+	a, err := parse(argv)
+	if err != nil {
+		return err
+	}
+	return execute(argv[0], a, out, confirm)
+}
 
 func TestLocalAdvice(t *testing.T) {
 	home, err := filepath.EvalSymlinks(t.TempDir())
@@ -57,7 +66,7 @@ func TestLocalAdvice(t *testing.T) {
 	cmd := func(success bool, input string) string {
 		t.Helper()
 		var b bytes.Buffer
-		err := execute(strings.Fields(input), &b, func(string) bool { return ok })
+		err := runMemory(strings.Fields(input), &b, func(string) bool { return ok })
 		if (err == nil) != success {
 			t.Fatalf("%s: %v", input, err)
 		}

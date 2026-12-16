@@ -163,6 +163,18 @@ func DecodeJSON(data []byte) (any, error) {
 	return v, nil
 }
 
+// ReadText reads a UTF-8 file. Its errors name the path.
+func ReadText(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	if err == nil && !utf8.Valid(data) {
+		err = fmt.Errorf("%s: invalid UTF-8", path)
+	}
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
+}
+
 func ReadJSON(path string) (any, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {

@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf8"
 
 	"rkit/internal/core"
 )
@@ -43,14 +42,11 @@ func old(path string) (string, error) {
 	if err := check(path); err != nil {
 		return "", err
 	}
-	b, err := os.ReadFile(path)
+	text, err := core.ReadText(path)
 	if os.IsNotExist(err) {
 		return "", nil
 	}
-	if !utf8.Valid(b) {
-		return "", fmt.Errorf("%s: invalid UTF-8", path)
-	}
-	return string(b), err
+	return text, err
 }
 func readObject(path string) (object, error) {
 	if err := check(path); err != nil {

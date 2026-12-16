@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strconv"
 	"time"
-	"unicode/utf8"
 )
 
 // Match causes instead of localized text when deciding whether to retry.
@@ -305,14 +304,11 @@ func archive(dir string, s object, at string) (object, error) {
 		}
 	}
 	if path := filepath.Join(dir, "progress.md"); core.IsFile(path) {
-		data, err := os.ReadFile(path)
+		text, err := core.ReadText(path)
 		if err != nil {
 			return nil, err
 		}
-		if !utf8.Valid(data) {
-			return nil, fmt.Errorf("%s: invalid UTF-8", path)
-		}
-		if err := core.AtomicText(filepath.Join(dest, "progress.md"), data); err != nil {
+		if err := core.AtomicText(filepath.Join(dest, "progress.md"), []byte(text)); err != nil {
 			return nil, err
 		}
 	}

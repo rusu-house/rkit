@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"rkit/internal/core"
 	"slices"
 	"strings"
 )
@@ -54,9 +55,9 @@ func (r *runner) treeShape() (outcome, error) {
 		if mode == "120000" {
 			links = append(links, path)
 		} else if sourceFile(path) {
-			text, why := readText(filepath.Join(r.root, path))
-			if why != "" {
-				return fail, fmt.Errorf("%s: %s", path, why)
+			text, err := core.ReadText(filepath.Join(r.root, path))
+			if err != nil {
+				return fail, err
 			}
 			lines := strings.Count(text, "\n")
 			if text != "" && !strings.HasSuffix(text, "\n") {

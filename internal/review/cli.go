@@ -8,7 +8,6 @@ import (
 	"rkit/internal/core"
 	"slices"
 	"strings"
-	"unicode/utf8"
 )
 
 var usage = strings.TrimSpace(ReviewCLI.Help(nil))
@@ -17,16 +16,6 @@ type refusal string
 
 func (e refusal) Error() string                 { return string(e) }
 func refuse(format string, values ...any) error { return refusal(fmt.Sprintf(format, values...)) }
-func readText(path string) (string, error) {
-	b, e := os.ReadFile(path)
-	if e != nil {
-		return "", e
-	}
-	if !utf8.Valid(b) {
-		return "", fmt.Errorf("%s: invalid UTF-8", path)
-	}
-	return string(b), nil
-}
 
 func parse(command string, argv []string) (args.Args, error) {
 	topic, ok := ReviewCLI.Child(command)
@@ -123,7 +112,7 @@ func execute(cmd string, a args.Args) error {
 		return stats(a)
 	case "findings":
 		if a.Has("--report") {
-			text, e := readText(a.Get("--report"))
+			text, e := core.ReadText(a.Get("--report"))
 			if e != nil {
 				return e
 			}

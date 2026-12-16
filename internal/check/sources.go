@@ -1,12 +1,10 @@
 package check
 
 import (
-	"fmt"
-	"os"
 	"path/filepath"
+	"rkit/internal/core"
 	"slices"
 	"strings"
-	"unicode/utf8"
 )
 
 type source struct {
@@ -39,14 +37,11 @@ func readSources(root string, paths []string, include func(string) bool) ([]sour
 		if !include(path) {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(root, path))
+		text, err := core.ReadText(filepath.Join(root, path))
 		if err != nil {
 			return nil, err
 		}
-		if !utf8.Valid(data) {
-			return nil, fmt.Errorf("%s: invalid UTF-8", path)
-		}
-		rows := strings.Split(string(data), "\n")
+		rows := strings.Split(text, "\n")
 		files = append(files, source{path, rows})
 	}
 	return files, nil

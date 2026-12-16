@@ -60,6 +60,24 @@ func parse(args []string, s argparser.Topic, needDir bool) (string, options, err
 	return dir, o, nil
 }
 
+// parseCommand splits "DIR -- COMMAND ...". A leading "--" only marks a
+// directory whose name starts with "-".
+func parseCommand(args []string, spec argparser.Topic) (string, []string, error) {
+	start := 0
+	if len(args) > 0 && args[0] == "--" {
+		start = 1
+	}
+	var command []string
+	if i := slices.Index(args[start:], "--"); i >= 0 {
+		args, command = args[:start+i], args[start+i+1:]
+		if len(command) == 0 {
+			return "", nil, errors.New("Missing command after --")
+		}
+	}
+	dir, _, err := parse(args, spec, true)
+	return dir, command, err
+}
+
 func help(args []string) bool { return argparser.WantsHelp(args) }
 func Run(name string, args []string) int {
 	var v any
@@ -94,7 +112,7 @@ func Run(name string, args []string) int {
 		case "audit":
 			return auditSession(args)
 		case "baseline", "verify":
-			return verifySession(args, cmd == "baseline")
+			return verifySession(cmd, args)
 		case "done", "cancel":
 			return finishSession(cmd, args)
 		}

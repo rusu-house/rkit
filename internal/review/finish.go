@@ -30,7 +30,7 @@ func (r reviewRun) saveReport(a args.Args) error {
 	var err error
 	switch {
 	case a.Has("--file"):
-		text, err = readText(a.Get("--file"))
+		text, err = core.ReadText(a.Get("--file"))
 	case a.Has("--from-pane"):
 		pane := core.Str(core.Obj(read(r.dir, "status.json")["worker"])["pane_id"])
 		if pane == "" {

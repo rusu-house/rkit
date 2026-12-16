@@ -153,19 +153,15 @@ func requireChecks(r, s object) error {
 	return nil
 }
 
-func verifySession(args []string, baseline bool) int {
-	if len(args) != 1 && (len(args) < 3 || args[1] != "--") {
-		fmt.Fprintln(os.Stderr, "Usage: rkit session verify DIR [-- COMMAND ...]")
+func verifySession(action string, args []string) int {
+	spec, _ := Session.Child(action)
+	dir, argv, err := parseCommand(args, spec)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		return 2
 	}
-	dir := args[0]
-	var argv []string
-	if len(args) > 1 {
-		argv = args[2:]
-	}
 	var code int
-	var err error
-	if baseline {
+	if action == "baseline" {
 		code, err = baselineCheck(dir, argv)
 	} else {
 		code, err = verify(dir, argv)

@@ -8,7 +8,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"rkit/internal/args"
 	"rkit/internal/review"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -23,10 +25,10 @@ var rkitBinary string
 
 func TestMain(m *testing.M) {
 	// A test invoked from a Git hook must never stage changes in the caller's index,
-	// and tests must not read the caller's Git configuration or rkit state.
+	// and tests must not read the caller's Git configuration, rkit state or Herdr terminal.
 	for _, kv := range os.Environ() {
 		key, _, _ := strings.Cut(kv, "=")
-		if strings.HasPrefix(key, "GIT_") || strings.HasPrefix(key, "RKIT_") || key == "XDG_CONFIG_HOME" || key == "XDG_STATE_HOME" {
+		if strings.HasPrefix(key, "GIT_") || strings.HasPrefix(key, "RKIT_") || strings.HasPrefix(key, "HERDR_") || key == "XDG_CONFIG_HOME" || key == "XDG_STATE_HOME" {
 			os.Unsetenv(key)
 		}
 	}
@@ -281,6 +283,46 @@ func TestCLIDiagnostics(t *testing.T) {
 		got := invoke(t, dir, rkitBinary, "", strings.Fields(tc.args)...)
 		if got.code != 2 || got.stdout != "" || got.stderr != tc.want+"\n" {
 			t.Errorf("%s: %+v", tc.args, got)
+		}
+	}
+}
+
+// Every public command parses its own arguments the same way. launch and resume
+// are the exceptions because they pass unknown options to the agent.
+func TestUnknownOptions(t *testing.T) {
+	dir := t.TempDir()
+	var check func(path []string, topic args.Topic)
+	check = func(path []string, topic args.Topic) {
+		path = append(slices.Clone(path), topic.Name)
+		if len(topic.Children) == 0 {
+			got := invoke(t, dir, rkitBinary, "", append(path, "-x")...)
+			if got.code != 2 || !strings.Contains(got.stdout+got.stderr, "Unknown option: -x") {
+				t.Errorf("%v: %+v", path, got)
+			}
+		}
+		if topic.Pos != "" {
+			path = append(path, dir)
+		}
+		for _, child := range topic.Children {
+			check(path, child)
+		}
+	}
+	for _, c := range commands {
+		if c.topic != nil && c.name != "launch" && c.name != "resume" {
+			check(nil, *c.topic)
+		}
+	}
+}
+
+func TestDashDirectory(t *testing.T) {
+	dir := t.TempDir()
+	for _, input := range []string{
+		"session show -- -x", "session verify -- -x", "session verify -- -x -- true",
+		"session baseline -- -x -- true", "inbox -- -x list", "worker guide -- -x",
+	} {
+		got := invoke(t, dir, rkitBinary, "", strings.Fields(input)...)
+		if got.code == 0 || !strings.Contains(got.stderr, "-x/") {
+			t.Errorf("%s: %+v", input, got)
 		}
 	}
 }

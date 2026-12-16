@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"rkit/internal/core"
 	"slices"
 	"strings"
 	"time"
@@ -172,9 +173,9 @@ func (r *runner) gitignore() (outcome, error) {
 	if err != nil {
 		return fail, err
 	}
-	rules, why := readText(filepath.Join(r.root, ".gitignore"))
-	if why != "" {
-		return fail, fmt.Errorf("Cannot read .gitignore: %s", why)
+	rules, err := core.ReadText(filepath.Join(r.root, ".gitignore"))
+	if err != nil {
+		return fail, err
 	}
 	p := probes(rules)
 	kept, err := p.exposed(r.root)

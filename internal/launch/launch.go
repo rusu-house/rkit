@@ -67,8 +67,12 @@ func Run(name string, argv []string) int {
 }
 
 func show(argv []string) error {
-	only := slices.Equal(argv, []string{"orchestrator"})
-	if len(argv) > 0 && !only {
+	a, err := Config.Parse(argv)
+	if err != nil {
+		return err
+	}
+	only := slices.Equal(a.Pos, []string{"orchestrator"})
+	if len(a.Pos) > 0 && !only {
 		return errors.New("Usage: rkit config [orchestrator]")
 	}
 	settings, err := config.Load()

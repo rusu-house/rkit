@@ -42,10 +42,7 @@ func Parse(argv []string, options, switches string) (Args, error) {
 			a.Pos = append(a.Pos, argv...)
 			break
 		}
-		if !strings.HasPrefix(s, "--") {
-			if s != "-" && strings.HasPrefix(s, "-") {
-				return a, fmt.Errorf("Unknown option: %s", s)
-			}
+		if s == "-" || !strings.HasPrefix(s, "-") {
 			a.Pos = append(a.Pos, s)
 			continue
 		}

@@ -56,7 +56,7 @@ func TestEncounter(t *testing.T) {
 	run := func(args string, success bool) string {
 		t.Helper()
 		var out bytes.Buffer
-		err := execute(strings.Fields(args), &out, func(summary string) bool {
+		err := runMemory(strings.Fields(args), &out, func(summary string) bool {
 			if strings.Contains(summary, "モデルに送信") != strings.Contains(args, "--agent") {
 				t.Fatal("missing or unexpected agent consent", summary)
 			}
@@ -154,7 +154,7 @@ func TestEncounter(t *testing.T) {
 	records(3)
 	// An approval waiting for terminal input cannot stall an encounter, or
 	// overwrite an intervening disable.
-	err = execute(strings.Fields("approve --issue compatibility --failure lint --agent"), io.Discard, func(string) bool {
+	err = runMemory(strings.Fields("approve --issue compatibility --failure lint --agent"), io.Discard, func(string) bool {
 		if !slices.Equal(encounter("test", "", "prior"), want) {
 			t.Fatal("missing previously confirmed events")
 		}
@@ -182,15 +182,15 @@ func TestCatalogIssue(t *testing.T) {
 	var out bytes.Buffer
 	for id, hint := range advice {
 		out.Reset()
-		if err := execute([]string{"catalog", "--issue", id}, &out, nil); err != nil || out.String() != hint+"\n" {
+		if err := runMemory([]string{"catalog", "--issue", id}, &out, nil); err != nil || out.String() != hint+"\n" {
 			t.Fatal(id, out.String(), err)
 		}
 	}
 	out.Reset()
-	if err := execute([]string{"catalog", "--issue", "stale-check; other"}, &out, nil); err == nil || out.Len() != 0 {
+	if err := runMemory([]string{"catalog", "--issue", "stale-check; other"}, &out, nil); err == nil || out.Len() != 0 {
 		t.Fatal("accepted invalid issue")
 	}
-	if err := execute([]string{"catalog"}, &out, nil); err != nil || !json.Valid(out.Bytes()) {
+	if err := runMemory([]string{"catalog"}, &out, nil); err != nil || !json.Valid(out.Bytes()) {
 		t.Fatal("missing full catalog", err)
 	}
 }

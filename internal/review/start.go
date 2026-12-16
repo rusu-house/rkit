@@ -164,7 +164,7 @@ func newRequest(a args.Args) (request, error) {
 	}
 	var err error
 	if a.Has("--context") {
-		req.context, err = readText(a.Get("--context"))
+		req.context, err = core.ReadText(a.Get("--context"))
 		if err != nil {
 			return req, err
 		}

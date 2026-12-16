@@ -8,7 +8,6 @@ import (
 	"rkit/internal/core"
 	"slices"
 	"strings"
-	"unicode/utf8"
 )
 
 const Marker = "rkit-managed"
@@ -251,14 +250,10 @@ func approvalValue(raw string) string {
 // CheckHookTrust only reads existing approvals. Only setup may issue new ones.
 func CheckHookTrust(home string, hooks object, required []string, ours func(object) bool) error {
 	path := filepath.Join(home, "config.toml")
-	b, err := os.ReadFile(path)
+	text, err := core.ReadText(path)
 	if err != nil {
 		return err
 	}
-	if !utf8.Valid(b) {
-		return fmt.Errorf("%s: invalid UTF-8", path)
-	}
-	text := string(b)
 	definitions, err := filepath.Abs(filepath.Join(home, "hooks.json"))
 	if err != nil {
 		return err

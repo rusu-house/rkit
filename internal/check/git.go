@@ -5,13 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
+	"rkit/internal/core"
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 	"unicode/utf8"
 )
@@ -70,25 +69,6 @@ func tracked(root string) ([]string, error) {
 	return names, err
 }
 
-func readText(path string) (string, string) {
-	b, err := os.ReadFile(path)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		return "", "FileNotFoundError"
-	case errors.Is(err, os.ErrPermission):
-		return "", "PermissionError"
-	case errors.Is(err, syscall.EISDIR):
-		return "", "IsADirectoryError"
-	case errors.Is(err, syscall.ENOTDIR):
-		return "", "NotADirectoryError"
-	case err != nil:
-		return "", "OSError"
-	case !utf8.Valid(b):
-		return "", "UnicodeDecodeError"
-	}
-	return string(b), ""
-}
-
 func binary(path string) bool {
 	ext := filepath.Ext(path)
 	if filepath.Base(path) == ext {
@@ -110,9 +90,9 @@ func (s *scanner) tree(root string) error {
 		if binary(file) {
 			continue
 		}
-		text, reason := readText(filepath.Join(root, file))
-		if reason != "" {
-			s.findings = append(s.findings, fmt.Sprintf("%s: cannot check unreadable file (%s)", file, reason))
+		text, err := core.ReadText(filepath.Join(root, file))
+		if err != nil {
+			s.findings = append(s.findings, fmt.Sprintf("%s: cannot check unreadable file (%v)", file, err))
 		} else {
 			s.scan(text, file)
 		}

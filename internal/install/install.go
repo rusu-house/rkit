@@ -358,15 +358,18 @@ type installation struct {
 }
 
 func stringList(data object, key string) ([]string, error) {
+	invalid := fmt.Errorf("Invalid installation profile: %s must be a list of strings", key)
 	values, ok := data[key].([]any)
+	if !ok {
+		return nil, invalid
+	}
 	out := make([]string, 0, len(values))
 	for _, value := range values {
-		s, isString := value.(string)
-		ok = ok && isString
+		s, ok := value.(string)
+		if !ok {
+			return nil, invalid
+		}
 		out = append(out, s)
-	}
-	if !ok {
-		return nil, fmt.Errorf("Invalid installation profile: %s must be a list of strings", key)
 	}
 	return out, nil
 }

@@ -8,37 +8,24 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"rkit/internal/core"
 	"rkit/internal/review"
 )
-
-const landUsage = "Usage: rkit land <worktree> [--dry-run]"
 
 func landCLI(argv []string) (int, error) {
 	if slices.Contains(argv, "-h") || slices.Contains(argv, "--help") {
 		fmt.Print(Land.Help(argv))
 		return 0, nil
 	}
-	var path string
-	var supplied, dry bool
-	for _, arg := range argv {
-		switch {
-		case arg == Land.Switches:
-			dry = true
-		case strings.HasPrefix(arg, "-"):
-			return 2, fmt.Errorf("land: unknown option %s\n%s", arg, landUsage)
-		case supplied:
-			return 2, fmt.Errorf("land: expected one worktree\n%s", landUsage)
-		default:
-			path, supplied = arg, true
-		}
+	a, err := Land.Parse(argv)
+	if err != nil {
+		return 2, err
 	}
-	if !supplied {
-		return 2, fmt.Errorf("land: %s", landUsage)
+	if len(a.Pos) != 1 {
+		return 2, errors.New("Specify one worktree")
 	}
-	l, err := preflight(path, dry)
+	l, err := preflight(a.Pos[0], a.Has("--dry-run"))
 	if err == nil {
 		err = l.run()
 	}

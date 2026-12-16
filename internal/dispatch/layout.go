@@ -26,8 +26,15 @@ func layout(argv []string) int {
 		fmt.Print(Layout.Help(argv))
 		return 0
 	}
-	if len(argv) == 3 && argv[0] == "session" && argv[1] == "bind" {
-		id, err := origin.Bind(argv[2])
+	if len(argv) >= 2 && argv[0] == "session" && argv[1] == "bind" {
+		parsed, err := args.Parse(argv[2:], "", "")
+		if err != nil {
+			return fail(2, err)
+		}
+		if len(parsed.Pos) != 1 {
+			return fail(2, layoutUsage)
+		}
+		id, err := origin.Bind(parsed.Pos[0])
 		if err != nil {
 			return fail(2, err)
 		}
