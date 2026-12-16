@@ -1,6 +1,6 @@
 ---
 name: delegate
-description: 別セッションへの連絡、作業の委譲、独立レビュー、引き継ぎに使う。
+description: 別セッションへの連絡、作業の委譲、引き継ぎに使う。差分のレビューは code-review を使う。
 ---
 
 # delegate（別セッションへの連絡と作業の委譲）
