@@ -77,13 +77,13 @@ func parentNews(dir string) (object, object) {
 			break
 		}
 	}
-	next := fmt.Sprintf("%s: %s session %s %s '...' --expected-revision %s", note, cmp.Or(core.Str(exe), "rkit"), action, shell.Quote(dir), core.Compact(s["revision"]))
+	next := fmt.Sprintf("%s: %s session %s %s '...' --expected-revision %s", note, cmp.Or(exe, "rkit"), action, shell.Quote(dir), core.Compact(s["revision"]))
 	return object{"run_dir": dir, "role": "coordination", "state": s["state"], "summary": s["summary"], "next_action": s["next_action"], "stalled": object{"kind": stall["kind"], "since": stall["since"]}, "next": []string{next}}, object{"stalled": stall["mark"]}
 }
 
 func (item observed) hints(outcome any) []string {
 	exe, _ := quotedExe()
-	exe = cmp.Or(core.Str(exe), "rkit")
+	exe = cmp.Or(exe, "rkit")
 	dir := shell.Quote(item.dir)
 	s := item.status
 	w := core.Obj(s["worker"])
