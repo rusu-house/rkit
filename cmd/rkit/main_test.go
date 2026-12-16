@@ -44,6 +44,7 @@ func TestMain(m *testing.M) {
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	code := 1
 	if cmd.Run() == nil {
+		_ = exec.Command(candidate, "--version").Run()
 		code = m.Run()
 	}
 	os.RemoveAll(dir)
@@ -260,6 +261,7 @@ func TestImplicitLaunch(t *testing.T) {
 				if err := os.WriteFile(filepath.Join(home, "claude"), []byte(strings.ReplaceAll(script, "RKIT_", prefix)), 0700); err != nil {
 					t.Fatal(err)
 				}
+				_ = exec.Command(filepath.Join(home, "claude")).Run()
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
