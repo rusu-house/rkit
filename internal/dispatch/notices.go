@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"rkit/internal/run"
+	"rkit/internal/shell"
 )
 
 func body(messages []object) []object {
@@ -74,14 +75,14 @@ func parentNews(dir string) (object, object) {
 			break
 		}
 	}
-	next := fmt.Sprintf("%s: %s session %s %s '...' --expected-revision %s", note, fallback(exe, "rkit"), action, quote(dir), compact(s["revision"]))
+	next := fmt.Sprintf("%s: %s session %s %s '...' --expected-revision %s", note, fallback(exe, "rkit"), action, shell.Quote(dir), compact(s["revision"]))
 	return object{"run_dir": dir, "role": "coordination", "state": s["state"], "summary": s["summary"], "next_action": s["next_action"], "stalled": object{"kind": stall["kind"], "since": stall["since"]}, "next": []string{next}}, object{"stalled": stall["mark"]}
 }
 
 func (item observed) hints(outcome any) []string {
 	exe, _ := quotedExe()
 	exe = fallback(exe, "rkit")
-	dir := quote(item.dir)
+	dir := shell.Quote(item.dir)
 	s := item.status
 	w := obj(s["worker"])
 	state, stall := str(s["state"]), str(obj(s["stalled"])["kind"])
@@ -101,7 +102,7 @@ func (item observed) hints(outcome any) []string {
 		if w["write"] == true {
 			flag = " --retry"
 		}
-		return []string{fmt.Sprintf("Inspect the failure and checkout before retrying in a fresh copy: %s worker exec %s --role %s --kind %s%s", exe, dir, quote(str(w["role"])), quote(str(w["kind"])), flag)}
+		return []string{fmt.Sprintf("Inspect the failure and checkout before retrying in a fresh copy: %s worker exec %s --role %s --kind %s%s", exe, dir, shell.Quote(str(w["role"])), shell.Quote(str(w["kind"])), flag)}
 	}
 	var next []string
 	for _, q := range item.Questions {

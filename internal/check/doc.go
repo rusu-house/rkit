@@ -13,7 +13,6 @@ var (
 	docWordRE = regexp.MustCompile(`[^\s"'\x60()\[\],;=|&]+`)
 	docPathRE = regexp.MustCompile(`^[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.#-]*)+`)
 	docCLI    = regexp.MustCompile(commandPosition + `"?(?:[^\s"]*/)?rkit"?\s+([a-z][a-z0-9-]*)`)
-	docXtask  = regexp.MustCompile(commandPosition + `cargo\s+xtask\s+([a-z][a-z0-9-]*)`)
 	docCheck  = regexp.MustCompile(commandPosition + `go\s+run\s+\./cmd/check\s+([a-z][a-z0-9-]*)`)
 	docMake   = regexp.MustCompile(commandPosition + `make\s+([a-z][a-z0-9-]*)`)
 	commentRE = regexp.MustCompile(`(?:^|\s)#.*`)
@@ -128,7 +127,6 @@ func (d docIndex) scan(file string, line mdLine, report func(string, string)) {
 			reason string
 		}{
 			{docCLI, d.cli, "Unknown rkit command"},
-			{docXtask, nil, "Obsolete cargo xtask command"},
 			{docCheck, d.checks, "Unknown cmd/check command"},
 			{docMake, d.make, "Unknown Makefile target"},
 		} {

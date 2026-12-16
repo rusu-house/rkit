@@ -7,9 +7,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"rkit/internal/agents"
 	"rkit/internal/config"
 	"rkit/internal/core"
+	"rkit/internal/shell"
 	"slices"
 	"strconv"
 	"strings"
@@ -101,7 +101,7 @@ func guardedStopCheck(ctx context.Context, policy obj, top, check string) (strin
 }
 
 func runStopCheck(ctx context.Context, dir, check string) (string, int) {
-	argv, ok := agents.Words(check)
+	argv, ok := shell.Words(check)
 	if !ok || len(argv) == 0 {
 		return "Cannot parse the check command.", 1
 	}

@@ -8,7 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"rkit/internal/adapter"
+	"rkit/internal/agent"
 	"rkit/internal/core"
 	"slices"
 	"strconv"
@@ -149,14 +149,14 @@ func Orchestrator(local object) object {
 	if v := obj(local["orchestrator"]); v != nil {
 		return v
 	}
-	return object{"agent": adapter.Default()}
+	return object{"agent": agent.Default()}
 }
 
 func Require(v any) error {
-	if adapter.Lookup(str(v)).ID != "" {
+	if agent.Lookup(str(v)).ID != "" {
 		return nil
 	}
-	names := strings.Join(adapter.Names(), " or ")
+	names := strings.Join(agent.Names(), " or ")
 	switch v {
 	case "", nil:
 		return errors.New("Missing agent. Choose " + names)

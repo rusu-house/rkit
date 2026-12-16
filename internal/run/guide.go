@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"rkit/internal/core"
+	"rkit/internal/shell"
 	"slices"
 	"strings"
 	"time"
@@ -27,14 +27,6 @@ func env(key, fallback string) string {
 	return fallback
 }
 
-var plainPath = regexp.MustCompile("^[A-Za-z0-9_@%+=:,./-]+$")
-
-func quote(path string) string {
-	if plainPath.MatchString(path) {
-		return path
-	}
-	return "'" + strings.ReplaceAll(path, "'", "'\\''") + "'"
-}
 func executable() string {
 	name, err := os.Executable()
 	if err != nil {
@@ -140,7 +132,7 @@ func clockLine(dir string) string {
 	return "経過時間: 割り当てを受けた " + at + " から " + spent + "。この run には期限もトークンの上限もない。依頼文が速さを求めていなければ、受け入れ基準に必要なだけ時間を使う。"
 }
 func renderGuide(dir, role string) string {
-	exe, run := quote(executable()), quote(Resolve(dir))
+	exe, run := shell.Quote(executable()), shell.Quote(Resolve(dir))
 	watcher := role == "ci-manager"
 	messaging := "進行役への連絡と相談役への質問は、委譲に当たらない。役に立つときはいつでも使う。"
 	if watcher {

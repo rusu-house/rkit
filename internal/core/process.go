@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strings"
 	"syscall"
 )
 
@@ -36,4 +37,11 @@ func killTree(root int) error {
 		_ = syscall.Kill(tree[i], syscall.SIGKILL)
 	}
 	return syscall.Kill(-root, syscall.SIGKILL)
+}
+
+func EnvWithout(names ...string) []string {
+	return slices.DeleteFunc(os.Environ(), func(pair string) bool {
+		name, _, _ := strings.Cut(pair, "=")
+		return slices.Contains(names, name)
+	})
 }

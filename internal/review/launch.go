@@ -13,6 +13,7 @@ import (
 	"rkit/internal/dispatch"
 	"rkit/internal/memory"
 	"rkit/internal/run"
+	"rkit/internal/shell"
 	"strings"
 	"time"
 )
@@ -121,7 +122,7 @@ func (q request) launch(parent string) error {
 			entry["kind"] = route["kind"]
 			entry["error"] = core.Sanitize(err.Error(), 300)
 			if !q.external {
-				entry["retry"] = quote(executable()) + " worker start " + quote(dir) + " --role reviewer"
+				entry["retry"] = shell.Quote(executable()) + " worker start " + shell.Quote(dir) + " --role reviewer"
 			}
 			result = refusal("")
 		} else if q.external {

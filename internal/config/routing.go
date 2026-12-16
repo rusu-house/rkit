@@ -7,9 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"rkit/internal/adapter"
 	"strconv"
 
+	"rkit/internal/agent"
 	"rkit/internal/core"
 )
 
@@ -164,9 +164,9 @@ func ResolveWith(reg, cfg object, path, role, profile, kind, model, effort strin
 		if effort != "" {
 			e = effort
 		}
-		agent, ok := obj(meta["agent_by_kind"])[k]
+		subagent, ok := obj(meta["agent_by_kind"])[k]
 		if !ok {
-			agent = meta["agent"]
+			subagent = meta["agent"]
 		}
 		cwd, ok := meta["cwd"].(string)
 		if !ok {
@@ -175,8 +175,8 @@ func ResolveWith(reg, cfg object, path, role, profile, kind, model, effort strin
 		out = append(out, object{
 			"role": roleName, "profile": profile, "kind": k, "model": m, "effort": e,
 			"write": truth(v["write"]), "why": str(v["why"]),
-			"hooks_required": adapter.Lookup(k).Ready != "" && (role == "ci-manager" || truth(cfg["workers"]) || truth(cfg["orchestrator"])),
-			"agent":          agent, "settings": meta["settings"], "cwd_kind": cwd, "brief": meta["brief"],
+			"hooks_required": agent.Lookup(k).Ready != "" && (role == "ci-manager" || truth(cfg["workers"]) || truth(cfg["orchestrator"])),
+			"agent":          subagent, "settings": meta["settings"], "cwd_kind": cwd, "brief": meta["brief"],
 			"reserve_summary": meta["reserve_summary"], "reserve_next_action": meta["reserve_next_action"],
 		})
 	}

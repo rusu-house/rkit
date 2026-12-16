@@ -7,7 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"rkit/internal/adapter"
+	"rkit/internal/agent"
 	"rkit/internal/core"
 	"strings"
 	"syscall"
@@ -100,8 +100,8 @@ func candidates(root string) ([]Candidate, error) {
 	}
 
 	home := os.Getenv("HOME")
-	for _, source := range adapter.Native() {
-		dir := adapter.Lookup(source).Learnings
+	for _, source := range agent.BuiltIn() {
+		dir := agent.Lookup(source).Learnings
 		if dir == nil || !filepath.IsAbs(home) {
 			continue
 		}

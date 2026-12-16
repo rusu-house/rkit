@@ -8,8 +8,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"rkit/internal/agents"
 	"rkit/internal/core"
+	"rkit/internal/shell"
 	"slices"
 	"syscall"
 )
@@ -68,7 +68,7 @@ func baselineCheck(dir string, argv []string) (int, error) {
 		return 1, err
 	}
 	for key, v := range object(r["proofs"]) {
-		words, ok := agents.Words(key)
+		words, ok := shell.Words(key)
 		if ok && comparison(str(v)) && slices.Equal(words, argv) {
 			return captureBaseline(dir, r, key, str(v), argv)
 		}
@@ -197,7 +197,7 @@ func continueChecks(dir string, commands []string) (code int, err error) {
 		return 1, errors.New("Session closed or changed")
 	}
 	for _, c := range commands {
-		argv, _ := agents.Words(c)
+		argv, _ := shell.Words(c)
 		if code, err = runCheck(dir, r, declared[commandKey(c)], argv, true); code != 0 || err != nil {
 			return code, err
 		}
@@ -257,7 +257,7 @@ func rememberProbe(s obj, key string, previous obj) {
 }
 
 func sameProbe(r, s obj, check string, argv []string, id string) bool {
-	words, ok := agents.Words(check)
+	words, ok := shell.Words(check)
 	if !ok || len(words) == 0 || len(argv) == 0 || !slices.Equal(words[1:], argv[1:]) {
 		return false
 	}

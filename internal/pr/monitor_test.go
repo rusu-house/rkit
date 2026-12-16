@@ -7,11 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"rkit/internal/agents"
 	"rkit/internal/args"
 	"rkit/internal/core"
 	"rkit/internal/dispatch"
 	"rkit/internal/run"
+	"rkit/internal/shell"
 )
 
 func TestPRCommand(t *testing.T) {
@@ -27,7 +27,7 @@ func TestPRCommand(t *testing.T) {
 		{"cat <<-EOF\n\tignored\n\tEOF\ngh pr create", true},
 		{"git commit -m \"$(cat <<'EOF'\nexample\ngh pr create\nEOF\n)\"", false},
 	} {
-		if agents.CreatesPR(tc.cmd) != tc.created {
+		if shell.CreatesPR(tc.cmd) != tc.created {
 			t.Errorf("unexpected PR detection for %q", tc.cmd)
 		}
 	}
@@ -48,7 +48,7 @@ func TestPushTarget(t *testing.T) {
 		{"origin refs/tags/v1", "", "", false},
 		{"origin one two", "", "", false},
 	} {
-		p, ok := agents.ReadPush("git push " + tc.args)
+		p, ok := shell.ReadPush("git push " + tc.args)
 		if !ok || p == nil {
 			t.Fatalf("cannot parse %q", tc.args)
 		}

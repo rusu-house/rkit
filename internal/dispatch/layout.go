@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"rkit/internal/adapter"
+	"rkit/internal/agent"
 	"rkit/internal/args"
 	"rkit/internal/config"
 	"rkit/internal/core"
@@ -242,14 +242,14 @@ func startCoordinator(data object, name, kind string) error {
 		return err
 	}
 	var args []string
-	product := adapter.Lookup(kind)
-	if product.Herdr == "" {
+	cli := agent.Lookup(kind)
+	if cli.Herdr == "" {
 		return fmt.Errorf("%s does not support Herdr", kind)
 	}
-	if product.PaneArgs != nil {
-		args = product.PaneArgs()
+	if cli.PaneArgs != nil {
+		args = cli.PaneArgs()
 	}
-	return startAgent(name, product.Herdr, pane, args, terminal)
+	return startAgent(name, cli.Herdr, pane, args, terminal)
 }
 
 func checkTask(data object) object {

@@ -10,8 +10,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"rkit/internal/adapter"
 	"rkit/internal/advisor"
+	"rkit/internal/agent"
 	"rkit/internal/core"
 	"rkit/internal/origin"
 	"slices"
@@ -115,7 +115,7 @@ func (s step) invoke(exe, cwd string, args []string, event object) (int, string,
 	cmd := exec.CommandContext(ctx, exe, s.handler)
 	cmd.WaitDelay = time.Second
 	cmd.Dir = cwd
-	cmd.Env = append(cmd.Environ(), "RKIT_HOOK_AGENT="+adapter.Codex, "RKIT_PROJECT_DIR="+cwd)
+	cmd.Env = append(cmd.Environ(), "RKIT_HOOK_AGENT="+agent.Codex, "RKIT_PROJECT_DIR="+cwd)
 	if id := str(event["session_id"]); id != "" {
 		cmd.Env = append(cmd.Env, "RKIT_CALLER_SESSION="+id)
 	}

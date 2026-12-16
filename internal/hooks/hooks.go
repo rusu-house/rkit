@@ -14,7 +14,7 @@ import (
 )
 
 func Run(name string, args []string) int {
-	for _, cmd := range nativeCommands {
+	for _, cmd := range agentCommands {
 		if name == cmd.name {
 			return cmd.run(args)
 		}

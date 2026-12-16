@@ -3,8 +3,8 @@ package hooks
 import (
 	"path/filepath"
 	"regexp"
-	"rkit/internal/agents"
 	"rkit/internal/core"
+	"rkit/internal/shell"
 	"slices"
 	"strings"
 )
@@ -14,7 +14,7 @@ func inboxCommand(event object, run, exe string) bool {
 	if event["tool_name"] != "Bash" || truth(input["run_in_background"]) {
 		return false
 	}
-	words := agents.Foreground(str(input["command"]))
+	words := shell.Foreground(str(input["command"]))
 	return len(words) >= 4 && words[0] == exe && words[1] == "inbox" && words[2] == realPath(run) && slices.Contains([]string{"list", "pull", "ack", "send", "reply"}, words[3])
 }
 
@@ -80,7 +80,7 @@ func ciAllowed(event object, run string) bool {
 	if strings.ContainsAny(command, "\n\r`$;&|<>()") {
 		return false
 	}
-	argv, ok := agents.Words(command)
+	argv, ok := shell.Words(command)
 	if !ok || len(argv) < 2 {
 		return false
 	}

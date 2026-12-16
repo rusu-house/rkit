@@ -47,16 +47,16 @@ func agentExceptions() []agentException {
 	}
 	allow("assets", agentAsset, ".claude-plugin/", "claude/", "claude/CLAUDE.")
 	allow("cmd/rkit/statusline", agentHook, `"claude"`)
-	allow("internal/agents/policy", agentGuard, "CLAUDE_CODE_TMPDIR", "claude-%d")
-	allow("internal/agents/secrets", agentExternal, "~/.claude", "~/.codex", "ANTHROPIC_API_KEY", "OPENAI_API_KEY")
-	allow("internal/delivery/install", agentCommand, "--with-claude-plugin")
+	allow("internal/worker/policy", agentGuard, "CLAUDE_CODE_TMPDIR", "claude-%d")
+	allow("internal/worker/secrets", agentExternal, "~/.claude", "~/.codex", "ANTHROPIC_API_KEY", "OPENAI_API_KEY")
+	allow("internal/install/install", agentCommand, "--with-claude-plugin")
 	allow("internal/dispatch/prompt", agentAsset, "claude/hooks")
-	allow("internal/delivery/install", agentAsset, "claude/", ".claude-plugin/")
+	allow("internal/install/install", agentAsset, "claude/", ".claude-plugin/")
 	allow("internal/hooks/signal_rules", agentExternal, "claude codex", "Another Claude session")
 	allow("internal/pr/land_check", agentExternal, "CLAUDE_CODE_TMPDIR", "@anthropic-ai/sandbox-runtime")
 	allow("internal/review/docs", agentAsset, "claude.md", "claude.local.md")
 	allow("internal/review/ledger", agentStored, `"claude"`, `"codex"`)
 	allow("internal/review/lookup", agentStored, `"claude"`, `"codex"`)
-	allow("internal/worker/host", agentExternal, ".claude", "CLAUDE_CONFIG_DIR", "/etc/claude-code", "Support/ClaudeCode")
+	allow("internal/workertools/host", agentExternal, ".claude", "CLAUDE_CONFIG_DIR", "/etc/claude-code", "Support/ClaudeCode")
 	return entries
 }

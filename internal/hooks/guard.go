@@ -6,9 +6,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"rkit/internal/agents"
 	"rkit/internal/config"
 	"rkit/internal/core"
+	"rkit/internal/shell"
 	"slices"
 	"strconv"
 	"strings"
@@ -41,9 +41,9 @@ func guard(event object, args []string) int {
 		fmt.Fprintln(os.Stderr, "Blocked:", reason)
 		return 2
 	}
-	push, ok := agents.ReadPush(cmd)
+	push, ok := shell.ReadPush(cmd)
 	if !ok {
-		return stop("unreadable-push", "push", agents.UnreadablePush)
+		return stop("unreadable-push", "push", shell.UnreadablePush)
 	}
 	for _, rule := range guardRules {
 		if rule.pattern == nil && push != nil && push.Force || rule.pattern != nil && rule.pattern.MatchString(cmd) {

@@ -3,7 +3,7 @@ package hooks
 import (
 	"path/filepath"
 	"regexp"
-	"rkit/internal/agents"
+	"rkit/internal/shell"
 	"slices"
 	"strconv"
 	"strings"
@@ -54,7 +54,7 @@ func category(command string, depth int) string {
 	if depth > 3 {
 		return ""
 	}
-	for _, words := range agents.Segments(command, true) {
+	for _, words := range shell.Segments(command, true) {
 		if c := classify(words, depth); c != "" {
 			return c
 		}
@@ -99,7 +99,7 @@ func first(args []string) string {
 	return ""
 }
 func optionValue(s string) bool {
-	if strings.HasPrefix(s, "-") || agents.Assignment(s) {
+	if strings.HasPrefix(s, "-") || shell.Assignment(s) {
 		return true
 	}
 	_, err := strconv.ParseFloat(strings.TrimRight(s, "smhd"), 64)
@@ -115,7 +115,7 @@ func classify(words []string, depth int) string {
 		p, args := program(words[0]), words[1:]
 		sub := first(args)
 		switch {
-		case agents.Assignment(words[0]) || slices.Contains(keywords, words[0]):
+		case shell.Assignment(words[0]) || slices.Contains(keywords, words[0]):
 			words = args
 			continue
 		case slices.Contains(wrappers, p):

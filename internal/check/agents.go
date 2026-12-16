@@ -2,7 +2,7 @@ package check
 
 import (
 	"regexp"
-	"rkit/internal/adapter"
+	"rkit/internal/agent"
 	"strings"
 )
 
@@ -14,21 +14,21 @@ func agentSource(path string) bool {
 	}
 	// The Go adapters are individual files. Shared files in these packages
 	// remain in scope, including new files added beside the adapters.
-	for _, id := range adapter.Native() {
-		for _, dir := range []string{"adapter", "agents", "dispatch", "delivery", "hooks", "provider"} {
+	for _, id := range agent.BuiltIn() {
+		for _, dir := range []string{"advisor", "agent", "dispatch", "hooks", "install", "worker"} {
 			if path == "internal/"+dir+"/"+id+".go" {
 				return false
 			}
 		}
 	}
 	switch path {
-	case "internal/hooks/adapters.go", "internal/agents/channel.go", "internal/hooks/codex_event.go", "internal/hooks/ready.go":
+	case "internal/hooks/agent_commands.go", "internal/worker/channel.go", "internal/hooks/codex_event.go", "internal/hooks/ready.go":
 		return false
 	}
 	return true
 }
 
-var products = regexp.MustCompile("(?i)" + strings.Join(adapter.Native(), "|") + "|anthropic|openai|opus|sonnet|haiku|fable|gpt")
+var products = regexp.MustCompile("(?i)" + strings.Join(agent.BuiltIn(), "|") + "|anthropic|openai|opus|sonnet|haiku|fable|gpt")
 
 func hits(line string) [][]int {
 	lower := func(c byte) bool { return 'a' <= c && c <= 'z' }
@@ -89,7 +89,7 @@ func (r *runner) checkAgents(files []source, allowed []agentException) bool {
 		}
 	}
 	if found {
-		r.print(r.out, "Product name outside an adapter. Move it into the adapter or document an exception.")
+		r.print(r.out, "Agent name outside an adapter. Move it into the adapter or document an exception.")
 	}
 	if stale {
 		r.print(r.out, "Remove stale exceptions from the allowlist.")
@@ -97,7 +97,7 @@ func (r *runner) checkAgents(files []source, allowed []agentException) bool {
 	if found || stale {
 		return false
 	}
-	r.print(r.out, "Checked product names in %d files (%d exceptions).", len(files), len(allowed))
+	r.print(r.out, "Checked agent names in %d files (%d exceptions).", len(files), len(allowed))
 	return true
 }
 

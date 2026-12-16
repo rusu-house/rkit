@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"rkit/internal/config"
 	"rkit/internal/core"
+	"rkit/internal/shell"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -191,7 +192,7 @@ func (s site) blocked(head, miss, failure string) string {
 	if miss != "" {
 		text += "\n  Review: " + miss
 	}
-	exe := quote(executable())
+	exe := shell.Quote(executable())
 	return text + "\n  Coordinator: run " + exe + " review start. Resolve findings and finish before retrying." +
 		"\n  Workers: report back without pushing. Skipping review requires user approval."
 }

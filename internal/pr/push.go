@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"rkit/internal/agents"
 	"rkit/internal/core"
 	"rkit/internal/run"
+	"rkit/internal/shell"
 )
 
 func git(cwd string, args ...string) string {
@@ -40,7 +40,7 @@ func view(cwd, ref, fields string, timeout time.Duration) object {
 }
 
 // A push must identify one head. An empty branch means the checked out branch.
-func pushTarget(p agents.Push) (remote, branch string, ok bool) {
+func pushTarget(p shell.Push) (remote, branch string, ok bool) {
 	if p.Bulk || p.Tags || p.Delete || p.Prune || p.DryRun || len(p.Operands) > 2 {
 		return "", "", false
 	}
@@ -94,7 +94,7 @@ func hasTerminal(pane string) bool {
 	return pane != "" && err == nil
 }
 
-func (h *hook) push(p agents.Push) {
+func (h *hook) push(p shell.Push) {
 	remote, branch, ok := pushTarget(p)
 	if !ok || strings.Contains(h.output, "Everything up-to-date") {
 		return

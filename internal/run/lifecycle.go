@@ -6,9 +6,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"rkit/internal/adapter"
-	"rkit/internal/agents"
+	"rkit/internal/agent"
 	"rkit/internal/core"
+	"rkit/internal/shell"
+	"rkit/internal/worker"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -156,13 +157,13 @@ func (h workerHook) notice(kind, key, body string) error {
 func (h workerHook) lifecycle(s obj) int {
 	w := object(s["worker"])
 	hook := str(h.data["hook_event_name"])
-	channelKey := adapter.Lookup(str(w["kind"])).ChannelKey
+	channelKey := agent.Lookup(str(w["kind"])).ChannelKey
 	if slices.Contains([]string{"SessionStart", "SessionEnd", "UserPromptSubmit"}, hook) && h.session != "" && w["assignment_id"] == h.assignment && w["pane_id"] == h.pane && channelKey != "" && truth(object(w["routing"])[channelKey]) {
-		if agents.Observe(h.dir, h.assignment, h.session, hook == "SessionEnd") != nil {
+		if worker.Observe(h.dir, h.assignment, h.session, hook == "SessionEnd") != nil {
 			return 0
 		}
 	}
-	inboxCLI := quote(executable()) + " inbox " + quote(Resolve(h.dir))
+	inboxCLI := shell.Quote(executable()) + " inbox " + shell.Quote(Resolve(h.dir))
 	switch hook {
 	case "SessionEnd":
 		return 0
@@ -245,7 +246,7 @@ func (h workerHook) foreground() []string {
 	if h.data["tool_name"] != "Bash" || truth(input["run_in_background"]) {
 		return nil
 	}
-	return agents.Foreground(str(input["command"]))
+	return shell.Foreground(str(input["command"]))
 }
 func trusted(name string) bool { return name == executable() || name == Resolve(executable()) }
 func (h workerHook) handleCommand() bool {

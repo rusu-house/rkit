@@ -9,10 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"rkit/internal/agents"
 	"rkit/internal/args"
 	"rkit/internal/core"
-	"rkit/internal/provider"
+	"rkit/internal/shell"
 	"strconv"
 	"strings"
 	"time"
@@ -56,7 +55,7 @@ func relayArgs(event object, role string) ([]string, bool) {
 	default:
 		return nil, false
 	}
-	words := agents.Foreground(str(input["command"]))
+	words := shell.Foreground(str(input["command"]))
 	if len(words) < 3 || filepath.Base(words[0]) != "rkit" || words[1] != "advisor" || words[2] != "ask" {
 		return nil, false
 	}
@@ -225,7 +224,7 @@ func ask(argv []string, cwd, session string, relay bool) (string, error) {
 	if e != nil {
 		return "", e
 	}
-	req := provider.Question{Kind: str(t["kind"]), Model: str(t["model"]), Effort: str(t["effort"]), Session: str(t["session"]), Dir: dir, Cwd: str(t["cwd"]), Prompt: strings.TrimSpace(string(prompt)), Message: text, Timeout: time.Duration(number("RKIT_ADVISOR_TIMEOUT", 540)) * time.Second}
+	req := Question{Kind: str(t["kind"]), Model: str(t["model"]), Effort: str(t["effort"]), Session: str(t["session"]), Dir: dir, Cwd: str(t["cwd"]), Prompt: strings.TrimSpace(string(prompt)), Message: text, Timeout: time.Duration(number("RKIT_ADVISOR_TIMEOUT", 540)) * time.Second}
 	if req.Session == "" {
 		role, ok := os.LookupEnv("RKIT_ROLE")
 		if !ok {

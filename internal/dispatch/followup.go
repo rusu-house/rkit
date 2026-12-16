@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"rkit/internal/adapter"
+	"rkit/internal/agent"
 	"rkit/internal/core"
 	"rkit/internal/run"
 	"strings"
@@ -23,7 +23,7 @@ func withContextLocks(dir string, fn func() (object, error)) (object, error) {
 }
 
 func launchKind(kind string) string {
-	return adapter.Lookup(kind).Herdr
+	return agent.Lookup(kind).Herdr
 }
 
 var unavailable = errors.New("Cannot verify follow-up worker in Herdr")
@@ -129,7 +129,7 @@ func wakeFollowup(dir, token string, pane bool) (object, error) {
 			return nil, err
 		}
 		notify := host.notify
-		if key := adapter.Lookup(kind).ChannelKey; key != "" && !truth(obj(w["routing"])[key]) {
+		if key := agent.Lookup(kind).ChannelKey; key != "" && !truth(obj(w["routing"])[key]) {
 			notify = nil
 		}
 		if notify == nil && !pane {

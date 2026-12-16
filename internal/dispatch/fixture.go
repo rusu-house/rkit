@@ -2,6 +2,6 @@
 
 package dispatch
 
-import "rkit/internal/adapter"
+import "rkit/internal/agent"
 
-func init() { hosts.Register(adapter.Fake, host{workingReceipt: true}) }
+func init() { hosts.Register(agent.Fake, host{workingReceipt: true}) }

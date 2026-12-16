@@ -9,10 +9,10 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"rkit/internal/agents"
 	"rkit/internal/core"
 	"rkit/internal/dispatch"
 	"rkit/internal/run"
+	"rkit/internal/worker"
 	"strings"
 	"sync"
 	"syscall"
@@ -48,7 +48,7 @@ func runReviewers(entries []object) error {
 			dir := str(entry["run_dir"])
 			collect := func() error { return load(dir).collectNative(ctx, str(entry["report_header"])) }
 			err := collect()
-			if err == agents.ErrTemporary {
+			if err == worker.ErrTemporary {
 				entry["retried"] = true
 				select {
 				case <-ctx.Done():
@@ -143,7 +143,7 @@ The next line must give your verdict (合格, 要修正 or 判定不能) and tar
 	}
 	limited, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancel()
-	report, err := agents.RunNative(limited, route, r.dir, str(r.spec["cwd"]), w, prompt)
+	report, err := worker.RunNative(limited, route, r.dir, str(r.spec["cwd"]), w, prompt)
 	if err != nil {
 		return err
 	}

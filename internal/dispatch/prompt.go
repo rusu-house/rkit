@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"rkit/internal/config"
 	"rkit/internal/core"
+	"rkit/internal/shell"
 	"strings"
 )
 
@@ -16,11 +17,11 @@ func quotedExe() (string, error) {
 	if home := os.Getenv("HOME"); filepath.IsAbs(home) {
 		if p := core.InstalledBin(home); core.IsRkit(p) {
 			real, err := filepath.EvalSymlinks(p)
-			return quote(real), err
+			return shell.Quote(real), err
 		}
 	}
 	p, err := os.Executable()
-	return quote(p), err
+	return shell.Quote(p), err
 }
 
 func history(dir string) string {
@@ -116,7 +117,7 @@ func assignmentPrompt(dir string, w, current object, role string) (string, error
 			body += note
 		}
 	} else {
-		guide = " この割り当てと一緒に、フックが rkit のワーカー向けの手引き（進行役への連絡、相談役への質問、書き込んでよい場所、報告の形式）を表示する。届いていなければ `" + exe + " worker guide " + quote(dir) + "` を実行する。"
+		guide = " この割り当てと一緒に、フックが rkit のワーカー向けの手引き（進行役への連絡、相談役への質問、書き込んでよい場所、報告の形式）を表示する。届いていなければ `" + exe + " worker guide " + shell.Quote(dir) + "` を実行する。"
 	}
 	if w["private_review_copy"] == true {
 		body += "\nこのレビュー専用のチェックアウトでは、手元でテストを実行し、一時的なテストの出力を作ってよい。レビュー対象のソースは変更しない。"

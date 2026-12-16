@@ -6,8 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"rkit/internal/agents"
 	"rkit/internal/core"
+	"rkit/internal/shell"
 	"slices"
 	"strings"
 	"time"
@@ -16,7 +16,7 @@ import (
 func validateCommands(checks []string) (map[string]bool, error) {
 	seen := map[string]bool{}
 	for _, check := range checks {
-		argv, ok := agents.Words(check)
+		argv, ok := shell.Words(check)
 		if !ok || len(argv) == 0 || argv[0] == "" || strings.ContainsAny(check, "\x00\r\n") || clean(check) != check {
 			return nil, errors.New("Specify a single command per --check without credentials or line breaks")
 		}
@@ -220,7 +220,7 @@ func verify(dir string, argv []string) (int, error) {
 		return 1, err
 	}
 	for _, raw := range array(r["checks"]) {
-		if words, ok := agents.Words(str(raw)); ok && slices.Equal(words, argv) {
+		if words, ok := shell.Words(str(raw)); ok && slices.Equal(words, argv) {
 			return runCheck(dir, r, str(raw), argv, false)
 		}
 	}

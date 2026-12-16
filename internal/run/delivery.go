@@ -3,7 +3,7 @@ package run
 import (
 	"fmt"
 	"os"
-	"rkit/internal/agents"
+	"rkit/internal/shell"
 )
 
 // Never execute a command supplied only by a repository policy. The caller
@@ -32,7 +32,7 @@ func VerifyDelivery(head string, checks []string) (string, error) {
 		}
 	}
 	for _, check := range checks {
-		argv, _ := agents.Words(check)
+		argv, _ := shell.Words(check)
 		code, err := verify(dir, argv)
 		if err != nil {
 			return "", err

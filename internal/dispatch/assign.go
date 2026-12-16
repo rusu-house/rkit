@@ -7,11 +7,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"rkit/internal/adapter"
-	"rkit/internal/agents"
+	"rkit/internal/agent"
 	"rkit/internal/core"
 	"rkit/internal/origin"
 	"rkit/internal/run"
+	"rkit/internal/worker"
 	"strings"
 )
 
@@ -72,7 +72,7 @@ type host struct {
 	notify         func(dir, assignment, session, prompt string) object
 }
 
-var hosts = adapter.Bindings[host]{}
+var hosts = agent.Bindings[host]{}
 
 func validateCI(kind any, role, dir, repo, target string, worktree bool) error {
 	h, err := hosts.Require(str(kind))
@@ -178,7 +178,7 @@ func (r request) assign() (object, int, error) {
 	if private {
 		w["private_review_copy"] = true
 	}
-	argv, err := agents.WorkerArgs(route, r.dir, repo, w)
+	argv, err := worker.WorkerArgs(route, r.dir, repo, w)
 	if err != nil {
 		return nil, 2, err
 	}
@@ -252,7 +252,7 @@ func (r request) resume(s, route object, repo, target string, present bool) (obj
 	if fresh["revision"] != s["revision"] || truth(fresh["followup_request"]) {
 		return nil, 1, ErrRunChanged
 	}
-	argv, err := agents.WorkerArgs(route, r.dir, repo, w)
+	argv, err := worker.WorkerArgs(route, r.dir, repo, w)
 	if err != nil {
 		return nil, 2, err
 	}

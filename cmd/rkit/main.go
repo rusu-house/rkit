@@ -9,14 +9,15 @@ import (
 	assets "rkit"
 	"rkit/internal/advisor"
 	"rkit/internal/args"
-	"rkit/internal/delivery"
 	"rkit/internal/dispatch"
 	"rkit/internal/hooks"
+	"rkit/internal/install"
+	"rkit/internal/launch"
 	"rkit/internal/memory"
 	"rkit/internal/pr"
 	"rkit/internal/review"
 	"rkit/internal/run"
-	"rkit/internal/worker"
+	"rkit/internal/workertools"
 	"slices"
 	"strings"
 	"time"
@@ -53,9 +54,9 @@ const (
 	setupGroup        = "Setup and maintenance"
 )
 
-func nativeCommands() []command {
+func agentCommands() []command {
 	var list []command
-	for _, name := range hooks.NativeCommands() {
+	for _, name := range hooks.AgentCommands() {
 		list = append(list, internal(name, hooks.Run, normal))
 	}
 	return list
@@ -64,11 +65,11 @@ func nativeCommands() []command {
 // A failed notification must not block the caller. Enforcement hooks propagate
 // failures so a broken guard cannot silently grant permission.
 var commands = slices.Concat([]command{
-	public(workGroup, delivery.Launch, delivery.Run),
-	public(setupGroup, delivery.Setup, delivery.Run),
-	public(setupGroup, delivery.Install, delivery.Run),
-	public(setupGroup, delivery.Update, delivery.Run),
-	public(setupGroup, delivery.Uninstall, delivery.Run),
+	public(workGroup, launch.Launch, launch.Run),
+	public(setupGroup, install.Setup, install.Run),
+	public(setupGroup, install.Install, install.Run),
+	public(setupGroup, install.Update, install.Run),
+	public(setupGroup, install.Uninstall, install.Run),
 	internal("post-edit-format", hooks.Run, reportOnly),
 	internal("pre-bash-guard", hooks.Run, normal),
 	internal("stop-verify", hooks.Run, skipAdvisor|reportOnly),
@@ -81,19 +82,19 @@ var commands = slices.Concat([]command{
 	internal("signals-reclassify", hooks.Run, normal),
 	internal("run-lifecycle", run.Run, skipAdvisor|reportOnly),
 	internal("stop-run-guard", run.Run, skipAdvisor|reportOnly),
-}, nativeCommands(), []command{
+}, agentCommands(), []command{
 	public(coordinationGroup, advisor.Advisor, advisor.Run),
 	internal("advisor-hook", advisor.Run, skipAdvisor|reportOnly),
-	internal("mcp-read-gate", worker.Run, normal),
-	internal("worker-write-gate", worker.Run, normal),
-	internal("worker-tools", worker.Run, normal),
+	internal("mcp-read-gate", workertools.Run, normal),
+	internal("worker-write-gate", workertools.Run, normal),
+	internal("worker-tools", workertools.Run, normal),
 	public(reviewGroup, pr.Land, pr.Run),
 	internal("review-gate", review.Run, normal),
 	internal("post-pr-created", pr.Run, skipAdvisor|reportOnly),
 	internal("resume-runs", pr.Run, skipAdvisor|reportOnly),
 	internal("pr-monitor", pr.Run, normal),
-	public(workGroup, delivery.Resume, delivery.Run),
-	public(workGroup, delivery.Config, delivery.Run),
+	public(workGroup, launch.Resume, launch.Run),
+	public(workGroup, launch.Config, launch.Run),
 	public(workGroup, run.Session, run.Run),
 	public(coordinationGroup, run.Inbox, run.Run),
 	public(coordinationGroup, dispatch.Worker, dispatch.Run),

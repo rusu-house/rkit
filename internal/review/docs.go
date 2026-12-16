@@ -5,8 +5,8 @@ import (
 	"context"
 	"os"
 	"os/exec"
-	"rkit/internal/agents"
 	"rkit/internal/core"
+	"rkit/internal/shell"
 	"slices"
 	"strings"
 	"time"
@@ -97,7 +97,7 @@ func docsTarget(cmd string) (base, head string, ok bool) {
 	if strings.ContainsAny(cmd, ";&|$\x60()<>\\\n") {
 		return
 	}
-	words, valid := agents.Words(strings.TrimSpace(cmd))
+	words, valid := shell.Words(strings.TrimSpace(cmd))
 	if !valid || len(words) < 2 {
 		return
 	}
