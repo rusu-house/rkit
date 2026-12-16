@@ -48,15 +48,14 @@ func stopChecks(data obj) int {
 		state = obj{}
 	}
 	key := fmt.Sprint(fp, " ", policy["ref"], " ", policy["blob"], " ", policy["inputs"])
-	if state["passed"] == key {
+	if mode == "shadow" || p.mode == "observe" {
+		if state["seen"] != key && fired("stop-checks", "unverified", top, "shadow") == nil {
+			state["seen"] = key
+			saveStopChecks(path, state)
+		}
 		return 0
 	}
-	if mode == "shadow" || p.mode == "observe" {
-		if state["unverified"] != key {
-			state["unverified"] = key
-			saveStopChecks(path, state)
-			fired("stop-checks", "unverified", top, "shadow")
-		}
+	if state["passed"] == key {
 		return 0
 	}
 	session := str(data["session_id"])
@@ -89,7 +88,7 @@ func stopChecks(data obj) int {
 	}
 	delete(failures, session)
 	state["failures"] = failures
-	state["passed"] = key
+	state["passed"], state["seen"] = key, key
 	saveStopChecks(path, state)
 	return 0
 }

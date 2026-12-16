@@ -98,15 +98,25 @@ func TestStopChecksShadowAndQuietCases(t *testing.T) {
 		t.Setenv("RKIT_STOP_CHECKS", mode)
 		return stopChecks(obj{"cwd": work, "session_id": "s"})
 	}
+	events := filepath.Join(os.Getenv("RKIT_STATE_DIR"), "events.jsonl")
 	recorded := func() int {
-		data, _ := os.ReadFile(filepath.Join(os.Getenv("RKIT_STATE_DIR"), "events.jsonl"))
+		data, _ := os.ReadFile(events)
 		return strings.Count(string(data), `"unverified"`)
+	}
+	if err := os.Mkdir(events, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if stop("shadow") != 0 {
+		t.Fatal("shadow blocked")
+	}
+	if err := os.Remove(events); err != nil {
+		t.Fatal(err)
 	}
 	if stop("shadow") != 0 || stop("shadow") != 0 {
 		t.Fatal("shadow blocked")
 	}
 	if n := recorded(); n != 1 {
-		t.Fatalf("shadow recorded the same worktree %d times", n)
+		t.Fatalf("shadow recorded the same worktree %d times, want 1", n)
 	}
 	if stop("off") != 0 {
 		t.Fatal("off blocked")
@@ -122,6 +132,12 @@ func TestStopChecksShadowAndQuietCases(t *testing.T) {
 	}
 	if stop("shadow") != 0 || recorded() != 2 {
 		t.Fatal("shadow skipped a changed worktree")
+	}
+	if err := os.WriteFile(filepath.Join(work, "change.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if stop("shadow") != 0 || recorded() != 3 {
+		t.Fatal("shadow skipped a worktree that on would check again")
 	}
 	for _, name := range []string{"change.txt", "ok.txt"} {
 		if err := os.Remove(filepath.Join(work, name)); err != nil {

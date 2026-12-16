@@ -9,8 +9,8 @@ import (
 	"strings"
 )
 
-func fired(component, rule, target, mode string) {
-	_ = core.AppendEvent(core.StateRoot(), "component.fired", "hook", obj{"component": component, "rule": rule, "target": core.Sanitize(target, 120), "mode": mode}, 0600)
+func fired(component, rule, target, mode string) error {
+	return core.AppendEvent(core.StateRoot(), "component.fired", "hook", obj{"component": component, "rule": rule, "target": core.Sanitize(target, 120), "mode": mode}, 0600)
 }
 func OutcomeKey(s obj) string {
 	request := object(s["followup_request"])
