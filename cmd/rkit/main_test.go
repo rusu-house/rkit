@@ -44,6 +44,7 @@ func TestMain(m *testing.M) {
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	code := 1
 	if cmd.Run() == nil {
+		_ = exec.Command(candidate, "--version").Run()
 		code = m.Run()
 	}
 	os.RemoveAll(dir)
