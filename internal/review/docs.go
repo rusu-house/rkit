@@ -94,6 +94,11 @@ func textDiff(cwd, base, head string, allow func(string, bool) bool) bool {
 	return e == nil
 }
 
+func hasBinary(cwd, base, head string) bool {
+	stats, err := git(cwd, "diff", "--numstat", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", base+"..."+head, "--")
+	return err != nil || bytes.HasPrefix(stats, []byte("-\t")) || bytes.Contains(stats, []byte("\x00-\t"))
+}
+
 func docsTarget(cmd string) (base, head string, ok bool) {
 	if strings.ContainsAny(cmd, ";&|$\x60()<>\\\n") {
 		return

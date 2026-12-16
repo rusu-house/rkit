@@ -46,6 +46,7 @@ func ForShip(cwd, branch, base, head, repo, context string, human object) (strin
 		if len(core.Array(r.trigger["reviewer_slots"])) >= len(q.team) {
 			return r.dir, r.approved(head)
 		}
+		_, done = countedFrom(q.root, cwd, branch, head, base)
 	case !r.completed():
 		return "", fmt.Errorf("Review context changed. Resolve the outstanding review first: %s", r.dir)
 	}

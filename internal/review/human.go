@@ -159,11 +159,11 @@ func Assess(cwd, base, head string) (object, error) {
 		}
 		return true
 	})
-	if reason == "" {
+	switch {
+	case clean:
+		reason = "routine"
+	case reason == "" || reason != "protected" && hasBinary(cwd, base, head):
 		reason = "unverified"
-		if clean {
-			reason = "routine"
-		}
 	}
 	return object{"required": !clean, "enforced": p != nil, "reason": reason, "path": file}, nil
 }
