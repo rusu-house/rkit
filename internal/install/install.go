@@ -110,16 +110,12 @@ func (o *options) parse(args []string) error {
 			o.dry = true
 		case listFlag:
 			o.list = true
-		case herdrFlag:
+		case herdrFlag, pluginFlag:
 			if o.remove {
 				return fmt.Errorf("Unknown option: %s", a)
 			}
-			o.herdr = true
-		case pluginFlag:
-			if o.remove {
-				return fmt.Errorf("Unknown option: %s", a)
-			}
-			o.plugin = true
+			o.herdr = o.herdr || a == herdrFlag
+			o.plugin = o.plugin || a == pluginFlag
 		case "-h", "--help":
 			topic := Setup
 			if o.remove {
@@ -135,66 +131,76 @@ func (o *options) parse(args []string) error {
 			if len(args) == 0 || a != agentFlag && a != configFlag && strings.HasPrefix(args[0], "-") {
 				return fmt.Errorf("Missing value for %s", a)
 			}
-			val := args[0]
-			args = args[1:]
-			provided[a] = true
-			switch a {
-			case agentFlag:
-				o.agent = val
-			case configFlag:
-				configs = append(configs, val)
-			case instructionsFlag:
-				o.instructions = val
-			case skillsFlag:
-				o.skills = val
-			case componentsFlag:
-				o.components = val
-			case modeFlag:
-				if val != "interactive" && val != "autonomous" {
-					return errors.New("--mode must be interactive or autonomous")
-				}
-				o.mode = val
-			case targetFlag:
-				if strings.TrimSpace(val) == "" || strings.ContainsAny(val, "*?[]{}\\:") || strings.IndexFunc(val, unicode.IsControl) >= 0 || !fs.ValidPath(val) || val == "." {
-					return errors.New("--target requires a repository-relative file path")
-				}
-				o.targets = append(o.targets, val)
-			}
-		default:
-			if val, ok := strings.CutPrefix(a, "--agent="); ok {
-				o.agent = val
-			} else {
-				return fmt.Errorf("Unknown option: %s", a)
-			}
-		}
-	}
-	if provided[instructionsFlag] || provided[skillsFlag] {
-		if o.instructions == "" || o.skills == "" {
-			return errors.New("Provide both --instructions and --skills")
-		}
-		if o.remove {
-			return errors.New("uninstall does not accept --instructions or --skills")
-		}
-		if o.dry || o.list || o.plugin || o.herdr || len(configs) > 0 {
-			return errors.New("--instructions and --skills conflict with --dry-run, --list, --config, --with-herdr and --with-claude-plugin")
-		}
-		if o.agent == "all" || o.agent == "configured" {
-			return errors.New("With --instructions and --skills, set --agent to " + strings.Join(agent.BuiltIn(), ", ") + " or generic")
-		}
-		if o.agent != "generic" {
-			if err := config.Require(o.agent); err != nil {
+			if a == configFlag {
+				configs = append(configs, args[0])
+			} else if err := o.set(a, args[0]); err != nil {
 				return err
 			}
+			provided[a] = true
+			args = args[1:]
+		default:
+			name, ok := strings.CutPrefix(a, "--agent=")
+			if !ok {
+				return fmt.Errorf("Unknown option: %s", a)
+			}
+			o.agent = name
 		}
-	} else {
+	}
+	if err := o.checkExport(provided, len(configs) > 0); err != nil {
+		return err
+	}
+	o.mode = cmp.Or(o.mode, "interactive")
+	return config.SetExplicit(configs)
+}
+
+func (o *options) set(flag, val string) error {
+	switch flag {
+	case agentFlag:
+		o.agent = val
+	case instructionsFlag:
+		o.instructions = val
+	case skillsFlag:
+		o.skills = val
+	case componentsFlag:
+		o.components = val
+	case modeFlag:
+		if val != "interactive" && val != "autonomous" {
+			return errors.New("--mode must be interactive or autonomous")
+		}
+		o.mode = val
+	case targetFlag:
+		if strings.TrimSpace(val) == "" || strings.ContainsAny(val, "*?[]{}\\:") || strings.IndexFunc(val, unicode.IsControl) >= 0 || !fs.ValidPath(val) || val == "." {
+			return errors.New("--target requires a repository-relative file path")
+		}
+		o.targets = append(o.targets, val)
+	}
+	return nil
+}
+
+// checkExport keeps options that only apply to exported files apart from those
+// that change the agents on this machine.
+func (o options) checkExport(provided map[string]bool, configured bool) error {
+	if !provided[instructionsFlag] && !provided[skillsFlag] {
 		for _, k := range []string{targetFlag, modeFlag, componentsFlag} {
 			if provided[k] {
 				return fmt.Errorf("%s requires --instructions and --skills", k)
 			}
 		}
+		return nil
 	}
-	o.mode = cmp.Or(o.mode, "interactive")
-	return config.SetExplicit(configs)
+	switch {
+	case o.instructions == "" || o.skills == "":
+		return errors.New("Provide both --instructions and --skills")
+	case o.remove:
+		return errors.New("uninstall does not accept --instructions or --skills")
+	case o.dry || o.list || o.plugin || o.herdr || configured:
+		return errors.New("--instructions and --skills conflict with --dry-run, --list, --config, --with-herdr and --with-claude-plugin")
+	case o.agent == "all" || o.agent == "configured":
+		return errors.New("With --instructions and --skills, set --agent to " + agents + " or generic")
+	case o.agent == "generic":
+		return nil
+	}
+	return config.Require(o.agent)
 }
 
 const skillsPrefix = "shared/skills/"
@@ -391,26 +397,12 @@ func (o options) install() error {
 	if err := check(share); err != nil {
 		return err
 	}
-	profile := filepath.Join(share, "install-profile.json")
-	if err := check(profile); err != nil {
+	if err := check(profilePath(share)); err != nil {
 		return err
 	}
-	cfg, err := config.BeforePointer()
+	cfg, err := activeConfig()
 	if err != nil {
 		return err
-	}
-	if cfg != "" {
-		if _, err := config.Read(cfg); err != nil {
-			return err
-		}
-		cfg, err = filepath.EvalSymlinks(cfg)
-		if err != nil {
-			return err
-		}
-		cfg, err = filepath.Abs(cfg)
-		if err != nil {
-			return err
-		}
 	}
 	kinds, err := o.kinds()
 	if err != nil {
@@ -426,51 +418,19 @@ func (o options) install() error {
 		}
 	}
 	if !o.dry {
-		lockPath := filepath.Join(share, "install.lock")
-		if err := check(lockPath); err != nil {
-			return err
-		}
-		if err := os.MkdirAll(share, 0777); err != nil {
-			return err
-		}
-		lock, err := core.Lock(lockPath, true)
+		lock, err := lockShare(share)
 		if err != nil {
 			return err
 		}
 		defer lock.Close()
 	}
-	previous, err := readObject(profile)
+	previous, err := readProfile(share)
 	if err != nil {
 		return err
 	}
-	installed := map[string]bool{}
-	if v, ok := previous["agents"]; ok {
-		names, err := stringList(v)
-		if err != nil {
-			return err
-		}
-		for _, agent := range names {
-			installed[agent] = true
-		}
-	}
-	cfg = cmp.Or(cfg, core.Str(previous["config"]))
-	var oldAssets []string
-	if previous["assets"] != nil {
-		oldAssets, err = stringList(previous["assets"])
-		if err != nil {
-			return err
-		}
-	}
-	req := installation{options: o, home: home, share: share, binary: core.InstalledBin(home), cfg: cfg}
-	p := &plan{}
-	for _, name := range oldAssets {
-		if slices.Contains(manifest, name) || slices.Contains(req.retired, name) {
-			continue
-		}
-		if !fs.ValidPath(name) || (!strings.HasPrefix(name, "shared/") && !strings.HasPrefix(name, "claude/") && !strings.HasPrefix(name, ".claude-plugin/")) {
-			return errors.New("Invalid installed asset manifest")
-		}
-		req.retired = append(req.retired, name)
+	req := installation{options: o, home: home, share: share, binary: core.InstalledBin(home), cfg: cmp.Or(cfg, previous.config)}
+	if req.retired, err = retiredAssets(previous.assets); err != nil {
+		return err
 	}
 	var after []func() error
 	if o.plugin && !o.dry {
@@ -479,71 +439,9 @@ func (o options) install() error {
 			return err
 		}
 	}
-	if !o.remove {
-		for _, name := range manifest {
-			data := bundled(name)
-			if render := assetRenderers[name]; render != nil {
-				data, err = render(data, req.binary)
-				if err != nil {
-					return err
-				}
-			}
-			p.file(filepath.Join(share, name), data)
-		}
-	}
-	for _, kind := range kinds {
-		target, err := installers.Require(kind)
-		if err != nil {
-			return err
-		}
-		if err := target.apply(req, p); err != nil {
-			return err
-		}
-		if p.err != nil {
-			return p.err
-		}
-		if o.remove {
-			delete(installed, kind)
-		} else {
-			installed[kind] = true
-		}
-	}
-	if !o.remove {
-		for _, path := range req.retired {
-			p.remove(filepath.Join(share, path))
-		}
-		if cfg != "" {
-			p.json(config.Pointer(), object{"config_path": cfg}, false)
-		}
-	}
-	if len(installed) == 0 {
-		p.remove(profile)
-	} else {
-		record := object{"agents": core.SortedKeys(installed), "assets": manifest, "config": nil}
-		if o.remove {
-			record["assets"] = previous["assets"]
-		}
-		if cfg != "" {
-			record["config"] = cfg
-		}
-		p.json(profile, record, false)
-	}
-	if !o.remove && core.BrewBin() == "" {
-		exe, err := os.Executable()
-		if err != nil {
-			return err
-		}
-		if runtime.GOOS == "linux" {
-			exe = "/proc/self/exe"
-		}
-		data, err := os.ReadFile(exe)
-		if err != nil {
-			return err
-		}
-		p.write(req.binary, data, 0755, true)
-	}
-	if p.err != nil {
-		return p.err
+	p := &plan{}
+	if err := req.plan(p, kinds, previous); err != nil {
+		return err
 	}
 	if o.herdr && !o.dry {
 		if err := installHerdr(); err != nil {
@@ -559,4 +457,155 @@ func (o options) install() error {
 		}
 	}
 	return nil
+}
+
+func activeConfig() (string, error) {
+	cfg, err := config.BeforePointer()
+	if err != nil || cfg == "" {
+		return "", err
+	}
+	if _, err := config.Read(cfg); err != nil {
+		return "", err
+	}
+	if cfg, err = filepath.EvalSymlinks(cfg); err != nil {
+		return "", err
+	}
+	return filepath.Abs(cfg)
+}
+
+func lockShare(share string) (*os.File, error) {
+	path := filepath.Join(share, "install.lock")
+	if err := check(path); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(share, 0777); err != nil {
+		return nil, err
+	}
+	return core.Lock(path, true)
+}
+
+// profile records what the previous installation connected and copied.
+type profile struct {
+	agents map[string]bool
+	assets []string
+	config string
+}
+
+func profilePath(share string) string { return filepath.Join(share, "install-profile.json") }
+
+func readProfile(share string) (profile, error) {
+	saved := profile{agents: map[string]bool{}}
+	data, err := readObject(profilePath(share))
+	if err != nil {
+		return saved, err
+	}
+	if v, ok := data["agents"]; ok {
+		names, err := stringList(v)
+		if err != nil {
+			return saved, err
+		}
+		for _, name := range names {
+			saved.agents[name] = true
+		}
+	}
+	if data["assets"] != nil {
+		if saved.assets, err = stringList(data["assets"]); err != nil {
+			return saved, err
+		}
+	}
+	saved.config = core.Str(data["config"])
+	return saved, nil
+}
+
+// retiredAssets lists files that this version no longer ships.
+func retiredAssets(previous []string) ([]string, error) {
+	var retired []string
+	for _, name := range previous {
+		if slices.Contains(manifest, name) || slices.Contains(retired, name) {
+			continue
+		}
+		if !fs.ValidPath(name) || (!strings.HasPrefix(name, "shared/") && !strings.HasPrefix(name, "claude/") && !strings.HasPrefix(name, ".claude-plugin/")) {
+			return nil, errors.New("Invalid installed asset manifest")
+		}
+		retired = append(retired, name)
+	}
+	return retired, nil
+}
+
+func (req installation) plan(p *plan, kinds []string, previous profile) error {
+	if !req.remove {
+		if err := req.copyAssets(p); err != nil {
+			return err
+		}
+	}
+	for _, kind := range kinds {
+		target, err := installers.Require(kind)
+		if err != nil {
+			return err
+		}
+		if err := target.apply(req, p); err != nil {
+			return err
+		}
+		if p.err != nil {
+			return p.err
+		}
+		if req.remove {
+			delete(previous.agents, kind)
+		} else {
+			previous.agents[kind] = true
+		}
+	}
+	if !req.remove {
+		for _, path := range req.retired {
+			p.remove(filepath.Join(req.share, path))
+		}
+		if req.cfg != "" {
+			p.json(config.Pointer(), object{"config_path": req.cfg}, false)
+		}
+	}
+	if len(previous.agents) == 0 {
+		p.remove(profilePath(req.share))
+	} else {
+		record := object{"agents": core.SortedKeys(previous.agents), "assets": manifest, "config": nil}
+		if req.remove {
+			record["assets"] = previous.assets
+		}
+		if req.cfg != "" {
+			record["config"] = req.cfg
+		}
+		p.json(profilePath(req.share), record, false)
+	}
+	if !req.remove && core.BrewBin() == "" {
+		data, err := ownBinary()
+		if err != nil {
+			return err
+		}
+		p.write(req.binary, data, 0755, true)
+	}
+	return p.err
+}
+
+func (req installation) copyAssets(p *plan) error {
+	for _, name := range manifest {
+		data := bundled(name)
+		if render := assetRenderers[name]; render != nil {
+			var err error
+			if data, err = render(data, req.binary); err != nil {
+				return err
+			}
+		}
+		p.file(filepath.Join(req.share, name), data)
+	}
+	return nil
+}
+
+func ownBinary() ([]byte, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	if runtime.GOOS == "linux" {
+		exe = "/proc/self/exe"
+	}
+	return os.ReadFile(exe)
 }

@@ -53,97 +53,120 @@ func nativeExec(argv []string) int {
 }
 
 func nativeJobs(o args.Args) ([]nativeJob, int, error) {
-	if os.Getenv("RKIT_RUN_DIR") != "" || os.Getenv("RKIT_ROLE") != "" {
-		return nil, 0, errors.New("Only the coordinator can run worker exec")
-	}
-	role := o.Get("--role")
-	if !has(role, "investigator", "implementer") || len(o.Pos) == 0 {
-		return nil, 0, errors.New("Specify session directories and --role investigator or implementer")
-	}
-	for k, v := range o.Values {
-		if len(v) != 1 || (k != "--retry" && v[0] == "") {
-			return nil, 0, fmt.Errorf("Specify %s once with a value", k)
-		}
-	}
-	parallel, e := strconv.Atoi(o.Default("--parallel", "1"))
-	seconds, err := strconv.Atoi(o.Default("--timeout", "900"))
-	if e != nil || err != nil || parallel < 1 || parallel > 8 || seconds < 1 || seconds > 7200 {
-		return nil, 0, errors.New("Use --parallel 1..8 and --timeout 1..7200")
-	}
-	variants, err := resolve(o)
+	base, parallel, err := nativeBase(o)
 	if err != nil {
 		return nil, 0, err
-	}
-	if len(variants) == 0 || variants[0]["role"] != role || variants[0]["write"] != (role == "implementer") {
-		return nil, 0, errors.New("No compatible role settings")
-	}
-	repo, err := core.Absolute(".")
-	if err != nil {
-		return nil, 0, err
-	}
-	top, err := copyGit(repo, "rev-parse", "--show-toplevel")
-	if err != nil || strings.TrimSuffix(top, "\n") != repo {
-		return nil, 0, errors.New("Run worker exec at the Git repository root")
-	}
-	raw, err := copyGit(repo, "rev-parse", "--verify", "HEAD")
-	head := strings.TrimSpace(raw)
-	if err != nil || !commitID.MatchString(head) {
-		return nil, 0, errors.New("A committed HEAD is required")
 	}
 	root, err := core.Absolute(filepath.Join(core.StateRoot(), "runs", "manual"))
 	if err != nil {
 		return nil, 0, err
 	}
-	if core.Within(repo, root) {
+	if core.Within(base.repo, root) {
 		return nil, 0, errors.New("Keep session state outside the source repository")
 	}
-	base := nativeJob{repo: repo, head: head, route: variants[0], seconds: seconds, retryWrites: o.Has("--retry")}
-	paths := o.Pos
-	if o.Has("--from") {
-		paths = append([]string{o.Get("--from")}, paths...)
-	}
 	seen := map[string]bool{}
-	var jobs []nativeJob
-	for i, p := range paths {
-		dir, err := core.Absolute(p)
+	open := func(path string) (nativeJob, error) {
+		dir, err := core.Absolute(path)
 		if err != nil || filepath.Dir(dir) != root || seen[dir] {
-			return nil, 0, errors.New("Use distinct directories printed by session new")
+			return base, errors.New("Use distinct directories printed by session new")
 		}
 		seen[dir] = true
-		m, err := run.Spec(dir)
+		return base.open(dir)
+	}
+	if o.Has("--from") {
+		source, err := open(o.Get("--from"))
 		if err != nil {
 			return nil, 0, err
 		}
-		s, err := run.Status(dir)
+		if base.source, base.contextText, err = source.finished(); err != nil {
+			return nil, 0, err
+		}
+	}
+	var jobs []nativeJob
+	for _, path := range o.Pos {
+		job, err := open(path)
 		if err != nil {
 			return nil, 0, err
 		}
-		cwd, err := core.Absolute(core.Str(m["cwd"]))
-		if err != nil || core.Str(m["cwd"]) == "" || cwd != repo || m["kind"] != "task" || m["mode"] != "execution" || m["run_id"] != filepath.Base(dir) || s["run_id"] != m["run_id"] || core.Truth(m["parent_run_dir"]) {
-			return nil, 0, errors.New("Expected a standalone task created here")
-		}
-		w := core.Obj(s["worker"])
-		if i == 0 && o.Has("--from") {
-			data, err := nativeReport(dir, core.Str(w["report_sha256"]))
-			if err != nil || w["executor"] != "native" || w["head"] != head || !has(core.Str(s["state"]), "blocked", "completed") || core.Str(w["assignment_id"]) == "" {
-				return nil, 0, errors.New("Expected an intact native report for this HEAD")
-			}
-			if w["write"] == true {
-				if _, err := savedCheckout(dir, w, true); err != nil {
-					return nil, 0, err
-				}
-			}
-			base.source, base.contextText = core.Str(w["assignment_id"]), data
-			continue
-		}
-		job := base
-		job.dir, job.meta, job.previous = dir, m, s
 		if err := job.validateResume(); err != nil {
 			return nil, 0, err
 		}
 		jobs = append(jobs, job)
 	}
 	return jobs, parallel, nil
+}
+
+// nativeBase validates the options and the checkout shared by every job.
+func nativeBase(o args.Args) (base nativeJob, parallel int, err error) {
+	if os.Getenv("RKIT_RUN_DIR") != "" || os.Getenv("RKIT_ROLE") != "" {
+		return base, 0, errors.New("Only the coordinator can run worker exec")
+	}
+	role := o.Get("--role")
+	if !has(role, "investigator", "implementer") || len(o.Pos) == 0 {
+		return base, 0, errors.New("Specify session directories and --role investigator or implementer")
+	}
+	for k, v := range o.Values {
+		if len(v) != 1 || (k != "--retry" && v[0] == "") {
+			return base, 0, fmt.Errorf("Specify %s once with a value", k)
+		}
+	}
+	parallel, e := strconv.Atoi(o.Default("--parallel", "1"))
+	seconds, err := strconv.Atoi(o.Default("--timeout", "900"))
+	if e != nil || err != nil || parallel < 1 || parallel > 8 || seconds < 1 || seconds > 7200 {
+		return base, 0, errors.New("Use --parallel 1..8 and --timeout 1..7200")
+	}
+	variants, err := resolve(o)
+	if err != nil {
+		return base, 0, err
+	}
+	if len(variants) == 0 || variants[0]["role"] != role || variants[0]["write"] != (role == "implementer") {
+		return base, 0, errors.New("No compatible role settings")
+	}
+	repo, err := core.Absolute(".")
+	if err != nil {
+		return base, 0, err
+	}
+	top, err := copyGit(repo, "rev-parse", "--show-toplevel")
+	if err != nil || strings.TrimSuffix(top, "\n") != repo {
+		return base, 0, errors.New("Run worker exec at the Git repository root")
+	}
+	raw, err := copyGit(repo, "rev-parse", "--verify", "HEAD")
+	head := strings.TrimSpace(raw)
+	if err != nil || !commitID.MatchString(head) {
+		return base, 0, errors.New("A committed HEAD is required")
+	}
+	return nativeJob{repo: repo, head: head, route: variants[0], seconds: seconds, retryWrites: o.Has("--retry")}, parallel, nil
+}
+
+func (j nativeJob) open(dir string) (nativeJob, error) {
+	m, err := run.Spec(dir)
+	if err != nil {
+		return j, err
+	}
+	s, err := run.Status(dir)
+	if err != nil {
+		return j, err
+	}
+	cwd, err := core.Absolute(core.Str(m["cwd"]))
+	if err != nil || core.Str(m["cwd"]) == "" || cwd != j.repo || m["kind"] != "task" || m["mode"] != "execution" || m["run_id"] != filepath.Base(dir) || s["run_id"] != m["run_id"] || core.Truth(m["parent_run_dir"]) {
+		return j, errors.New("Expected a standalone task created here")
+	}
+	j.dir, j.meta, j.previous = dir, m, s
+	return j, nil
+}
+
+// finished returns the assignment and report that a later job builds on.
+func (j nativeJob) finished() (assignment, report string, err error) {
+	w := core.Obj(j.previous["worker"])
+	assignment = core.Str(w["assignment_id"])
+	report, err = nativeReport(j.dir, core.Str(w["report_sha256"]))
+	if err != nil || w["executor"] != "native" || w["head"] != j.head || !has(core.Str(j.previous["state"]), "blocked", "completed") || assignment == "" {
+		return "", "", errors.New("Expected an intact native report for this HEAD")
+	}
+	if w["write"] == true {
+		_, err = savedCheckout(j.dir, w, true)
+	}
+	return assignment, report, err
 }
 
 func runBatch(ctx context.Context, jobs []nativeJob, parallel int) []object {

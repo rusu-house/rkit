@@ -100,131 +100,163 @@ func NativeMetrics(dir string) map[string]any {
 }
 
 func measure(r, s object, log []object) object {
-	m := object{"state": s["state"], "outcome": nil, "first_pass": nil, "interventions": nil, "human_seconds": nil, "review_rounds": nil, "tokens": nil, "cost_usd": nil, "elapsed_seconds": nil, "recovered": nil, "native_tokens": nil, "native_cost_usd": nil, "native_calls": 0}
+	m := object{"state": s["state"], "outcome": nil, "interventions": nil, "human_seconds": nil, "review_rounds": nil, "tokens": nil, "cost_usd": nil, "elapsed_seconds": nil}
 	if Terminal(s["state"]) {
 		start, end := ParseTime(r["created_at"]), ParseTime(s["updated_at"])
 		if !start.IsZero() && !end.Before(start) {
 			m["elapsed_seconds"] = end.Sub(start).Seconds()
 		}
 	}
-	first := map[string]object{}
-	var tokens, duration int64
-	knownTime := true
-	var cost float64
-	calls := 0
-	knownTokens, knownCost := true, true
-	retries := map[string]bool{}
-	var recoveries, failures, reuses int
+	var native nativeUsage
+	checks := checkHistory{first: map[string]object{}, retried: map[string]bool{}}
+	recovery := map[string]int{}
 	for _, e := range log {
 		switch e["type"] {
 		case "task.audit":
 			m["outcome"] = e["outcome"]
 			m["outcome_source"] = "audit"
 		case "task.measured":
-			if core.Obj(e["totals"])["outcome"] != nil && m["outcome_source"] != "audit" {
-				m["outcome_source"] = "reported"
-			}
-			for k, v := range core.Obj(e["totals"]) {
-				if k == "outcome" && m["outcome_source"] == "audit" {
-					continue
-				}
-				switch k {
-				case "outcome", "interventions", "human_seconds", "review_rounds", "tokens", "cost_usd":
-					m[k] = v
-				}
-			}
+			reportedTotals(m, core.Obj(e["totals"]))
 		case "native.recovery":
-			switch e["result"] {
-			case "recovered":
-				recoveries++
-			case "failed":
-				failures++
-			case "reused":
-				reuses++
-			}
+			recovery[core.Str(e["result"])]++
 		case "native.usage":
-			calls++
-			if n := core.Int(e["duration_ms"], -1); n >= 0 && n <= math.MaxInt64-duration {
-				duration += n
-			} else {
-				knownTime = false
-			}
-			if n := core.Int(e["tokens"], -1); n >= 0 && n <= math.MaxInt64-tokens {
-				tokens += n
-			} else {
-				knownTokens = false
-			}
-			if n, ok := amount(e["cost_usd"]); ok {
-				cost += n
-			} else {
-				knownCost = false
-			}
+			native.add(e)
 		case "session.check":
-			key := core.Str(e["command"])
-			v := core.Obj(e["result"])
-			if _, recovering := retries[key]; recovering || v["retry"] == true {
-				retries[key] = v["state"] == "passed"
-			}
-			if first[key] == nil || first[key]["state"] == "running" && first[key]["started_revision"] == v["started_revision"] {
-				first[key] = v
+			checks.add(core.Str(e["command"]), core.Obj(e["result"]))
+		}
+	}
+	m["worker_recoveries"], m["worker_recovery_failures"], m["worker_reuses"] = recovery["recovered"], recovery["failed"], recovery["reused"]
+	native.report(m)
+	m["recovered"] = checks.recovered(s["state"])
+	m["first_pass"] = checks.firstPass(r, s)
+	if s["state"] == "completed" && len(core.Obj(r["proofs"])) > 0 {
+		m["task_checks_passed"] = s["verified_snapshot"] != nil
+		for key := range core.Obj(r["proofs"]) {
+			if !currentPass(r, s, key, core.Str(s["verified_snapshot"])) {
+				m["task_checks_passed"] = false
 			}
 		}
 	}
-	m["worker_recoveries"], m["worker_recovery_failures"], m["worker_reuses"] = recoveries, failures, reuses
-	m["native_calls"] = calls
-	m["native_duration_ms"] = nil
-	if calls > 0 && knownTime {
-		m["native_duration_ms"] = duration
+	return m
+}
+
+// reportedTotals never replaces the outcome of an independent audit.
+func reportedTotals(m, totals object) {
+	audited := m["outcome_source"] == "audit"
+	if totals["outcome"] != nil && !audited {
+		m["outcome_source"] = "reported"
 	}
-	if calls > 0 && knownTokens {
-		m["native_tokens"] = tokens
-	}
-	if calls > 0 && knownCost {
-		m["native_cost_usd"] = cost
-	}
-	if len(retries) > 0 && Terminal(s["state"]) {
-		m["recovered"] = s["state"] == "completed"
-		for _, passed := range retries {
-			if !passed {
-				m["recovered"] = false
+	for k, v := range totals {
+		switch k {
+		case "outcome":
+			if !audited {
+				m[k] = v
 			}
+		case "interventions", "human_seconds", "review_rounds", "tokens", "cost_usd":
+			m[k] = v
 		}
 	}
-	// A first pass means all mandatory checks passed on the same snapshot
-	// on their first attempt, not just that the very first command succeeded.
-	total, passed := 0, 0
-	snapshot := ""
+}
+
+// nativeUsage reports a total only when every call supplied a usable value.
+type nativeUsage struct {
+	calls                                int
+	duration, tokens                     int64
+	cost                                 float64
+	partialTime, partialTokens, unpriced bool
+}
+
+func (u *nativeUsage) add(e object) {
+	u.calls++
+	sum := func(total *int64, field string) bool {
+		n := core.Int(e[field], -1)
+		if n < 0 || n > math.MaxInt64-*total {
+			return false
+		}
+		*total += n
+		return true
+	}
+	u.partialTime = !sum(&u.duration, "duration_ms") || u.partialTime
+	u.partialTokens = !sum(&u.tokens, "tokens") || u.partialTokens
+	n, ok := amount(e["cost_usd"])
+	u.cost += n
+	u.unpriced = !ok || u.unpriced
+}
+
+func (u nativeUsage) report(m object) {
+	m["native_calls"], m["native_duration_ms"], m["native_tokens"], m["native_cost_usd"] = u.calls, nil, nil, nil
+	if u.calls == 0 {
+		return
+	}
+	if !u.partialTime {
+		m["native_duration_ms"] = u.duration
+	}
+	if !u.partialTokens {
+		m["native_tokens"] = u.tokens
+	}
+	if !u.unpriced {
+		m["native_cost_usd"] = u.cost
+	}
+}
+
+type checkHistory struct {
+	first   map[string]object
+	retried map[string]bool
+}
+
+func (h checkHistory) add(key string, result object) {
+	if _, recovering := h.retried[key]; recovering || result["retry"] == true {
+		h.retried[key] = result["state"] == "passed"
+	}
+	first := h.first[key]
+	if first == nil || first["state"] == "running" && first["started_revision"] == result["started_revision"] {
+		h.first[key] = result
+	}
+}
+
+func (h checkHistory) recovered(state any) any {
+	if len(h.retried) == 0 || !Terminal(state) {
+		return nil
+	}
+	for _, passed := range h.retried {
+		if !passed {
+			return false
+		}
+	}
+	return state == "completed"
+}
+
+// A first pass means all mandatory checks passed on the same snapshot
+// on their first attempt, not just that the very first command succeeded.
+func (h checkHistory) firstPass(r, s object) any {
+	total, passed, clean, snapshot := 0, 0, true, ""
 	for _, raw := range core.Array(r["checks"]) {
 		key := core.Str(raw)
 		if !requiredCheck(core.Obj(r["policy"]), key) {
 			continue
 		}
 		total++
-		v := first[key]
+		v := h.first[key]
+		fingerprint := core.Str(v["fingerprint"])
 		if v["state"] == "failed" {
-			m["first_pass"] = false
+			clean = false
 		}
-		if v["state"] != "passed" || core.Str(v["fingerprint"]) == "" || !validComparison(r, s, key, core.Str(v["fingerprint"]), v) {
+		if v["state"] != "passed" || fingerprint == "" || !validComparison(r, s, key, fingerprint, v) {
 			continue
 		}
-		if snapshot != "" && snapshot != core.Str(v["fingerprint"]) {
-			m["first_pass"] = false
+		if snapshot != "" && snapshot != fingerprint {
+			clean = false
 		}
-		snapshot = core.Str(v["fingerprint"])
+		snapshot = fingerprint
 		passed++
 	}
-	if total > 0 && passed == total && m["first_pass"] == nil {
-		m["first_pass"] = true
+	if !clean {
+		return false
 	}
-	if s["state"] == "completed" && len(core.Obj(r["proofs"])) > 0 {
-		m["task_checks_passed"] = true
-		for key := range core.Obj(r["proofs"]) {
-			if !currentPass(r, s, key, core.Str(s["verified_snapshot"])) || s["verified_snapshot"] == nil {
-				m["task_checks_passed"] = false
-			}
-		}
+	if total > 0 && passed == total {
+		return true
 	}
-	return m
+	return nil
 }
 
 type fraction struct{ yes, n int }
