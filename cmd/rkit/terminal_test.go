@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"rkit/internal/config"
 	"strings"
@@ -25,10 +26,8 @@ func terminalFixture(t *testing.T) string {
 	} {
 		t.Setenv(k, v)
 	}
-	if err := os.Symlink("/usr/bin/true", filepath.Join(dir, "ps")); err != nil {
-		t.Fatal(err)
-	}
 	for name, script := range map[string]string{
+		"ps": `echo "$PPID 1"`,
 		"herdr": `
 pane() { printf '{"pane_id":"%s","terminal_id":"%s","tab_id":"tab","workspace_id":"ws"}' "$1" "$2"; }
 case "$1 $2" in
@@ -72,9 +71,11 @@ echo '{"hook_event_name":"SessionStart","source":"resume","session_id":"chat"}' 
 exec "$CLI" inbox "$CODEX_HOME/job" list`,
 		"claude": `printf '%s %s' "${RKIT_LAZY_TERMINAL:-none}" "${RKIT_LAUNCH_TERMINAL:-none}"`,
 	} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\nset -e\n"+script+"\n"), 0700); err != nil {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte("#!/bin/sh\nset -e\n"+script+"\n"), 0700); err != nil {
 			t.Fatal(err)
 		}
+		_ = exec.Command(path).Run()
 	}
 	writeHookFixture(t, dir, candidate+" codex-hook")
 	return dir
