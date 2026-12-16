@@ -18,6 +18,26 @@ type labeledPattern struct {
 	label string
 }
 
+// RE2 \s and \d only cover ASCII. Also match a copy of the line that holds
+// full-width spaces and digits as their ASCII counterparts.
+func (p labeledPattern) matches(line string) bool {
+	return p.MatchString(line) || p.MatchString(halfWidth(line))
+}
+
+func halfWidth(line string) string {
+	return strings.Map(func(c rune) rune {
+		switch {
+		case c < utf8.RuneSelf:
+			return c
+		case unicode.IsSpace(c):
+			return ' '
+		case unicode.IsDigit(c):
+			return '0'
+		}
+		return c
+	}, line)
+}
+
 type scanner struct {
 	rules    []labeledPattern
 	redact   bool
@@ -77,7 +97,7 @@ func (s *scanner) scan(text, location string) {
 	for i, line := range lines(text) {
 		masked := maskIDs(line)
 		for _, rule := range s.rules {
-			if rule.MatchString(masked) {
+			if rule.matches(masked) {
 				finding := fmt.Sprintf("%s:%d: %s", location, i+1, rule.label)
 				if !s.redact {
 					finding += fmt.Sprintf(" — %.100s", strip(line))
@@ -127,7 +147,7 @@ func patternSource(root string) string {
 
 // RE2 accepts \< and \> as literals and only finds \b next to ASCII, so these
 // rules would pass every scan without matching.
-var deadBoundary = regexp.MustCompile(`\\[<>]|\\[bB].*[^\x00-\x7f]|[^\x00-\x7f].*\\[bB]`)
+var deadBoundary = regexp.MustCompile(`\\[<>]|\\[bB][^\x00-\x7f]|[^\x00-\x7f]\\[bB]`)
 
 func loadRules(path string) ([]labeledPattern, error) {
 	if path == "" {
@@ -144,10 +164,11 @@ func loadRules(path string) ([]labeledPattern, error) {
 			continue
 		}
 		expr, label, _ := strings.Cut(row, "\t")
+		expr = strip(expr)
 		if deadBoundary.MatchString(expr) {
-			return nil, fmt.Errorf("%s:%d: word boundaries only recognize ASCII. Remove \\b, \\B, \\< or \\>", path, i+1)
+			return nil, fmt.Errorf("%s:%d: word boundaries do not match next to non-ASCII text. Remove \\b, \\B, \\< or \\>", path, i+1)
 		}
-		re, err := regexp.Compile(strip(expr))
+		re, err := regexp.Compile(expr)
 		if err != nil {
 			// The compiler error would print the private pattern.
 			return nil, fmt.Errorf("%s:%d: invalid regular expression", path, i+1)

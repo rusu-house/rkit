@@ -6,5 +6,5 @@ privateな　marketplace
 https://portal.internal　参照
 https://開発.corp/docs
 /Users/がく/docs
-/Users/sample　参照
+/Users/foo＿bar　参照
 C:\Users\अमित\Desktop

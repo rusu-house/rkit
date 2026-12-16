@@ -1,14 +1,14 @@
 [
   [
-    "会社|社内|社外秘|自社|当社|弊社|業務固有|プライベート|(?i:\\bprivate[\\s\\p{Z}]*(?:側|な[\\s\\p{Z}]*marketplace|リポジトリ|repo(?:sitory)?\\b|marketplace\\b|向け)|\\b(?:our company|employees only|internal use only|company[- ]internal)\\b)",
+    "会社|社内|社外秘|自社|当社|弊社|業務固有|プライベート|(?i:\\bprivate\\s*(?:側|な\\s*marketplace|リポジトリ|repo(?:sitory)?\\b|marketplace\\b|向け)|\\b(?:our company|employees only|internal use only|company[- ]internal)\\b)",
     "OSS001 Replace organization-specific wording with concrete requirements."
   ],
   [
-    "(?i)(?:^|[^a-z0-9_./-]|file://)(?:/(?:Users|home)/[\\p{L}\\p{M}\\p{N}_.-]+|[a-z]:[\\\\/]+Users[\\\\/]+[\\p{L}\\p{M}\\p{N}_.-]+)(?:[\\\\/]|$|[\\s\\p{Z}\"<>),:;\\x27\\x60])",
+    "(?i)(?:^|[^a-z0-9_./-]|file://)(?:/(?:Users|home)/[\\p{L}\\p{M}\\p{N}\\p{Pc}.-]+|[a-z]:[\\\\/]+Users[\\\\/]+[\\p{L}\\p{M}\\p{N}\\p{Pc}.-]+)(?:[\\\\/]|$|[\\s\"<>),:;\\x27\\x60])",
     "OSS002 Use a relative path or a home variable instead of an absolute home path."
   ],
   [
-    "(?i)https?://(?:intranet|[\\p{L}\\p{M}\\p{N}_.-]+\\.(?:internal|corp|intranet)|[\\p{L}\\p{M}\\p{N}_-]+\\.slack\\.com/archives|app\\.slack\\.com/client)(?:[/:?#\\s\\p{Z}\"'<>)\\x60]|$)",
+    "(?i)https?://(?:intranet|[\\p{L}\\p{M}\\p{N}\\p{Pc}.-]+\\.(?:internal|corp|intranet)|[\\p{L}\\p{M}\\p{N}\\p{Pc}-]+\\.slack\\.com/archives|app\\.slack\\.com/client)(?:[/:?#\\s\"'<>)\\x60]|$)",
     "OSS003 Replace restricted links with public sources or summarize the relevant details."
   ]
 ]

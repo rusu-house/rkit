@@ -93,7 +93,7 @@ func TestInternalRefs(t *testing.T) {
 	}
 	for _, pattern := range []string{`\b日本語\b`, `\<hidden\>`} {
 		write(t, src, pattern+"\n")
-		if shown := scan(t, root, 1); !strings.Contains(shown, "only recognize ASCII") || strings.Contains(shown, pattern) {
+		if shown := scan(t, root, 1); !strings.Contains(shown, "do not match next to non-ASCII") || strings.Contains(shown, pattern) {
 			t.Error(shown)
 		}
 	}
@@ -116,6 +116,22 @@ func TestInternalRefs(t *testing.T) {
 	shown = scan(t, root, 1)
 	if strings.Count(shown, ": fruit") != 2 || strings.Contains(shown, " — ") {
 		t.Error(shown)
+	}
+}
+
+func TestPatternsMatchJapaneseText(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "patterns.txt")
+	for _, tc := range []struct{ pattern, line string }{
+		{`(?i)\bacme\b|アクメ`, "see acme"},
+		{`(?i)\bacme\b|アクメ`, "アクメ社"},
+		{`(?i)account[_\s-]*id\D{0,20}\d{6,}`, "account　id: " + strings.Repeat("１", 6)},
+		{`　内部`, "　内部"},
+	} {
+		write(t, path, tc.pattern+"\n")
+		rules, err := loadRules(path)
+		if err != nil || !rules[0].matches(tc.line) {
+			t.Errorf("%s did not match %s: %v", tc.pattern, tc.line, err)
+		}
 	}
 }
 
