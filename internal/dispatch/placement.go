@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"rkit/internal/agent"
 	"rkit/internal/config"
+	"rkit/internal/core"
 	"rkit/internal/origin"
 	"rkit/internal/run"
 	"rkit/internal/shell"
@@ -26,7 +27,7 @@ func assetRoot() string {
 		return "."
 	}
 	for p := cwd; ; p = filepath.Dir(p) {
-		if regular(filepath.Join(p, config.Registry)) {
+		if core.IsFile(filepath.Join(p, config.Registry)) {
 			return p
 		}
 		if filepath.Dir(p) == p {
@@ -37,7 +38,7 @@ func assetRoot() string {
 }
 
 func workerEnv(dir string, w object, attempt int64) (bindings, error) {
-	env := bindings{"RKIT_LAYOUT": mode(), "RKIT_RUN_DIR": dir, "RKIT_ROLE": str(w["role"]), "RKIT_WORKER_ID": str(w["name"]), "RKIT_ASSIGNMENT_ID": str(w["assignment_id"]), "RKIT_ATTEMPT": fmt.Sprint(attempt), "RKIT_ROOT": assetRoot()}
+	env := bindings{"RKIT_LAYOUT": mode(), "RKIT_RUN_DIR": dir, "RKIT_ROLE": core.Str(w["role"]), "RKIT_WORKER_ID": core.Str(w["name"]), "RKIT_ASSIGNMENT_ID": core.Str(w["assignment_id"]), "RKIT_ATTEMPT": fmt.Sprint(attempt), "RKIT_ROOT": assetRoot()}
 	path, err := config.Path()
 	if err != nil {
 		return nil, err
@@ -45,13 +46,13 @@ func workerEnv(dir string, w object, attempt int64) (bindings, error) {
 	if path != "" {
 		env["RKIT_CONFIG"] = path
 	}
-	extra, err := worker.PaneEnv(str(w["kind"]), w["private_review_copy"] == true || truth(w["worktree"]))
+	extra, err := worker.PaneEnv(core.Str(w["kind"]), w["private_review_copy"] == true || core.Truth(w["worktree"]))
 	maps.Copy(env, extra)
 	return env, err
 }
 
 func bind(pane, cwd string, env bindings) error {
-	if !folder(cwd) {
+	if !core.IsDir(cwd) {
 		return fmt.Errorf("Working directory not found: %s", cwd)
 	}
 	keys := make([]string, 0, len(env))
@@ -92,7 +93,7 @@ func (s seat) split(pane, direction, ratio string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	id := str(obj(res["pane"])["pane_id"])
+	id := core.Str(core.Obj(res["pane"])["pane_id"])
 	if id == "" {
 		return "", errors.New("Pane split returned no pane ID")
 	}
@@ -101,11 +102,11 @@ func (s seat) split(pane, direction, ratio string) (string, error) {
 
 func geometry(anchor string, ids []string, layout object) (string, string) {
 	rects := map[string]object{}
-	for _, v := range array(layout["panes"]) {
-		p := obj(v)
-		rects[str(p["pane_id"])] = obj(p["rect"])
+	for _, v := range core.Array(layout["panes"]) {
+		p := core.Obj(v)
+		rects[core.Str(p["pane_id"])] = core.Obj(p["rect"])
 	}
-	edge := func(id, k string) int64 { return num(rects[id][k]) }
+	edge := func(id, k string) int64 { return core.Int(rects[id][k], 0) }
 	if !slices.Contains(ids, anchor) {
 		anchor = ids[0]
 		for _, id := range ids[1:] {
@@ -125,12 +126,12 @@ func geometry(anchor string, ids []string, layout object) (string, string) {
 		return anchor, "right"
 	}
 	var root object
-	for _, v := range array(layout["splits"]) {
-		split := obj(v)
+	for _, v := range core.Array(layout["splits"]) {
+		split := core.Obj(v)
 		if root == nil {
 			root = split
 		}
-		if strings.HasSuffix(str(split["id"]), "_root") {
+		if strings.HasSuffix(core.Str(split["id"]), "_root") {
 			root = split
 			break
 		}
@@ -158,7 +159,7 @@ type tab struct {
 func (s seat) splitTab(anchor string, t tab) (string, error) {
 	var ids []string
 	for _, p := range t.panes {
-		if id := str(p["pane_id"]); id != "" {
+		if id := core.Str(p["pane_id"]); id != "" {
 			ids = append(ids, id)
 		}
 	}
@@ -169,7 +170,7 @@ func (s seat) splitTab(anchor string, t tab) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	id, direction := geometry(anchor, ids, obj(row["layout"]))
+	id, direction := geometry(anchor, ids, core.Obj(row["layout"]))
 	return s.split(id, direction, "")
 }
 func (r request) column(s seat) (string, error) {
@@ -180,7 +181,7 @@ func (r request) column(s seat) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	space, first := str(p["workspace_id"]), str(p["tab_id"])
+	space, first := core.Str(p["workspace_id"]), core.Str(p["tab_id"])
 	if space == "" || first == "" {
 		return s.split(r.coordinator, "right", "")
 	}
@@ -193,16 +194,16 @@ func (r request) column(s seat) (string, error) {
 		return "", err
 	}
 	tabs := []tab{{id: first}}
-	for _, v := range array(rows["tabs"]) {
-		t := obj(v)
+	for _, v := range core.Array(rows["tabs"]) {
+		t := core.Obj(v)
 		if t["label"] == "workers" && t["tab_id"] != first {
-			tabs = append(tabs, tab{id: str(t["tab_id"])})
+			tabs = append(tabs, tab{id: core.Str(t["tab_id"])})
 		}
 	}
 	found := false
 	for i, t := range tabs {
-		for _, v := range array(panes["panes"]) {
-			p := obj(v)
+		for _, v := range core.Array(panes["panes"]) {
+			p := core.Obj(v)
 			if p["tab_id"] == t.id {
 				tabs[i].panes = append(tabs[i].panes, p)
 				found = found || i == 0 && p["pane_id"] == r.coordinator
@@ -225,7 +226,7 @@ func (r request) column(s seat) (string, error) {
 		}
 	}
 	created, err := createTab(space, "workers", s.cwd, s.env)
-	if id := str(obj(created["root_pane"])["pane_id"]); id != "" && err == nil {
+	if id := core.Str(core.Obj(created["root_pane"])["pane_id"]); id != "" && err == nil {
 		return id, nil
 	}
 	return s.splitTab(r.coordinator, tabs[0])
@@ -241,22 +242,22 @@ func (r request) shared(s seat, space, label string, data object) (string, strin
 		return "", "", err
 	}
 	var tabs []tab
-	for _, v := range array(data["tabs"]) {
-		saved := obj(v)
-		id := str(saved["tab_id"])
-		_, actual := lookup(array(rows["tabs"]), "tab_id", id)
+	for _, v := range core.Array(data["tabs"]) {
+		saved := core.Obj(v)
+		id := core.Str(saved["tab_id"])
+		_, actual := lookup(core.Array(rows["tabs"]), "tab_id", id)
 		if saved["role"] != label || actual["label"] != label {
 			continue
 		}
 		t := tab{id: id}
-		for _, v := range array(live["panes"]) {
-			p := obj(v)
+		for _, v := range core.Array(live["panes"]) {
+			p := core.Obj(v)
 			if p["tab_id"] != id {
 				continue
 			}
 			t.count++
-			_, recorded := lookup(array(data["panes"]), "pane_id", p["pane_id"])
-			if recorded["purpose"] == "worker" && recorded["tab_id"] == id && (!truth(recorded["terminal_id"]) || recorded["terminal_id"] == p["terminal_id"]) {
+			_, recorded := lookup(core.Array(data["panes"]), "pane_id", p["pane_id"])
+			if recorded["purpose"] == "worker" && recorded["tab_id"] == id && (!core.Truth(recorded["terminal_id"]) || recorded["terminal_id"] == p["terminal_id"]) {
 				t.panes = append(t.panes, p)
 			}
 		}
@@ -295,7 +296,7 @@ func (r request) roles(s seat) (string, error) {
 	if r.role == "reviewer" {
 		label = "review-worker"
 	}
-	space := str(id["workspace_id"])
+	space := core.Str(id["workspace_id"])
 	var pane, tabID string
 	if mode() == "roles" {
 		pane, tabID, err = r.shared(s, space, label, data)
@@ -308,7 +309,7 @@ func (r request) roles(s seat) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		pane, tabID = str(obj(created["root_pane"])["pane_id"]), str(obj(created["tab"])["tab_id"])
+		pane, tabID = core.Str(core.Obj(created["root_pane"])["pane_id"]), core.Str(core.Obj(created["tab"])["tab_id"])
 		if pane == "" || tabID == "" {
 			return "", errors.New("Tab creation did not return both tab and pane IDs")
 		}
@@ -327,14 +328,14 @@ func (r request) roles(s seat) (string, error) {
 }
 
 func (r request) place(repo string, w object, env bindings) error {
-	s := seat{str(w["cwd"]), env}
+	s := seat{core.Str(w["cwd"]), env}
 	useTabs := mode() != "column" && r.split == ""
 	recordPane := func(id string) error {
 		w["pane_id"], w["dispatch_phase"] = id, "pane-created"
 		return run.SetWorker(r.dir, w)
 	}
 	if r.worktree != "" {
-		branch := fallback(r.Get("--worktree-branch"), "wk/"+r.role+"-"+str(w["assignment_id"])[:8])
+		branch := fallback(r.Get("--worktree-branch"), "wk/"+r.role+"-"+core.Str(w["assignment_id"])[:8])
 		base := r.Get("--worktree-base")
 		if r.origin == nil && !useTabs && r.split == "" {
 			pane, err := openWorktree(repo, r.worktree, branch, base)

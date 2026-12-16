@@ -3,6 +3,7 @@ package hooks
 import (
 	"path/filepath"
 	"regexp"
+	"rkit/internal/core"
 	"rkit/internal/shell"
 	"slices"
 	"strconv"
@@ -10,7 +11,6 @@ import (
 	"unicode/utf8"
 )
 
-func clip(text string, n int) string     { r := []rune(text); return string(r[:min(n, len(r))]) }
 func clipTail(text string, n int) string { r := []rune(text); return string(r[max(0, len(r)-n):]) }
 func correction(prompt string) string {
 	text := strings.TrimSpace(prompt)
@@ -18,7 +18,7 @@ func correction(prompt string) string {
 		return ""
 	}
 	line, _, _ := strings.Cut(text, "\n")
-	head := clip(strings.TrimSuffix(line, "\r"), 200)
+	head := core.Clip(strings.TrimSuffix(line, "\r"), 200)
 	question := differenceQuestion.MatchString(head)
 	for _, rule := range corrections {
 		for _, m := range rule.pattern.FindAllStringIndex(head, -1) {

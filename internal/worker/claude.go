@@ -13,14 +13,14 @@ import (
 
 func roleFlags(args []string, role object, fields ...string) []string {
 	for _, k := range fields {
-		if value := str(role[k]); value != "" {
+		if value := core.Str(role[k]); value != "" {
 			args = append(args, "--"+k, value)
 		}
 	}
 	return args
 }
 func (l launch) claude(assignment string) ([]string, error) {
-	declared := str(l.role["settings"])
+	declared := core.Str(l.role["settings"])
 	if l.copy && (l.writer || declared != "") {
 		return nil, errors.New("Review copies require generated read-only settings")
 	}
@@ -40,7 +40,7 @@ func (l launch) claude(assignment string) ([]string, error) {
 	}
 	args := []string{"--settings", path, "--permission-mode", "dontAsk"}
 	servers := object{}
-	channel := truth(l.role["claude_channel"])
+	channel := core.Truth(l.role["claude_channel"])
 	if channel {
 		if assignment == "" {
 			return nil, errors.New("Claude Code Channel requires an assignment ID")
@@ -49,7 +49,7 @@ func (l launch) claude(assignment string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		dir, err := absolute(l.dir)
+		dir, err := core.Absolute(l.dir)
 		if err != nil {
 			return nil, err
 		}
@@ -91,7 +91,7 @@ func validateSettings(path string, write bool) (object, error) {
 	}
 	edit := false
 	for _, key := range []string{"allow", "deny", "ask"} {
-		if !truth(permissions[key]) {
+		if !core.Truth(permissions[key]) {
 			continue
 		}
 		rules, ok := permissions[key].([]any)
@@ -99,7 +99,7 @@ func validateSettings(path string, write bool) (object, error) {
 			return nil, fmt.Errorf("%s: permissions.%s must be a list", label, key)
 		}
 		for _, item := range rules {
-			rule := str(item)
+			rule := core.Str(item)
 			tool, scope, _ := strings.Cut(rule, "(")
 			switch tool {
 			case "Edit", "Write", "MultiEdit":
@@ -111,7 +111,7 @@ func validateSettings(path string, write bool) (object, error) {
 			if strings.HasPrefix(scope, "/") && !strings.HasPrefix(scope, "//") {
 				part, _, _ := strings.Cut(scope[1:], "/")
 				part = strings.TrimRight(part, ")")
-				if part != "" && part != "*" && part != "**" && isDir("/"+part) {
+				if part != "" && part != "*" && part != "**" && core.IsDir("/"+part) {
 					return nil, fmt.Errorf("%s: %s is relative to the settings file. Use // for an absolute path.", label, rule)
 				}
 			}

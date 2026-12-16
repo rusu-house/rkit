@@ -15,23 +15,23 @@ import (
 	"unicode/utf8"
 )
 
-func events(dir string) []obj {
+func events(dir string) []object {
 	data, err := os.ReadFile(filepath.Join(dir, "events.jsonl"))
 	if err != nil || !utf8.Valid(data) {
 		return nil
 	}
-	var list []obj
+	var list []object
 	for _, line := range bytes.Split(data, []byte{'\n'}) {
 		if v, e := core.DecodeJSON(line); e == nil {
-			list = append(list, object(v))
+			list = append(list, core.Obj(v))
 		}
 	}
 	return list
 }
-func ChildrenSettled(s obj) bool {
-	children := object(s["children"])
+func ChildrenSettled(s object) bool {
+	children := core.Obj(s["children"])
 	for _, v := range children {
-		c := object(v)
+		c := core.Obj(v)
 		if !Terminal(c["state"]) && !(c["state"] == "blocked" && c["outcome"] == "done") {
 			return false
 		}
@@ -51,9 +51,9 @@ func (e *elapsed) add(from, to time.Time) {
 	}
 	e.minutes = append(e.minutes, max(0, float64(int64(to.Sub(from).Seconds()))/60))
 }
-func (e elapsed) report(kind string) obj {
+func (e elapsed) report(kind string) object {
 	n := len(e.minutes)
-	result := obj{"count": n + e.open, "median_minutes": nil, "p90_minutes": nil}
+	result := object{"count": n + e.open, "median_minutes": nil, "p90_minutes": nil}
 	if n > 0 {
 		sort.Float64s(e.minutes)
 		result["median_minutes"] = math.Round(5*(e.minutes[(n-1)/2]+e.minutes[n/2])) / 10
@@ -95,7 +95,7 @@ type reportField struct {
 	unverified string
 }
 
-func reportFields(list []reportField) obj {
+func reportFields(list []reportField) object {
 	sort.Slice(list, func(i, j int) bool { return list[i].at.After(list[j].at) })
 	missing, noVerified, noUnverified, notes := 0, 0, 0, []string{}
 	for _, f := range list {
@@ -111,11 +111,11 @@ func reportFields(list []reportField) obj {
 			missing++
 		}
 	}
-	return obj{"reports": len(list), "missing_verified": noVerified, "missing_unverified": noUnverified, "missing_ratio": math.Round(100*float64(missing)/float64(len(list))) / 100, "unverified": notes}
+	return object{"reports": len(list), "missing_verified": noVerified, "missing_unverified": noUnverified, "missing_ratio": math.Round(100*float64(missing)/float64(len(list))) / 100, "unverified": notes}
 }
 
 func (t *tally) inside(v any) bool { return t.since.IsZero() || !ParseTime(v).Before(t.since) }
-func (t *tally) count(r, s obj, log []obj, now time.Time) {
+func (t *tally) count(r, s object, log []object, now time.Time) {
 	if mode(r) == "coordination" {
 		t.coordination++
 		if at := ParseTime(s["updated_at"]); !Terminal(s["state"]) && ChildrenSettled(s) && !at.IsZero() && now.Sub(at) >= 7*24*time.Hour {
@@ -127,15 +127,15 @@ func (t *tally) count(r, s obj, log []obj, now time.Time) {
 			t.silent++
 		}
 	}
-	inbox := array(s["inbox_messages"])
+	inbox := core.Array(s["inbox_messages"])
 	for _, row := range inbox {
-		m := object(row)
+		m := core.Obj(row)
 		if m["sender"] != "worker" || m["kind"] != "question" || !t.inside(m["created_at"]) {
 			continue
 		}
 		var answer time.Time
 		for _, v := range inbox {
-			reply := object(v)
+			reply := core.Obj(v)
 			if id, ok := reply["id"].(string); ok && id == m["answered_by"] {
 				answer = ParseTime(reply["created_at"])
 				break
@@ -144,7 +144,7 @@ func (t *tally) count(r, s obj, log []obj, now time.Time) {
 		t.questions.add(ParseTime(m["created_at"]), answer)
 	}
 	seen := map[[2]string]bool{}
-	var done obj
+	var done object
 	for i, entry := range log {
 		if entry["type"] == "run.transition" {
 			if entry["state"] != "completed" {
@@ -157,24 +157,24 @@ func (t *tally) count(r, s obj, log []obj, now time.Time) {
 			continue
 		}
 		if entry["type"] == "run.transition" && entry["state"] == "completed" {
-			t.observe(object(entry["observation"]))
+			t.observe(core.Obj(entry["observation"]))
 		}
 		if entry["type"] == "session.check" {
-			result := object(entry["result"])
-			if state := str(result["state"]); state == "passed" || state == "failed" {
+			result := core.Obj(entry["result"])
+			if state := core.Str(result["state"]); state == "passed" || state == "failed" {
 				if t.checks == nil {
 					t.checks = map[string]int64{}
 				}
 				t.checks[state]++
-				t.checks["duration_ms"] += number(result["duration_ms"], 0)
+				t.checks["duration_ms"] += core.Int(result["duration_ms"], 0)
 			}
 		}
 		later := log[i+1:]
-		if entry["type"] == "run.transition" && entry["state"] == "blocked" && strings.HasPrefix(str(entry["actor"]), "worker:") {
-			t.workerStop(entry, later, cmp.Or(str(object(s["worker"])["role"]), "worker"))
+		if entry["type"] == "run.transition" && entry["state"] == "blocked" && strings.HasPrefix(core.Str(entry["actor"]), "worker:") {
+			t.workerStop(entry, later, cmp.Or(core.Str(core.Obj(s["worker"])["role"]), "worker"))
 		}
 		if entry["type"] == "watch.stalled" {
-			key := [2]string{str(entry["kind"]), str(entry["since"])}
+			key := [2]string{core.Str(entry["kind"]), core.Str(entry["since"])}
 			if seen[key] {
 				continue
 			}
@@ -199,21 +199,21 @@ func (t *tally) count(r, s obj, log []obj, now time.Time) {
 	}
 	created, completed := ParseTime(r["created_at"]), ParseTime(done["at"])
 	if s["state"] == "completed" && !created.IsZero() && !completed.IsZero() && t.inside(done["at"]) {
-		key := [2]string{mode(r), str(r["kind"])}
+		key := [2]string{mode(r), core.Str(r["kind"])}
 		if t.durations[key] == nil {
 			t.durations[key] = &elapsed{}
 		}
 		t.durations[key].add(created, completed)
 	}
 }
-func (t *tally) workerStop(entry obj, later []obj, role string) {
+func (t *tally) workerStop(entry object, later []object, role string) {
 	outcome, ok := entry["outcome"].(string)
-	summary := str(entry["summary"])
+	summary := core.Str(entry["summary"])
 	if ok || strings.HasPrefix(summary, "worker reported") || strings.HasPrefix(summary, "worker stopped without") {
 		var pickup time.Time
 		for _, event := range later {
-			actor := str(event["actor"])
-			if !strings.HasPrefix(actor, "worker:") && actor != "watcher" && actor != "reaper" && !strings.HasPrefix(str(event["type"]), "watch.") {
+			actor := core.Str(event["actor"])
+			if !strings.HasPrefix(actor, "worker:") && actor != "watcher" && actor != "reaper" && !strings.HasPrefix(core.Str(event["type"]), "watch.") {
 				pickup = ParseTime(event["at"])
 				break
 			}
@@ -222,8 +222,8 @@ func (t *tally) workerStop(entry obj, later []obj, role string) {
 	}
 	if ok {
 		t.outcomes[outcome]++
-		if fields := object(entry["outcome_fields"]); fields != nil {
-			t.fields[role] = append(t.fields[role], reportField{ParseTime(entry["at"]), fields["verified"] == true, str(fields["unverified"])})
+		if fields := core.Obj(entry["outcome_fields"]); fields != nil {
+			t.fields[role] = append(t.fields[role], reportField{ParseTime(entry["at"]), fields["verified"] == true, core.Str(fields["unverified"])})
 		}
 		if outcome == "partial" || outcome == "blocked" {
 			t.stuck++
@@ -239,7 +239,7 @@ type gap struct {
 	minutes    int64
 }
 
-func mergeGaps(list []gap) obj {
+func mergeGaps(list []gap) object {
 	sort.Slice(list, func(i, j int) bool { return list[i].start.Before(list[j].start) })
 	var merged []gap
 	for _, g := range list {
@@ -263,9 +263,9 @@ func mergeGaps(list []gap) obj {
 			total += g.minutes
 		}
 	}
-	return obj{"count": len(merged), "minutes": total}
+	return object{"count": len(merged), "minutes": total}
 }
-func stats(o options) (obj, error) {
+func stats(o options) (object, error) {
 	root, now := o.get("--root", core.StateRoot()), time.Now()
 	var days any
 	t := tally{outcomes: map[string]int{}, stalls: map[string]*elapsed{}, durations: map[[2]string]*elapsed{}, fields: map[string][]reportField{}}
@@ -280,11 +280,11 @@ func stats(o options) (obj, error) {
 	}
 	var tasks taskTotals
 	for _, dir := range runDirs(root) {
-		r, e := readRun(dir)
+		r, e := Spec(dir)
 		if e != nil {
 			continue
 		}
-		s, e := status(dir)
+		s, e := Status(dir)
 		if e != nil {
 			continue
 		}
@@ -314,28 +314,28 @@ func stats(o options) (obj, error) {
 				}
 			}
 		case "component.fired":
-			c, r := str(event["component"]), str(event["rule"])
+			c, r := core.Str(event["component"]), core.Str(event["rule"])
 			if components[c] == nil {
 				components[c] = map[string]map[string]int{}
 			}
 			if components[c][r] == nil {
 				components[c][r] = map[string]int{}
 			}
-			components[c][r][str(event["mode"])]++
+			components[c][r][core.Str(event["mode"])]++
 		}
 	}
-	stalls, durations := obj{}, map[string]obj{}
+	stalls, durations := object{}, map[string]object{}
 	for k, e := range t.stalls {
 		stalls[k] = e.report("stall")
 	}
 	for k, e := range t.durations {
 		if durations[k[0]] == nil {
-			durations[k[0]] = obj{}
+			durations[k[0]] = object{}
 		}
 		durations[k[0]][k[1]] = e.report("duration")
 	}
 	t.outcomes["stuck"], t.outcomes["stuck_with_options_unprompted"] = t.stuck, t.withOptions
-	result := obj{"window_days": days, "runs": obj{"execution": t.execution, "coordination": t.coordination}, "reports": t.reports.report("handoff"), "questions": t.questions.report("handoff"), "outcomes": t.outcomes, "stalls": stalls, "gaps": mergeGaps(gaps), "coordinator_stops": obj{"held": held, "left": left}, "components": components, "durations": durations, "now": obj{"parents_unintegrated_over_7_days": t.unintegrated, "running_silent_over_60_minutes": t.silent}}
+	result := object{"window_days": days, "runs": object{"execution": t.execution, "coordination": t.coordination}, "reports": t.reports.report("handoff"), "questions": t.questions.report("handoff"), "outcomes": t.outcomes, "stalls": stalls, "gaps": mergeGaps(gaps), "coordinator_stops": object{"held": held, "left": left}, "components": components, "durations": durations, "now": object{"parents_unintegrated_over_7_days": t.unintegrated, "running_silent_over_60_minutes": t.silent}}
 	if tasks.total > 0 {
 		result["tasks"] = tasks.report()
 	}
@@ -346,7 +346,7 @@ func stats(o options) (obj, error) {
 		result["verification"] = t.checks
 	}
 	if len(t.fields) > 0 {
-		fields := obj{}
+		fields := object{}
 		for role, list := range t.fields {
 			fields[role] = reportFields(list)
 		}

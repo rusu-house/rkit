@@ -128,6 +128,11 @@ func AppendEvent(dir, kind, actor string, fields map[string]any, mode os.FileMod
 	return AppendJSON(filepath.Join(dir, "events.jsonl"), entry, mode)
 }
 
+// ComponentFired records an enforcement decision for later measurement.
+func ComponentFired(component, rule, target, mode string) {
+	_ = AppendEvent(StateRoot(), "component.fired", "hook", map[string]any{"component": component, "rule": rule, "target": Sanitize(target, 120), "mode": mode}, 0600)
+}
+
 func DecodeJSON(data []byte) (any, error) {
 	if !utf8.Valid(data) {
 		return nil, errors.New("invalid UTF-8")

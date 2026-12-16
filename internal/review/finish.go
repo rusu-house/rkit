@@ -20,7 +20,7 @@ func paneText(pane string) (string, error) {
 		return "", fmt.Errorf("Timed out reading pane %s", pane)
 	}
 	if e, ok := err.(*exec.ExitError); ok {
-		return "", fmt.Errorf("Cannot read pane %s: %s", pane, clip(strings.TrimSpace(string(e.Stderr)), 200))
+		return "", fmt.Errorf("Cannot read pane %s: %s", pane, core.Clip(strings.TrimSpace(string(e.Stderr)), 200))
 	}
 	return strings.ToValidUTF8(string(b), "�"), err
 }
@@ -32,7 +32,7 @@ func (r reviewRun) saveReport(a args.Args) error {
 	case a.Has("--file"):
 		text, err = readText(a.Get("--file"))
 	case a.Has("--from-pane"):
-		pane := str(obj(read(r.dir, "status.json")["worker"])["pane_id"])
+		pane := core.Str(core.Obj(read(r.dir, "status.json")["worker"])["pane_id"])
 		if pane == "" {
 			return refuse("No worker pane recorded. Pass the report with --file.")
 		}
@@ -47,7 +47,7 @@ func (r reviewRun) saveReport(a args.Args) error {
 			return err
 		}
 	}
-	if !regular(path) {
+	if !core.IsFile(path) {
 		return refuse("Missing report.md. Use --from-pane or --file.")
 	}
 	return nil
@@ -77,7 +77,7 @@ func (r reviewRun) finish(a args.Args) error {
 		}
 		evidence = append(evidence, "report.md")
 	} else if r.trigger["type"] == "local.review" {
-		status, err := core.Object(filepath.Join(r.dir, "status.json"))
+		status, err := run.Status(r.dir)
 		if err != nil {
 			return err
 		}
@@ -96,7 +96,7 @@ func (r reviewRun) finish(a args.Args) error {
 		reasons := r.project(r.buildFor(nil), "").blockers()
 		for _, reason := range reasons {
 			if unverified == "" || reason.Code == "open-must-fix" {
-				emit(object{"run_dir": r.dir, "would_stop": reasons}, true)
+				core.PrintJSON(object{"run_dir": r.dir, "would_stop": reasons}, true)
 				return refusal(explain(r.dir, reasons))
 			}
 		}
@@ -118,10 +118,10 @@ func (r reviewRun) finish(a args.Args) error {
 	if err != nil {
 		return err
 	}
-	emit(result, false)
+	core.PrintJSON(result, false)
 	if head, ok := result["reviewed_head"].(string); ok {
 		if err := r.saveCoverage(nil, head); err != nil {
-			return refuse("Review closed but could not record HEAD %s. Retry finish before landing: %s", clip(head, 12), core.Sanitize(err.Error(), 300))
+			return refuse("Review closed but could not record HEAD %s. Retry finish before landing: %s", core.Clip(head, 12), core.Sanitize(err.Error(), 300))
 		}
 	}
 	return nil

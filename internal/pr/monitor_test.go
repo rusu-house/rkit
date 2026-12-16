@@ -10,7 +10,6 @@ import (
 	"rkit/internal/args"
 	"rkit/internal/core"
 	"rkit/internal/dispatch"
-	"rkit/internal/run"
 	"rkit/internal/shell"
 )
 
@@ -60,7 +59,7 @@ func TestPushTarget(t *testing.T) {
 }
 
 func TestSessionOwnership(t *testing.T) {
-	root := run.Resolve(t.TempDir())
+	root := core.RealPath(t.TempDir())
 	p := project{root: root, common: "common", key: "origin", cache: map[string]string{root: "common", root + "-elsewhere": "other"}}
 	recover := recovery{now: time.Now(), startup: true, session: "mine", project: func() project { return p }}
 	for _, tc := range []struct {
@@ -128,7 +127,7 @@ func TestMonitorAcknowledgesAfterDelivery(t *testing.T) {
 	if err != nil || event["event"] != "unreplied-threads" {
 		t.Fatalf("%v: %v", event, err)
 	}
-	if !strings.Contains(compact(event), `"timeout":540.0`) {
+	if !strings.Contains(core.Compact(event), `"timeout":540.0`) {
 		t.Fatalf("watch options lost precision: %v", event)
 	}
 	before, err := newWatcher(p, opts)

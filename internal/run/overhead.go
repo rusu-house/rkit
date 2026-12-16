@@ -2,6 +2,7 @@ package run
 
 import (
 	"math"
+	"rkit/internal/core"
 	"sort"
 	"strings"
 	"time"
@@ -23,13 +24,13 @@ func MeasureOverhead(root string, since time.Time) Overhead {
 	var startup, merge []float64
 	now := time.Now()
 	for _, dir := range runDirs(root) {
-		r, err := readRun(dir)
+		r, err := Spec(dir)
 		created := ParseTime(r["created_at"])
 		if err != nil || mode(r) != "execution" || created.Before(since) || created.After(now) {
 			continue
 		}
-		s, err := status(dir)
-		if err != nil || !plannedRoles[str(object(s["worker"])["role"])] {
+		s, err := Status(dir)
+		if err != nil || !plannedRoles[core.Str(core.Obj(s["worker"])["role"])] {
 			continue
 		}
 		launch, own := runOverhead(created, events(dir))
@@ -43,7 +44,7 @@ func MeasureOverhead(root string, since time.Time) Overhead {
 	return Overhead{Startup: medianSeconds(startup), Merge: medianSeconds(merge), StartupSamples: len(startup), MergeSamples: len(merge)}
 }
 
-func runOverhead(created time.Time, log []obj) (startup, merge float64) {
+func runOverhead(created time.Time, log []object) (startup, merge float64) {
 	startup, integration := -1.0, -1.0
 	var dispatched, reported time.Time
 	assigned := false
@@ -57,11 +58,11 @@ func runOverhead(created time.Time, log []obj) (startup, merge float64) {
 			if dispatched.IsZero() {
 				dispatched = at
 			}
-			if !assigned && object(e["worker"])["dispatch_phase"] == "assigned" {
+			if !assigned && core.Obj(e["worker"])["dispatch_phase"] == "assigned" {
 				assigned = true
 				startup = elapsedSeconds(dispatched, at)
 			}
-		case e["type"] == "run.transition" && strings.HasPrefix(str(e["actor"]), "worker:"):
+		case e["type"] == "run.transition" && strings.HasPrefix(core.Str(e["actor"]), "worker:"):
 			reported = time.Time{}
 			if e["state"] == "blocked" && e["outcome"] == "done" {
 				reported = at

@@ -81,10 +81,10 @@ func (o offer) answer(req object) object {
 		return nil
 	}
 	response := object{"jsonrpc": "2.0", "id": id}
-	params := obj(req["params"])
+	params := core.Obj(req["params"])
 	switch req["method"] {
 	case "initialize":
-		version := str(params["protocolVersion"])
+		version := core.Str(params["protocolVersion"])
 		if version != "2025-03-26" && version != "2025-06-18" {
 			version = "2025-11-25"
 		}
@@ -96,7 +96,7 @@ func (o offer) answer(req object) object {
 	case "tools/call":
 		var ok bool
 		var text string
-		args := obj(params["arguments"])
+		args := core.Obj(params["arguments"])
 		switch {
 		case params["name"] == "gh_read" && o.gh != "":
 			ok, text = o.read(args)
@@ -127,7 +127,7 @@ func (o offer) serve(input io.Reader, output io.Writer) error {
 			return errors.New("stream did not contain valid UTF-8")
 		}
 		if v, e := core.DecodeJSON(data); e == nil {
-			if response := o.answer(obj(v)); response != nil {
+			if response := o.answer(core.Obj(v)); response != nil {
 				b, e := core.EncodeJSON(response, false)
 				if e != nil {
 					return e

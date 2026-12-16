@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"time"
 
+	"rkit/internal/core"
 	"rkit/internal/run"
 	"rkit/internal/shell"
 )
@@ -20,24 +21,24 @@ func body(messages []object) []object {
 
 func (item observed) entry(now time.Time) object {
 	s := item.status
-	w, stall := obj(s["worker"]), obj(s["stalled"])
-	state := str(s["state"])
+	w, stall := core.Obj(s["worker"]), core.Obj(s["stalled"])
+	state := core.Str(s["state"])
 	entry := object{"run_dir": item.dir, "worker": w["name"], "role": w["role"], "state": state, "summary": s["summary"]}
 	if w["executor"] == "native" {
 		entry["executor"], entry["worker"], entry["checkout"] = w["executor"], w["kind"], w["cwd"]
 	}
 	if item.Active {
 		entry["quiet_minutes"] = nil
-		if at, err := time.Parse(time.RFC3339Nano, str(s["heartbeat_at"])); err == nil {
+		if at, err := time.Parse(time.RFC3339Nano, core.Str(s["heartbeat_at"])); err == nil {
 			entry["quiet_minutes"] = max(0, int64(now.Sub(at)/time.Minute))
 		}
 	} else {
 		outcome := ""
-		if result := obj(s["outcome"]); state == "blocked" && result["key"] == run.OutcomeKey(s) {
-			outcome = str(result["value"])
+		if result := core.Obj(s["outcome"]); state == "blocked" && result["key"] == run.OutcomeKey(s) {
+			outcome = core.Str(result["value"])
 		}
 		entry["outcome"], entry["next_action"] = outcome, s["next_action"]
-		if path := filepath.Join(item.dir, "report.md"); regular(path) {
+		if path := filepath.Join(item.dir, "report.md"); core.IsFile(path) {
 			entry["report"] = path
 		}
 	}
@@ -61,21 +62,21 @@ func (item observed) entry(now time.Time) object {
 
 func parentNews(dir string) (object, object) {
 	s, err := run.ReadStatus(dir)
-	stall := obj(s["stalled"])
-	if err != nil || s["stalled"] == nil || reflect.DeepEqual(obj(s["coordinator_seen"])["stalled"], stall["mark"]) {
+	stall := core.Obj(s["stalled"])
+	if err != nil || s["stalled"] == nil || reflect.DeepEqual(core.Obj(s["coordinator_seen"])["stalled"], stall["mark"]) {
 		return nil, nil
 	}
 	exe, _ := quotedExe()
 	action := "done"
 	note := "every child has settled: accept what is still only reported, integrate, verify the parent's acceptance criteria, then"
-	for _, child := range obj(s["children"]) {
-		if has(str(obj(child)["state"]), "failed", "cancelled") {
+	for _, child := range core.Obj(s["children"]) {
+		if has(core.Str(core.Obj(child)["state"]), "failed", "cancelled") {
 			action = "cancel"
 			note = "a child failed or was cancelled, so the parent cannot complete as it is: reopen or replace that child, or give the parent up"
 			break
 		}
 	}
-	next := fmt.Sprintf("%s: %s session %s %s '...' --expected-revision %s", note, fallback(exe, "rkit"), action, shell.Quote(dir), compact(s["revision"]))
+	next := fmt.Sprintf("%s: %s session %s %s '...' --expected-revision %s", note, fallback(exe, "rkit"), action, shell.Quote(dir), core.Compact(s["revision"]))
 	return object{"run_dir": dir, "role": "coordination", "state": s["state"], "summary": s["summary"], "next_action": s["next_action"], "stalled": object{"kind": stall["kind"], "since": stall["since"]}, "next": []string{next}}, object{"stalled": stall["mark"]}
 }
 
@@ -84,32 +85,32 @@ func (item observed) hints(outcome any) []string {
 	exe = fallback(exe, "rkit")
 	dir := shell.Quote(item.dir)
 	s := item.status
-	w := obj(s["worker"])
-	state, stall := str(s["state"]), str(obj(s["stalled"])["kind"])
-	revision := compact(s["revision"])
-	assignment := str(w["assignment_id"])
+	w := core.Obj(s["worker"])
+	state, stall := core.Str(s["state"]), core.Str(core.Obj(s["stalled"])["kind"])
+	revision := core.Compact(s["revision"])
+	assignment := core.Str(w["assignment_id"])
 	if w["executor"] == "native" {
 		if state != "blocked" {
 			return nil
 		}
-		if truth(w["report_sha256"]) {
-			return []string{str(s["next_action"])}
+		if core.Truth(w["report_sha256"]) {
+			return []string{core.Str(s["next_action"])}
 		}
-		if truth(w["from_assignment"]) || truth(w["task_class"]) {
+		if core.Truth(w["from_assignment"]) || core.Truth(w["task_class"]) {
 			return []string{"Inspect the checkout before repeating the original worker exec command, including --from or --task-class. Add --retry for a failed implementation."}
 		}
 		flag := ""
 		if w["write"] == true {
 			flag = " --retry"
 		}
-		return []string{fmt.Sprintf("Inspect the failure and checkout before retrying in a fresh copy: %s worker exec %s --role %s --kind %s%s", exe, dir, shell.Quote(str(w["role"])), shell.Quote(str(w["kind"])), flag)}
+		return []string{fmt.Sprintf("Inspect the failure and checkout before retrying in a fresh copy: %s worker exec %s --role %s --kind %s%s", exe, dir, shell.Quote(core.Str(w["role"])), shell.Quote(core.Str(w["kind"])), flag)}
 	}
 	var next []string
 	for _, q := range item.Questions {
-		next = append(next, fmt.Sprintf("answer the question: %s inbox %s reply --message %s --key UNIQUE --body '...'", exe, dir, str(q["id"])))
+		next = append(next, fmt.Sprintf("answer the question: %s inbox %s reply --message %s --key UNIQUE --body '...'", exe, dir, core.Str(q["id"])))
 	}
 	if stall == "silent" {
-		next = append(next, fmt.Sprintf("the worker has been quiet: read its pane with herdr agent read %s --source recent-unwrapped --lines 40, then answer what it waits on or cancel the session", str(w["name"])))
+		next = append(next, fmt.Sprintf("the worker has been quiet: read its pane with herdr agent read %s --source recent-unwrapped --lines 40, then answer what it waits on or cancel the session", core.Str(w["name"])))
 	}
 	dispatch := fmt.Sprintf("%s worker start %s --role %s", exe, dir, fallback(w["role"], "ROLE"))
 	follow := fmt.Sprintf("%s worker follow-up %s --brief '...' --expected-revision %s --expected-assignment %s --wake", exe, dir, revision, assignment)

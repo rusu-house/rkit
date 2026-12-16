@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"rkit/internal/core"
 	"slices"
 	"strings"
 	"testing"
@@ -12,7 +13,7 @@ import (
 
 func TestDocumentReferences(t *testing.T) {
 	headings := anchors("# 配布\n## `make check` と Run [here](x.md)!\n~~~\n# 隠す\n~~~\n## 配布\n## _Setup_ と **太字** と snake_case\n## `_init_`\n")
-	if got := sortedKeys(headings); !slices.Equal(got, []string{"_init_", "make-check-と-run-here", "setup-と-太字-と-snake_case", "配布", "配布-1"}) {
+	if got := core.SortedKeys(headings); !slices.Equal(got, []string{"_init_", "make-check-と-run-here", "setup-と-太字-と-snake_case", "配布", "配布-1"}) {
 		t.Fatal(got)
 	}
 	d := docIndex{paths: map[string]bool{"docs/setup.md": true}, dirs: map[string]bool{}, headings: map[string]map[string]bool{"docs/setup.md": headings}, checks: []string{"check-code"}, cli: []string{"install"}, make: []string{"check"}}

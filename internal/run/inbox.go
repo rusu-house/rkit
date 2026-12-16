@@ -66,7 +66,7 @@ func inbox(args []string) (any, error) {
 		}
 		c.owner = core.CallerSession()
 	}
-	return executeInbox(Resolve(path), cmd, c, o)
+	return executeInbox(core.RealPath(path), cmd, c, o)
 }
 
 func parseInbox(cmd string, args []string) (options, error) {
@@ -87,15 +87,15 @@ func parseInbox(cmd string, args []string) (options, error) {
 	return o, nil
 }
 
-func assertWorker(s obj) error {
-	w := object(s["worker"])
-	if !truth(w) {
+func assertWorker(s object) error {
+	w := core.Obj(s["worker"])
+	if !core.Truth(w) {
 		return nil
 	}
 	for _, pair := range [][2]string{{"name", "RKIT_WORKER_ID"}, {"pane_id", "HERDR_PANE_ID"}, {"assignment_id", "RKIT_ASSIGNMENT_ID"}} {
 		key, value := pair[0], os.Getenv(pair[1])
-		if truth(w[key]) && value != "" && w[key] != value {
-			return fmt.Errorf("stale worker %s: expected %s, observed %s", key, str(w[key]), value)
+		if core.Truth(w[key]) && value != "" && w[key] != value {
+			return fmt.Errorf("stale worker %s: expected %s, observed %s", key, core.Str(w[key]), value)
 		}
 	}
 	if raw := os.Getenv("RKIT_ATTEMPT"); raw != "" {
@@ -109,21 +109,21 @@ func assertWorker(s obj) error {
 	}
 	return nil
 }
-func bound(s obj, session string) bool {
-	id, workerSession := object(s["worker"])["assignment_id"], object(s["worker_session"])
-	return !truth(id) || (session != "" && reflect.DeepEqual(workerSession["assignment_id"], id) && workerSession["session_id"] == session)
+func bound(s object, session string) bool {
+	id, workerSession := core.Obj(s["worker"])["assignment_id"], core.Obj(s["worker_session"])
+	return !core.Truth(id) || (session != "" && reflect.DeepEqual(workerSession["assignment_id"], id) && workerSession["session_id"] == session)
 }
-func (c caller) authorize(dir string, r, s obj) (string, error) {
+func (c caller) authorize(dir string, r, s object) (string, error) {
 	assigned := os.Getenv("RKIT_RUN_DIR")
-	w := object(s["worker"])
+	w := core.Obj(s["worker"])
 	if c.side == "worker" {
-		if assigned != "" && Resolve(assigned) != dir {
+		if assigned != "" && core.RealPath(assigned) != dir {
 			return "", errors.New("this worker is assigned to a different session")
 		}
 		if err := assertWorker(s); err != nil {
 			return "", err
 		}
-		if !truth(w["assignment_id"]) || !bound(s, c.session) {
+		if !core.Truth(w["assignment_id"]) || !bound(s, c.session) {
 			return "", errors.New("session is not bound to the current assignment")
 		}
 		return c.session, nil
@@ -136,30 +136,30 @@ func (c caller) authorize(dir string, r, s obj) (string, error) {
 		return "", err
 	}
 	if parent != "" {
-		r, err = readRun(parent)
+		r, err = Spec(parent)
 		if err != nil {
 			return "", err
 		}
 	}
-	coord := object(r["coordinator"])
-	if object(r["trigger"])["session_origin"] == true {
+	coord := core.Obj(r["coordinator"])
+	if core.Obj(r["trigger"])["session_origin"] == true {
 		if c.owner != "" && c.pane != "" && coord["session_id"] == c.owner {
 			return c.owner, nil
 		}
 		return "", errors.New("Coordinator conversation does not match this work session")
 	}
-	pane := str(coord["pane_id"])
-	if truth(w["coordinator_pane"]) {
-		pane = str(w["coordinator_pane"])
+	pane := core.Str(coord["pane_id"])
+	if core.Truth(w["coordinator_pane"]) {
+		pane = core.Str(w["coordinator_pane"])
 	}
 	if pane == "" {
 		return "local-coordinator", nil
 	}
 	// The current dispatcher may differ from the session creator. Only
 	// a verified conversation can follow the assignment across panes.
-	owner := str(w["coordinator_session"])
+	owner := core.Str(w["coordinator_session"])
 	if owner == "" {
-		owner = str(coord["session_id"])
+		owner = core.Str(coord["session_id"])
 	}
 	if c.pane != "" && owner != "" {
 		if c.owner != owner {
@@ -176,38 +176,38 @@ func (c caller) authorize(dir string, r, s obj) (string, error) {
 	return pane, nil
 }
 
-func received(s obj, side string) []obj {
-	var items []obj
-	for _, v := range array(s["inbox_messages"]) {
-		m := object(v)
+func received(s object, side string) []object {
+	var items []object
+	for _, v := range core.Array(s["inbox_messages"]) {
+		m := core.Obj(v)
 		if m != nil && m["sender"] != side && (side == "coordinator" || SameAssignment(s, m)) {
 			items = append(items, m)
 		}
 	}
-	request := object(s["followup_request"])
+	request := core.Obj(s["followup_request"])
 	if side == "worker" && request["delivery"] == "inbox" && (s["state"] == "waiting" || request["outcome"] == "received") {
 		items = append(items, request)
 	}
 	return items
 }
-func view(m obj) obj {
+func view(m object) object {
 	if m["delivery"] == "inbox" {
-		return obj{"id": m["token"], "sender": "coordinator", "kind": "followup", "body": m["brief"], "created_at": m["requested_at"], "acked": m["outcome"] == "received", "archive": m["archive"]}
+		return object{"id": m["token"], "sender": "coordinator", "kind": "followup", "body": m["brief"], "created_at": m["requested_at"], "acked": m["outcome"] == "received", "archive": m["archive"]}
 	}
 	result := maps.Clone(m)
 	delete(result, "receipt")
 	return result
 }
-func list(dir string, c caller) ([]obj, error) {
-	r, err := readRun(dir)
+func list(dir string, c caller) ([]object, error) {
+	r, err := Spec(dir)
 	if err != nil {
 		return nil, err
 	}
-	s, err := status(dir)
+	s, err := Status(dir)
 	if err != nil {
 		return nil, err
 	}
-	items := []obj{}
+	items := []object{}
 	if mode(r) == "execution" {
 		if _, err := c.authorize(dir, r, s); err != nil {
 			return nil, err
@@ -225,10 +225,10 @@ func list(dir string, c caller) ([]obj, error) {
 	if _, err := c.authorize(dir, r, nil); err != nil {
 		return nil, err
 	}
-	children := object(s["children"])
-	for _, id := range sorted(children) {
-		path := str(object(children[id])["run_dir"])
-		child, err := readRun(path)
+	children := core.Obj(s["children"])
+	for _, id := range core.SortedKeys(children) {
+		path := core.Str(core.Obj(children[id])["run_dir"])
+		child, err := Spec(path)
 		if err != nil {
 			return nil, err
 		}
@@ -245,7 +245,7 @@ func list(dir string, c caller) ([]obj, error) {
 		}
 		items = append(items, entries...)
 	}
-	sort.SliceStable(items, func(i, j int) bool { return str(items[i]["created_at"]) < str(items[j]["created_at"]) })
+	sort.SliceStable(items, func(i, j int) bool { return core.Str(items[i]["created_at"]) < core.Str(items[j]["created_at"]) })
 	return items, nil
 }
 
@@ -253,7 +253,7 @@ func executeInbox(dir, cmd string, c caller, o options) (any, error) {
 	if cmd == "list" {
 		return list(dir, c)
 	}
-	r, err := readRun(dir)
+	r, err := Spec(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -303,11 +303,11 @@ func inboxLocked(dir, parent, cmd string, c caller, o options) (result any, adde
 		return
 	}
 	defer guard.Close()
-	s, err := status(dir)
+	s, err := Status(dir)
 	if err != nil {
 		return
 	}
-	r, err := readRun(dir)
+	r, err := Spec(dir)
 	if err != nil {
 		return
 	}
@@ -318,7 +318,7 @@ func inboxLocked(dir, parent, cmd string, c caller, o options) (result any, adde
 	before := rev(s)
 	switch cmd {
 	case "send", "reply":
-		if !truth(object(s["worker"])["assignment_id"]) {
+		if !core.Truth(core.Obj(s["worker"])["assignment_id"]) {
 			err = errors.New("messages require a current worker assignment")
 			return
 		}
@@ -364,28 +364,28 @@ func spaced(items any) string {
 	}
 	return result.String()
 }
-func Store(s obj, side, kind, key, body, replyTo string) (obj, bool, error) {
+func Store(s object, side, kind, key, body, replyTo string) (object, bool, error) {
 	if key == "" || len(key) > 128 {
 		return nil, false, errors.New("message key must contain 1 to 128 UTF-8 bytes")
 	}
 	if strings.TrimSpace(body) == "" || len(body) > 4096 {
 		return nil, false, errors.New("message body must contain 1 to 4096 UTF-8 bytes")
 	}
-	item := obj{"sender": side, "kind": kind, "key": key, "body": body, "reply_to": replyTo, "attempt": s["attempt"], "assignment_id": object(s["worker"])["assignment_id"]}
+	item := object{"sender": side, "kind": kind, "key": key, "body": body, "reply_to": replyTo, "attempt": s["attempt"], "assignment_id": core.Obj(s["worker"])["assignment_id"]}
 	items, ok := s["inbox_messages"].([]any)
 	if _, exists := s["inbox_messages"]; exists && !ok {
 		return nil, false, errors.New("invalid inbox")
 	}
-	var original obj
+	var original object
 	for _, v := range items {
-		m := object(v)
+		m := core.Obj(v)
 		if m["sender"] == side && m["key"] == key && SameAssignment(s, m) {
 			for field, value := range item {
 				if old, ok := m[field]; ok && reflect.DeepEqual(old, value) {
 					continue
 				}
 				if field == "body" && kind == "question" && strings.HasPrefix(key, "hook:question:") {
-					old, e := core.DecodeJSON([]byte(str(m[field])))
+					old, e := core.DecodeJSON([]byte(core.Str(m[field])))
 					next, f := core.DecodeJSON([]byte(body))
 					if e == nil && f == nil && reflect.DeepEqual(old, next) {
 						continue
@@ -406,7 +406,7 @@ func Store(s obj, side, kind, key, body, replyTo string) (obj, bool, error) {
 		if original["sender"] == side || original["kind"] != "question" || !SameAssignment(s, original) {
 			return nil, false, errors.New("reply must address a question from the current assignment")
 		}
-		if truth(original["answered_by"]) {
+		if core.Truth(original["answered_by"]) {
 			return nil, false, errors.New("question already has an answer")
 		}
 	}
@@ -425,21 +425,21 @@ func Store(s obj, side, kind, key, body, replyTo string) (obj, bool, error) {
 	return view(item), true, nil
 }
 
-func receive(s obj, c caller, parent, cmd string, o options) (any, bool, error) {
+func receive(s object, c caller, parent, cmd string, o options) (any, bool, error) {
 	now := time.Now()
 	requested := o.text("--message")
-	result := []obj{}
+	result := []object{}
 	for _, m := range received(s, c.side) {
 		follow := m["delivery"] == "inbox"
-		id := str(m["id"])
+		id := core.Str(m["id"])
 		if follow {
-			id = str(m["token"])
+			id = core.Str(m["token"])
 		}
 		if requested != id && (cmd == "ack" || requested != "") {
 			continue
 		}
-		receipt := object(m["receipt"])
-		acked := truth(m["acked"]) || m["outcome"] == "received"
+		receipt := core.Obj(m["receipt"])
+		acked := core.Truth(m["acked"]) || m["outcome"] == "received"
 		expiry := ParseTime(receipt["expires_at"])
 		if cmd == "ack" {
 			if receipt["principal"] != c.recipient || receipt["token"] != o.text("--token") {
@@ -465,7 +465,7 @@ func receive(s obj, c caller, parent, cmd string, o options) (any, bool, error) 
 		if acked {
 			continue
 		}
-		if receipt["principal"] == c.recipient && truth(receipt["expires_at"]) && expiry.IsZero() {
+		if receipt["principal"] == c.recipient && core.Truth(receipt["expires_at"]) && expiry.IsZero() {
 			return nil, false, errors.New("invalid receipt expiry")
 		}
 		if receipt["principal"] != c.recipient || !expiry.After(now) {
@@ -473,7 +473,7 @@ func receive(s obj, c caller, parent, cmd string, o options) (any, bool, error) 
 			if err != nil {
 				return nil, false, err
 			}
-			receipt = obj{"principal": c.recipient, "token": token, "expires_at": stamp(now.Add(time.Minute))}
+			receipt = object{"principal": c.recipient, "token": token, "expires_at": stamp(now.Add(time.Minute))}
 			m["receipt"] = receipt
 		}
 		entry := view(m)
@@ -488,16 +488,16 @@ func receive(s obj, c caller, parent, cmd string, o options) (any, bool, error) 
 	}
 	return result, false, nil
 }
-func acceptFollowup(s, m obj, parent string, c caller) error {
+func acceptFollowup(s, m object, parent string, c caller) error {
 	if m["session_id"] != c.session || s["state"] != "waiting" {
 		return errors.New("additional request does not match this waiting session")
 	}
 	if parent != "" {
-		p, err := status(parent)
+		p, err := Status(parent)
 		if err != nil {
 			return err
 		}
-		if !slices.Contains(states, str(p["state"])) || Terminal(p["state"]) {
+		if !slices.Contains(states, core.Str(p["state"])) || Terminal(p["state"]) {
 			return errors.New("parent session must be active to receive an additional request")
 		}
 	}

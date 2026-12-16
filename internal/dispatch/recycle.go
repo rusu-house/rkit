@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"rkit/internal/core"
 	"rkit/internal/run"
 	"slices"
 	"strings"
@@ -19,8 +20,8 @@ func (r request) recycle(s seat, tabs []tab) (string, string) {
 	panes := map[string]object{}
 	for _, tab := range tabs {
 		for _, p := range tab.panes {
-			if truth(p["agent"]) && p["pane_id"] != r.coordinator {
-				panes[str(p["pane_id"])] = p
+			if core.Truth(p["agent"]) && p["pane_id"] != r.coordinator {
+				panes[core.Str(p["pane_id"])] = p
 			}
 		}
 	}
@@ -31,12 +32,12 @@ func (r request) recycle(s seat, tabs []tab) (string, string) {
 	claimed := map[string]bool{}
 	var released []candidate
 	for _, dir := range dirs {
-		st, err := status(dir)
+		st, err := run.Status(dir)
 		if err != nil {
 			continue
 		}
-		w := obj(st["worker"])
-		id, name := str(w["pane_id"]), str(w["name"])
+		w := core.Obj(st["worker"])
+		id, name := core.Str(w["pane_id"]), core.Str(w["name"])
 		p := panes[id]
 		if p == nil {
 			continue
@@ -45,8 +46,8 @@ func (r request) recycle(s seat, tabs []tab) (string, string) {
 			claimed[id] = true
 			continue
 		}
-		if run.ContextReleased(st) && regular(filepath.Join(dir, "report.md")) && has(str(p["agent_status"]), "idle", "done") && has(str(w["coordinator_pane"]), "", r.coordinator) && (name == "" || p["display_agent"] == nil || p["display_agent"] == "wk:"+name) {
-			released = append(released, candidate{str(st["updated_at"]), id, name})
+		if run.ContextReleased(st) && core.IsFile(filepath.Join(dir, "report.md")) && has(core.Str(p["agent_status"]), "idle", "done") && has(core.Str(w["coordinator_pane"]), "", r.coordinator) && (name == "" || p["display_agent"] == nil || p["display_agent"] == "wk:"+name) {
+			released = append(released, candidate{core.Str(st["updated_at"]), id, name})
 		}
 	}
 	slices.SortFunc(released, func(a, b candidate) int {
@@ -63,7 +64,7 @@ func (r request) recycle(s seat, tabs []tab) (string, string) {
 			continue
 		}
 		if c.reuse(dirs, r.coordinator, s) {
-			return c.pane, str(panes[c.pane]["tab_id"])
+			return c.pane, core.Str(panes[c.pane]["tab_id"])
 		}
 		break
 	}
@@ -73,11 +74,11 @@ func (c candidate) reuse(dirs []string, coordinator string, s seat) bool {
 	var before object
 	var dir string
 	for _, path := range dirs {
-		st, err := status(path)
+		st, err := run.Status(path)
 		if err != nil {
 			return false
 		}
-		w := obj(st["worker"])
+		w := core.Obj(st["worker"])
 		if w["pane_id"] == c.pane && w["name"] == c.name && run.ContextReleased(st) {
 			if before != nil {
 				return false
@@ -96,7 +97,7 @@ func (c candidate) reuse(dirs []string, coordinator string, s seat) bool {
 		defer guard.Close()
 	}
 	unchanged := func() bool {
-		now, err := status(dir)
+		now, err := run.Status(dir)
 		for _, k := range []string{"coordinator_seen", "stalled"} {
 			delete(now, k)
 			delete(before, k)
@@ -106,7 +107,7 @@ func (c candidate) reuse(dirs []string, coordinator string, s seat) bool {
 	if !unchanged() {
 		return false
 	}
-	w := obj(before["worker"])
+	w := core.Obj(before["worker"])
 	terminal := recordedTerminal(w)
 	if terminal == "" || w["coordinator_pane"] != coordinator {
 		return false
@@ -115,7 +116,7 @@ func (c candidate) reuse(dirs []string, coordinator string, s seat) bool {
 		return false
 	}
 	a, err := get("agent", c.name)
-	if err != nil || a["name"] != c.name || a["pane_id"] != c.pane || a["terminal_id"] != terminal || !has(str(a["agent_status"]), "idle", "done") {
+	if err != nil || a["name"] != c.name || a["pane_id"] != c.pane || a["terminal_id"] != terminal || !has(core.Str(a["agent_status"]), "idle", "done") {
 		return false
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "report.md"))

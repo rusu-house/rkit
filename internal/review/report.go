@@ -3,6 +3,7 @@ package review
 import (
 	"fmt"
 	"regexp"
+	"rkit/internal/core"
 	"strconv"
 	"strings"
 	"unicode"
@@ -28,16 +29,6 @@ var (
 	location       = regexp.MustCompile(`[A-Za-z0-9_./-]+\.[A-Za-z0-9]+:\d+(?:-\d+)?`)
 	quotedLocation = regexp.MustCompile("`([A-Za-z0-9_./-]*[A-Za-z][A-Za-z0-9_./-]*:\\d+(?:-\\d+)?)`")
 )
-
-func clip(text string, n int) string {
-	for i := range text {
-		if n == 0 {
-			return text[:i]
-		}
-		n--
-	}
-	return text
-}
 
 type item struct {
 	Condition string `json:"condition"`
@@ -260,7 +251,7 @@ func parseReport(text, reviewer string, round int) report {
 				h.Summary = plain(line)
 			}
 		}
-		h.Summary = clip(h.Summary, 120)
+		h.Summary = core.Clip(h.Summary, 120)
 		r.Findings = append(r.Findings, h.item)
 	}
 	r.validate(reviewer, round)

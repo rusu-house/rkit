@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"rkit/internal/core"
 	"testing"
 )
 
@@ -26,9 +27,9 @@ func TestResumeStoredRecord(t *testing.T) {
 	if _, err := change("update", dir, options{"--expected-revision": {"1"}, "--actor": {"hook"}, "--state": {"completed"}}); err != nil {
 		t.Fatal(err)
 	}
-	s, err := status(dir)
+	s, err := Status(dir)
 	if err != nil || s["state"] != "completed" || rev(s) != 2 || s["schema_version"] != json.Number("2") ||
-		object(s["worker"])["assignment_id"] != "a" || object(s["extension"])["opaque_id"] != json.Number("9007199254740993") {
+		core.Obj(s["worker"])["assignment_id"] != "a" || core.Obj(s["extension"])["opaque_id"] != json.Number("9007199254740993") {
 		t.Fatalf("lost stored data: %v %v", s, err)
 	}
 }

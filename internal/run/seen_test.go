@@ -2,6 +2,7 @@ package run
 
 import (
 	"fmt"
+	"rkit/internal/core"
 	"sync"
 	"testing"
 )
@@ -14,14 +15,14 @@ func TestUnreadBatchesAndOpenQuestions(t *testing.T) {
 		if i == 0 {
 			kind = "question"
 		}
-		messages = append(messages, obj{
+		messages = append(messages, object{
 			"sender": "worker", "kind": kind, "id": fmt.Sprintf("m%d", i),
 			"attempt": 1, "assignment_id": "a1",
 		})
 	}
-	s := obj{
-		"state": "running", "revision": 3, "attempt": 1, "worker": obj{"assignment_id": "a1"},
-		"inbox_messages": messages, "coordinator_seen": obj{"messages": "12"},
+	s := object{
+		"state": "running", "revision": 3, "attempt": 1, "worker": object{"assignment_id": "a1"},
+		"inbox_messages": messages, "coordinator_seen": object{"messages": "12"},
 	}
 	if err := save(dir, s); err != nil {
 		t.Fatal(err)
@@ -51,11 +52,11 @@ func TestUnreadBatchesAndOpenQuestions(t *testing.T) {
 
 func TestConcurrentWaitReceipts(t *testing.T) {
 	dir := t.TempDir()
-	if err := save(dir, obj{"state": "blocked", "revision": 11, "stalled": obj{"kind": "unattended", "mark": "s"}}); err != nil {
+	if err := save(dir, object{"state": "blocked", "revision": 11, "stalled": object{"kind": "unattended", "mark": "s"}}); err != nil {
 		t.Fatal(err)
 	}
 	var group sync.WaitGroup
-	for _, position := range []obj{{"revision": 11, "messages": 2}, {"revision": 10, "messages": 5}, {"stalled": "s"}} {
+	for _, position := range []object{{"revision": 11, "messages": 2}, {"revision": 10, "messages": 5}, {"stalled": "s"}} {
 		group.Add(1)
 		go func() {
 			defer group.Done()
@@ -69,8 +70,8 @@ func TestConcurrentWaitReceipts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	seen := object(s["coordinator_seen"])
-	if number(seen["revision"], -1) != 11 || number(seen["messages"], -1) != 5 || seen["stalled"] != "s" || s["stalled"] != nil {
+	seen := core.Obj(s["coordinator_seen"])
+	if core.Int(seen["revision"], -1) != 11 || core.Int(seen["messages"], -1) != 5 || seen["stalled"] != "s" || s["stalled"] != nil {
 		t.Fatalf("lost or regressed a receipt: %v", s)
 	}
 }

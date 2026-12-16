@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"rkit/internal/core"
 	"slices"
 	"strings"
 	"sync"
@@ -46,7 +47,7 @@ func TestEncounter(t *testing.T) {
 	}
 	if err := p.store(false, true, func(s *state) error {
 		for _, id := range []string{"compatibility", "boundary", "stale-check"} {
-			s.Ledger = append(s.Ledger, incident{Issue: id, Task: digest("prior")})
+			s.Ledger = append(s.Ledger, incident{Issue: id, Task: core.Digest("prior")})
 		}
 		return nil
 	}); err != nil {
@@ -82,11 +83,11 @@ func TestEncounter(t *testing.T) {
 		t.Fatal("implicit model delivery")
 	}
 	first := records(1)[0]
-	if first.Issue != "compatibility" || first.Assessed || first.Task != digest("private-session") {
+	if first.Issue != "compatibility" || first.Assessed || first.Task != core.Digest("private-session") {
 		t.Fatal(first)
 	}
 	run("observe --issue boundary --task-id hash:"+first.Task+" --outcome pass", false)
-	run("observe --issue compatibility --task-id hash:"+digest("another")+" --outcome pass", false)
+	run("observe --issue compatibility --task-id hash:"+core.Digest("another")+" --outcome pass", false)
 	run("observe --issue compatibility --task-id hash:"+first.Task+" --outcome pass --seconds 15", true)
 	run("observe --issue compatibility --task-id private-session --outcome pass", true)
 	run("approve --issue compatibility --failure test --agent", true)
@@ -126,8 +127,8 @@ func TestEncounter(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	retro := "retro --issue boundary --evidence test --candidate " + digest("review/found") + " --task-id hash:"
-	run(retro+digest("unknown"), false)
+	retro := "retro --issue boundary --evidence test --candidate " + core.Digest("review/found") + " --task-id hash:"
+	run(retro+core.Digest("unknown"), false)
 	run(retro+rows[1].Task, true)
 	if !records(2)[1].Assessed {
 		t.Fatal("retro did not assess existing exposure")
@@ -195,7 +196,7 @@ func TestCatalogIssue(t *testing.T) {
 }
 
 func TestLiteralHashTask(t *testing.T) {
-	old := digest("hash:task01")
+	old := core.Digest("hash:task01")
 	s := state{Exposures: []exposure{{Issue: "boundary", Task: old}}}
 	if got, err := s.taskID("boundary", "hash:task01"); err != nil || got != old {
 		t.Fatal(got, err)

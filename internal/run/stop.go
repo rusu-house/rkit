@@ -9,23 +9,20 @@ import (
 	"strings"
 )
 
-func fired(component, rule, target, mode string) {
-	_ = core.AppendEvent(core.StateRoot(), "component.fired", "hook", obj{"component": component, "rule": rule, "target": core.Sanitize(target, 120), "mode": mode}, 0600)
-}
-func OutcomeKey(s obj) string {
-	request := object(s["followup_request"])
+func OutcomeKey(s object) string {
+	request := core.Obj(s["followup_request"])
 	token := ""
 	if request["outcome"] == "received" {
-		token = str(request["token"])
+		token = core.Str(request["token"])
 	}
-	return fmt.Sprintf("%d:%s:%s", attempt(s), str(object(s["worker"])["assignment_id"]), token)
+	return fmt.Sprintf("%d:%s:%s", attempt(s), core.Str(core.Obj(s["worker"])["assignment_id"]), token)
 }
 func (h workerHook) stop() int {
 	guard, err := lock(h.dir)
 	if err != nil {
 		return 0
 	}
-	s, err := status(h.dir)
+	s, err := Status(h.dir)
 	if err != nil || h.checked(s) != nil {
 		guard.Close()
 		return 0
@@ -49,13 +46,13 @@ func (h workerHook) stop() int {
 
 type stopResult struct{ added, changed, rejected bool }
 
-func (h workerHook) recordStop(s obj) (stopResult, error) {
+func (h workerHook) recordStop(s object) (stopResult, error) {
 	var result stopResult
 	dir := h.dir
-	report := strings.TrimSpace(str(h.data["last_assistant_message"]))
+	report := strings.TrimSpace(core.Str(h.data["last_assistant_message"]))
 	path := filepath.Join(dir, "report.md")
-	if s["state"] == "completed" && regular(path) {
-		if evidence := filepath.Join(dir, str(s["report_evidence"])); regular(evidence) {
+	if s["state"] == "completed" && core.IsFile(path) {
+		if evidence := filepath.Join(dir, core.Str(s["report_evidence"])); core.IsFile(evidence) {
 			path = evidence
 		}
 		result.added = reportNotice(dir, s, path)
@@ -79,10 +76,10 @@ func (h workerHook) recordStop(s obj) (stopResult, error) {
 	return h.finishWork(s, report, path)
 }
 
-func (h workerHook) finishWork(s obj, report, path string) (stopResult, error) {
+func (h workerHook) finishWork(s object, report, path string) (stopResult, error) {
 	var stop stopResult
 	blocked := s["state"] == "blocked"
-	settled := blocked && regular(path) && s["lease_owner"] != h.actor
+	settled := blocked && core.IsFile(path) && s["lease_owner"] != h.actor
 	contract := h.role != "ci-manager"
 	stated := result{value: "unstated"}
 	if contract {
@@ -91,23 +88,23 @@ func (h workerHook) finishWork(s obj, report, path string) (stopResult, error) {
 	key := OutcomeKey(s)
 	early := contract && report != "" && stated.value == "unstated" && s["state"] == "running"
 	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(strings.TrimSpace(report))))
-	last := object(s["stop_continued"])
+	last := core.Obj(s["stop_continued"])
 	repeated := last["key"] == key && last["report"] == digest
 	if n := continued(s, key); early && n < continueLimit && !repeated {
-		s["stop_continued"] = obj{"key": key, "count": n + 1, "report": digest}
+		s["stop_continued"] = object{"key": key, "count": n + 1, "report": digest}
 		s["outcome_prompted"] = key
-		fired("worker-stop", "early-stop", filepath.Base(h.dir), "on")
+		core.ComponentFired("worker-stop", "early-stop", filepath.Base(h.dir), "on")
 		if err := save(h.dir, s); err != nil {
 			return stop, err
 		}
-		r, _ := readRun(h.dir)
+		r, _ := Spec(h.dir)
 		fmt.Fprintln(os.Stderr, continuation(n+1, paths(r["acceptance_criteria"])))
 		return stopResult{rejected: true}, nil
 	}
 	_, hasEvidence := s["report_evidence"]
-	unreported := report == "" && (!regular(path) || object(s["followup_request"])["outcome"] == "received" && !hasEvidence)
+	unreported := report == "" && (!core.IsFile(path) || core.Obj(s["followup_request"])["outcome"] == "received" && !hasEvidence)
 	malformed := !unreported && !early && contract && report != "" && !stated.complete() && s["outcome_prompted"] != key
-	if (unreported || malformed) && !truth(h.data["stop_hook_active"]) && number(s["stop_rejected"], -1) != rev(s) {
+	if (unreported || malformed) && !core.Truth(h.data["stop_hook_active"]) && core.Int(s["stop_rejected"], -1) != rev(s) {
 		rule, message := "no-report", "止まる前に最終報告を送る。"
 		if malformed {
 			rule, message = "report-format", stated.prompt()
@@ -115,7 +112,7 @@ func (h workerHook) finishWork(s obj, report, path string) (stopResult, error) {
 		} else if contract {
 			message += " " + reportFormat
 		}
-		fired("worker-stop", rule, filepath.Base(h.dir), "on")
+		core.ComponentFired("worker-stop", rule, filepath.Base(h.dir), "on")
 		s["stop_rejected"] = rev(s)
 		if err := save(h.dir, s); err != nil {
 			return stop, err
@@ -131,12 +128,12 @@ func (h workerHook) finishWork(s obj, report, path string) (stopResult, error) {
 		s["report_evidence"] = "report.md"
 	}
 	evidence := evidencePath(h.dir, s, report)
-	previous := object(s["outcome"])
+	previous := core.Obj(s["outcome"])
 	restated := previous["key"] == key && previous["value"] != "unstated"
 	record := contract && (!blocked || report != "")
 	keep := blocked && (!record || stated.value == "unstated" && !restated)
 	if record {
-		s["outcome"] = obj{"value": stated.value, "complete": stated.complete(), "key": key, "fields": stated.fields}
+		s["outcome"] = object{"value": stated.value, "complete": stated.complete(), "key": key, "fields": stated.fields}
 	}
 	if settled && keep {
 		if err := save(h.dir, s); err != nil {
@@ -151,15 +148,15 @@ func (h workerHook) finishWork(s obj, report, path string) (stopResult, error) {
 	return stopResult{changed: true, added: reportNotice(h.dir, s, evidence)}, nil
 }
 
-func (h workerHook) handoff(s obj, stated result, keep, reported bool) error {
-	r, err := readRun(h.dir)
+func (h workerHook) handoff(s object, stated result, keep, reported bool) error {
+	r, err := Spec(h.dir)
 	if err != nil {
 		return err
 	}
-	diagnosis := reported && object(s["worker"])["role"] == "ci-manager"
+	diagnosis := reported && core.Obj(s["worker"])["role"] == "ci-manager"
 	summary, action := stated.handoff()
 	if keep {
-		summary, action = str(s["summary"]), str(s["next_action"])
+		summary, action = core.Str(s["summary"]), core.Str(s["next_action"])
 	} else if diagnosis {
 		summary, action = "CI failure diagnosis returned to coordinator", "Read report.md and choose a retry or an implementation worker for the fix"
 	}
@@ -175,7 +172,7 @@ func (h workerHook) handoff(s obj, stated result, keep, reported bool) error {
 	default:
 		d.blockers = []string{summary}
 	}
-	outcome := object(s["outcome"])
+	outcome := core.Obj(s["outcome"])
 	if outcome["key"] != OutcomeKey(s) {
 		outcome = nil
 	}

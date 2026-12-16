@@ -16,7 +16,7 @@ import (
 // Runs a real Codex session and may incur charges. Opt in explicitly:
 // go test -tags rkit_live_codex ./internal/worker -run '^TestCodexReviewShell$' -count=1
 func TestCodexReviewShell(t *testing.T) {
-	dir := resolved(t.TempDir())
+	dir := core.RealPath(t.TempDir())
 	tree := filepath.Join(dir, "checkout")
 	git := func(args ...string) *exec.Cmd {
 		cmd := exec.Command("git", args...)
@@ -43,7 +43,7 @@ func TestCodexReviewShell(t *testing.T) {
 	defer cancel()
 	route := object{"kind": "codex", "role": "reviewer", "write": false}
 	w := object{"cwd": tree, "private_review_copy": true}
-	got, err := RunNative(ctx, route, dir, resolved("../.."), w,
+	got, err := RunNative(ctx, route, dir, core.RealPath("../.."), w,
 		"Use the shell to run git hash-object probe.txt in this checkout. Return only the object ID. Do not edit files or delegate.")
 	if err != nil {
 		t.Fatal(err)

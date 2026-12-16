@@ -1,6 +1,7 @@
 package pr
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -27,7 +28,7 @@ var updated = regexp.MustCompile("(?m)^\\s*[+*]?\\s*(?:\\[new branch\\]|[0-9a-f]
 
 func self(name string) string {
 	exe, _ := os.Executable()
-	return shell.Quote(fallback(exe, "rkit")) + " " + name
+	return shell.Quote(cmp.Or(exe, "rkit")) + " " + name
 }
 func callWorker(args ...string) (object, error) {
 	exe, err := os.Executable()
@@ -37,7 +38,7 @@ func callWorker(args ...string) (object, error) {
 	b, err := exec.Command(exe, append([]string{"worker"}, args...)...).Output()
 	if err != nil {
 		if failure, ok := err.(*exec.ExitError); ok {
-			return nil, errors.New(fallback(strings.TrimSpace(string(failure.Stderr)), strings.TrimSpace(string(b))))
+			return nil, errors.New(cmp.Or(strings.TrimSpace(string(failure.Stderr)), strings.TrimSpace(string(b))))
 		}
 		return nil, err
 	}
@@ -45,7 +46,7 @@ func callWorker(args ...string) (object, error) {
 	if err != nil {
 		return nil, fmt.Errorf("rkit worker: %w", err)
 	}
-	return obj(value), nil
+	return core.Obj(value), nil
 }
 func launchWorker(dir, pr, pane string, revision int64) (object, error) {
 	if pane == "" {
@@ -55,12 +56,12 @@ func launchWorker(dir, pr, pane string, revision int64) (object, error) {
 	if revision >= 0 {
 		argv = append(argv, "--expected-revision", fmt.Sprint(revision))
 	}
-	record, err := spec(dir)
+	record, err := run.Spec(dir)
 	if err != nil {
 		return nil, err
 	}
-	session := str(at(record, "coordinator", "session_id"))
-	routed, known := at(record, "trigger", "session_origin").(bool)
+	session := core.Str(core.At(record, "coordinator", "session_id"))
+	routed, known := core.At(record, "trigger", "session_origin").(bool)
 	if !known {
 		routed = session != "" && origin.SessionIsRegistered(session)
 	}
@@ -73,9 +74,9 @@ func launchWorker(dir, pr, pane string, revision int64) (object, error) {
 }
 func startMonitor(dir, pane, verb string) string {
 	if err := spawn("pr-monitor", "supervise", dir, pane); err != nil {
-		current, _ := status(dir)
-		opts := options{"--state": {"blocked"}, "--actor": {"hook"}, "--summary": {"CI monitor launch failed: " + clip(err.Error(), 300)}, "--next-action": {"inspect the run and retry"}}
-		if number(current["attempt"], 0) == 0 {
+		current, _ := run.Status(dir)
+		opts := options{"--state": {"blocked"}, "--actor": {"hook"}, "--summary": {"CI monitor launch failed: " + core.Clip(err.Error(), 300)}, "--next-action": {"inspect the run and retry"}}
+		if core.Int(current["attempt"], 0) == 0 {
 			opts["--increment-attempt"] = []string{""}
 		}
 		_, _ = run.Update(dir, opts)
@@ -86,33 +87,17 @@ func startMonitor(dir, pane, verb string) string {
 func readEvent() object {
 	b, _ := io.ReadAll(os.Stdin)
 	v, _ := core.DecodeJSON(b)
-	return obj(v)
-}
-func responseText(event object) string {
-	var parts []string
-	if s, ok := event["tool_response"].(string); ok {
-		parts = append(parts, s)
-	} else {
-		for _, k := range []string{"stdout", "stderr", "output", "error"} {
-			if s, ok := at(event, "tool_response", k).(string); ok {
-				parts = append(parts, s)
-			}
-		}
-	}
-	if s, ok := event["error"].(string); ok {
-		parts = append(parts, s)
-	}
-	return strings.Join(parts, "\n")
+	return core.Obj(v)
 }
 func boundWorker(dir, session string) bool {
 	if dir == "" {
 		return false
 	}
 	for attempt := 0; attempt < 3; attempt++ {
-		s, err := status(dir)
+		s, err := run.Status(dir)
 		if err == nil {
-			id := str(at(s, "worker", "assignment_id"))
-			return id == "" || session != "" && at(s, "worker_session", "assignment_id") == id && at(s, "worker_session", "session_id") == session
+			id := core.Str(core.At(s, "worker", "assignment_id"))
+			return id == "" || session != "" && core.At(s, "worker_session", "assignment_id") == id && core.At(s, "worker_session", "session_id") == session
 		}
 		if os.IsNotExist(err) {
 			break
@@ -132,14 +117,14 @@ type hook struct {
 func (h *hook) add(message string) { h.lines = append(h.lines, message) }
 func post() error {
 	event := readEvent()
-	if event["tool_name"] != "Bash" || boundWorker(os.Getenv("RKIT_RUN_DIR"), str(event["session_id"])) {
+	if event["tool_name"] != "Bash" || boundWorker(os.Getenv("RKIT_RUN_DIR"), core.Str(event["session_id"])) {
 		return nil
 	}
 	cwd, _ := os.Getwd()
-	h := hook{cwd: fallback(str(event["cwd"]), cwd), session: str(event["session_id"]), command: str(at(event, "tool_input", "command")), output: responseText(event)}
+	h := hook{cwd: cmp.Or(core.Str(event["cwd"]), cwd), session: core.Str(event["session_id"]), command: core.Str(core.At(event, "tool_input", "command")), output: core.ToolOutput(event)}
 	err := h.route()
 	if len(h.lines) > 0 {
-		emit(object{"hookSpecificOutput": object{"hookEventName": "PostToolUse", "additionalContext": strings.Join(h.lines, "\n")}}, false)
+		core.PrintJSON(object{"hookSpecificOutput": object{"hookEventName": "PostToolUse", "additionalContext": strings.Join(h.lines, "\n")}}, false)
 	}
 	return err
 }
@@ -194,7 +179,7 @@ func (h *hook) open(found []string) (bool, error) {
 		return false, err
 	}
 	dir := ledger(found)
-	root := fallback(git(h.cwd, "rev-parse", "--show-toplevel"), h.cwd)
+	root := cmp.Or(core.Git(h.cwd, "rev-parse", "--show-toplevel"), h.cwd)
 	pane, _ := h.pane()
 	routed := pane != "" && h.session != "" && origin.CallerSession() == h.session && (os.Getenv("HERDR_ENV") == "1" || origin.HasSessionBinding())
 	trigger := object{"type": "github.pr.created", "session_origin": routed, "pr_url": url, "pr_number": n}
@@ -202,7 +187,7 @@ func (h *hook) open(found []string) (bool, error) {
 		"--run-id": {"github-pr-" + num}, "--kind": {"github-ci"}, "--cwd": {root},
 		"--objective":        {"Monitor CI and review threads for " + url + " and return failure evidence or forward unread reviews when a decision is needed."},
 		"--acceptance":       {"the PR watcher reports \x60settled\x60: checks settled and passed, the review bot finished or was not observed within the grace period, no unreplied thread", "a failed check is diagnosed with evidence and next action; review threads go to the coordinator"},
-		"--coordinator-pane": {pane}, "--session-id": {h.session}, "--trigger-json": {compact(trigger)}, "--max-attempts": {"3"},
+		"--coordinator-pane": {pane}, "--session-id": {h.session}, "--trigger-json": {core.Compact(trigger)}, "--max-attempts": {"3"},
 	})
 	if err != nil {
 		// MkdirAll reports ENOTDIR when the final path is a file. The

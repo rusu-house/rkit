@@ -6,7 +6,6 @@ import (
 	"os"
 	"rkit/internal/args"
 	"rkit/internal/core"
-	"rkit/internal/run"
 	"slices"
 	"strings"
 	"syscall"
@@ -19,17 +18,6 @@ type refusal string
 
 func (e refusal) Error() string                 { return string(e) }
 func refuse(format string, values ...any) error { return refusal(fmt.Sprintf(format, values...)) }
-func emit(v any, pretty bool) {
-	data, _ := core.EncodeJSON(v, pretty)
-	os.Stdout.Write(data)
-}
-func executable() string {
-	exe, e := os.Executable()
-	if e != nil {
-		return "rkit"
-	}
-	return exe
-}
 func readText(path string) (string, error) {
 	b, e := os.ReadFile(path)
 	if os.IsNotExist(e) {
@@ -132,7 +120,7 @@ func execute(cmd string, a args.Args) error {
 		if err != nil {
 			return err
 		}
-		emit(object{"base_sha": d.fork, "head": d.head, "target": d.target, "human_review": human, "recommendations": recommendations(human, singleSeat(d, human))}, false)
+		core.PrintJSON(object{"base_sha": d.fork, "head": d.head, "target": d.target, "human_review": human, "recommendations": recommendations(human, singleSeat(d, human))}, false)
 		if human["required"] == true {
 			return refusal("")
 		}
@@ -145,14 +133,14 @@ func execute(cmd string, a args.Args) error {
 			if e != nil {
 				return e
 			}
-			emit(parseReport(text, "", 1), true)
+			core.PrintJSON(parseReport(text, "", 1), true)
 			return nil
 		}
 		if len(a.Pos) != 1 {
 			return errors.New("Expected one positional argument")
 		}
 	}
-	r := load(run.Resolve(core.ExpandHome(a.Pos[0])))
+	r := load(core.RealPath(core.ExpandHome(a.Pos[0])))
 	if cmd == "finish" {
 		return r.finish(a)
 	}
@@ -171,11 +159,11 @@ func execute(cmd string, a args.Args) error {
 	if a.Has("--markdown") {
 		fmt.Println(l.table(""))
 	} else {
-		emit(l, true)
+		core.PrintJSON(l, true)
 	}
 	return nil
 }
 
 func (r reviewRun) execution() bool {
-	return str(r.spec["mode"]) == "" || r.spec["mode"] == "execution"
+	return core.Str(r.spec["mode"]) == "" || r.spec["mode"] == "execution"
 }

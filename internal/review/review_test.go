@@ -55,7 +55,7 @@ func TestReport(t *testing.T) {
 func TestLedger(t *testing.T) {
 	r := fixture(t)
 	l := r.build()
-	if regular(filepath.Join(r.dir, ledgerFile)) {
+	if core.IsFile(filepath.Join(r.dir, ledgerFile)) {
 		t.Fatal("listing wrote the ledger")
 	}
 	if len(l.Findings) != 2 || l.Findings[0].ID != "codex1-R1" || l.Findings[1].ID != "codex1-R1-r2" {

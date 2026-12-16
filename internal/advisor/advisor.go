@@ -35,15 +35,13 @@ const usage = "advisor ask (--question TEXT | --question-file PATH) [--thread NA
 var slug = regexp.MustCompile("^[a-z0-9][a-z0-9-]*$")
 var safeSession = regexp.MustCompile("^[A-Za-z0-9_-]{1,64}$")
 
-func str(v any) string { s, _ := v.(string); return s }
-func number(key string, d uint64) uint64 {
-	n, e := strconv.ParseUint(strings.TrimSpace(os.Getenv(key)), 10, 64)
-	if e != nil || n == 0 {
+func number(key string, d int64) int64 {
+	n, e := strconv.ParseInt(strings.TrimSpace(os.Getenv(key)), 10, 64)
+	if e != nil || n <= 0 {
 		return d
 	}
 	return n
 }
-func count(v any) uint64 { n, _ := strconv.ParseUint(fmt.Sprint(v), 10, 64); return n }
 
 func relayArgs(event object, role string) ([]string, bool) {
 	input, _ := event["tool_input"].(object)
@@ -55,7 +53,7 @@ func relayArgs(event object, role string) ([]string, bool) {
 	default:
 		return nil, false
 	}
-	words := shell.Foreground(str(input["command"]))
+	words := shell.Foreground(core.Str(input["command"]))
 	if len(words) < 3 || filepath.Base(words[0]) != "rkit" || words[1] != "advisor" || words[2] != "ask" {
 		return nil, false
 	}
@@ -77,10 +75,10 @@ func Run(name string, argv []string) int {
 		if !ok {
 			return 0
 		}
-		if dir := str(event["cwd"]); dir != "" {
+		if dir := core.Str(event["cwd"]); dir != "" {
 			cwd = dir
 		}
-		session = str(event["session_id"])
+		session = core.Str(event["session_id"])
 	} else {
 		if len(argv) > 0 && (argv[0] == "-h" || argv[0] == "--help") {
 			fmt.Print(Advisor.Help(argv))
@@ -204,12 +202,12 @@ func ask(argv []string, cwd, session string, relay bool) (string, error) {
 		return "", e
 	}
 	limit := number("RKIT_ADVISOR_MAX_ASKS", 10)
-	var total uint64
+	var total int64
 	if limited {
 		entries, _ := os.ReadDir(scope)
 		for _, item := range entries {
 			m, _ := core.Object(filepath.Join(scope, item.Name(), "thread.json"))
-			total += count(m["asks"])
+			total += core.Int(m["asks"], 0)
 		}
 		if total >= limit {
 			return "", fmt.Errorf("Advisor limit reached (%d/%d). Decide now or report the unresolved question.", total, limit)
@@ -224,7 +222,7 @@ func ask(argv []string, cwd, session string, relay bool) (string, error) {
 	if e != nil {
 		return "", e
 	}
-	req := Question{Kind: str(t["kind"]), Model: str(t["model"]), Effort: str(t["effort"]), Session: str(t["session"]), Dir: dir, Cwd: str(t["cwd"]), Prompt: strings.TrimSpace(string(prompt)), Message: text, Timeout: time.Duration(number("RKIT_ADVISOR_TIMEOUT", 540)) * time.Second}
+	req := Question{Kind: core.Str(t["kind"]), Model: core.Str(t["model"]), Effort: core.Str(t["effort"]), Session: core.Str(t["session"]), Dir: dir, Cwd: core.Str(t["cwd"]), Prompt: strings.TrimSpace(string(prompt)), Message: text, Timeout: time.Duration(number("RKIT_ADVISOR_TIMEOUT", 540)) * time.Second}
 	if req.Session == "" {
 		role, ok := os.LookupEnv("RKIT_ROLE")
 		if !ok {
@@ -240,7 +238,7 @@ func ask(argv []string, cwd, session string, relay bool) (string, error) {
 		}
 		return "", fmt.Errorf("Advisor request failed: %w%s", e, hint)
 	}
-	t["asks"], t["session"], t["updated_at"] = count(t["asks"])+1, id, core.Timestamp()
+	t["asks"], t["session"], t["updated_at"] = core.Int(t["asks"], 0)+1, id, core.Timestamp()
 	if id == "" {
 		t["session"] = nil
 	}

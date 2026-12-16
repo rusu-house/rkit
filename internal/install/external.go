@@ -2,6 +2,7 @@ package install
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -35,7 +36,7 @@ func external(spec, stage string, m marks) *component {
 		return c
 	}
 	repo := filepath.Join(stage, "repo")
-	commit, err := fetch(repo, "https://github.com/"+parts[1]+"/"+parts[2]+".git", fallback(parts[4], "HEAD"))
+	commit, err := fetch(repo, "https://github.com/"+parts[1]+"/"+parts[2]+".git", cmp.Or(parts[4], "HEAD"))
 	if err != nil {
 		c.skip("fetch_failed", "Fetch failed: "+err.Error())
 		return c
@@ -86,7 +87,7 @@ func git(repo string, input []byte, args ...string) ([]byte, error) {
 	}
 	reason := fmt.Sprintf("git %s failed (%s)", args[0], err)
 	if failure, ok := err.(*exec.ExitError); ok {
-		reason = fallback(strings.TrimSpace(string(failure.Stderr)), fallback(strings.TrimSpace(string(b)), reason))
+		reason = cmp.Or(strings.TrimSpace(string(failure.Stderr)), cmp.Or(strings.TrimSpace(string(b)), reason))
 	}
 	if token != "" {
 		reason = strings.ReplaceAll(reason, token, "***")
@@ -156,7 +157,7 @@ func (c *component) choose(listing []byte, root string) ([]treeEntry, error) {
 			complete[skill] = true
 		}
 	}
-	c.names = keys(complete)
+	c.names = core.SortedKeys(complete)
 	for _, name := range c.names {
 		if !skillName.MatchString(name) {
 			c.skip("invalid_component", "Invalid skill name: "+name)

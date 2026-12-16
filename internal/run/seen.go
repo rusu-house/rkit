@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"rkit/internal/core"
 	"strconv"
 	"strings"
 	"syscall"
@@ -16,18 +17,18 @@ const NoticeLimit = 10
 // A question stays open after the message has been seen.
 type Notices struct {
 	Active, Open, News  bool
-	Messages, Questions []obj
+	Messages, Questions []object
 	More                int
-	Seen, Own           obj
+	Seen, Own           object
 }
 
-func Inspect(s obj) Notices {
-	worker, seen, stall := object(s["worker"]), object(s["coordinator_seen"]), object(s["stalled"])
-	inbox := array(s["inbox_messages"])
-	state := str(s["state"])
-	unstarted := state == "queued" && str(worker["assignment_id"]) == ""
+func Inspect(s object) Notices {
+	worker, seen, stall := core.Obj(s["worker"]), core.Obj(s["coordinator_seen"]), core.Obj(s["stalled"])
+	inbox := core.Array(s["inbox_messages"])
+	state := core.Str(s["state"])
+	unstarted := state == "queued" && core.Str(worker["assignment_id"]) == ""
 	active := !unstarted && (state == "running" || state == "queued" || state == "waiting")
-	actor := str(s["actor"])
+	actor := core.Str(s["actor"])
 	mine := actor == "coordinator" || actor == "agent:coordinator" || strings.HasPrefix(actor, "coordinator:")
 	moved := !active && !unstarted && !reflect.DeepEqual(seen["revision"], s["revision"])
 	read, _ := messageCount(seen["messages"])
@@ -37,13 +38,13 @@ func Inspect(s obj) Notices {
 		Active: active, Open: state == "blocked" || unstarted,
 		News: moved && !mine || s["stalled"] != nil && !reflect.DeepEqual(seen["stalled"], stall["mark"]),
 		More: len(inbox) - end,
-		Seen: obj{"revision": s["revision"], "messages": end, "stalled": stall["mark"]},
+		Seen: object{"revision": s["revision"], "messages": end, "stalled": stall["mark"]},
 	}
 	if moved && mine {
-		n.Own = obj{"revision": s["revision"], "messages": from}
+		n.Own = object{"revision": s["revision"], "messages": from}
 	}
 	for i, v := range inbox {
-		m := object(v)
+		m := core.Obj(v)
 		if m["sender"] != "worker" {
 			continue
 		}
@@ -53,7 +54,7 @@ func Inspect(s obj) Notices {
 				n.Messages = append(n.Messages, m)
 			}
 		}
-		if !Terminal(state) && m["kind"] == "question" && !truth(m["answered_by"]) && SameAssignment(s, m) {
+		if !Terminal(state) && m["kind"] == "question" && !core.Truth(m["answered_by"]) && SameAssignment(s, m) {
 			n.Questions = append(n.Questions, m)
 			n.Open = true
 		}
@@ -61,7 +62,7 @@ func Inspect(s obj) Notices {
 	return n
 }
 
-func ReadStatus(dir string) (obj, error) {
+func ReadStatus(dir string) (object, error) {
 	guard, err := lock(dir)
 	if err != nil {
 		var code syscall.Errno
@@ -72,7 +73,7 @@ func ReadStatus(dir string) (obj, error) {
 		return nil, err
 	}
 	defer guard.Close()
-	return status(dir)
+	return Status(dir)
 }
 
 // Ignore malformed counters. In particular a string in a damaged record
@@ -93,11 +94,11 @@ func messageCount(v any) (uint64, error) {
 	return strconv.ParseUint(counter(v).String(), 10, 64)
 }
 
-func mergeSeen(known, seen obj) obj {
-	merged := obj{"revision": nil, "messages": nil}
+func mergeSeen(known, seen object) object {
+	merged := object{"revision": nil, "messages": nil}
 	var revision int64
 	var messages uint64
-	for _, values := range []obj{known, seen} {
+	for _, values := range []object{known, seen} {
 		if n, err := counter(values["revision"]).Int64(); err == nil && (merged["revision"] == nil || n > revision) {
 			revision, merged["revision"] = n, counter(values["revision"])
 		}
@@ -113,23 +114,23 @@ func mergeSeen(known, seen obj) obj {
 
 // MarkSeen re-reads under lock. Two concurrent waits can finish in either
 // order, and neither may move a revision or inbox position backwards.
-func MarkSeen(dir string, seen obj) error {
+func MarkSeen(dir string, seen object) error {
 	guard, err := lock(dir)
 	if err != nil {
 		return err
 	}
 	defer guard.Close()
-	s, err := status(dir)
+	s, err := Status(dir)
 	if err != nil {
 		return err
 	}
-	known := object(s["coordinator_seen"])
+	known := core.Obj(s["coordinator_seen"])
 	merged := mergeSeen(known, seen)
 	if reflect.DeepEqual(known, merged) {
 		return nil
 	}
 	s["coordinator_seen"] = merged
-	if object(s["stalled"])["kind"] == "unattended" && reflect.DeepEqual(merged["revision"], s["revision"]) {
+	if core.Obj(s["stalled"])["kind"] == "unattended" && reflect.DeepEqual(merged["revision"], s["revision"]) {
 		return saveSettled(dir, s, "coordinator")
 	}
 	return save(dir, s)

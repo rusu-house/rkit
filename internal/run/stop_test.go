@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"rkit/internal/core"
 	"slices"
 	"strings"
 	"testing"
@@ -19,18 +20,18 @@ func boundWorker(t *testing.T, role, message string) (workerHook, string) {
 	if ok, err := Init(dir, options{"--run-id": {"run"}, "--acceptance": {"go test ./...", "README の手順を更新する"}}); !ok || err != nil {
 		t.Fatal(err)
 	}
-	s, err := status(dir)
+	s, err := Status(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	s["state"] = "running"
-	s["worker"] = obj{"name": "w", "assignment_id": "a", "role": role}
-	s["worker_session"] = obj{"assignment_id": "a", "session_id": "session"}
+	s["worker"] = object{"name": "w", "assignment_id": "a", "role": role}
+	s["worker_session"] = object{"assignment_id": "a", "session_id": "session"}
 	s["lease_owner"] = "worker:w"
 	if err := save(dir, s); err != nil {
 		t.Fatal(err)
 	}
-	data := obj{"session_id": "session", "last_assistant_message": message, "stop_hook_active": true}
+	data := object{"session_id": "session", "last_assistant_message": message, "stop_hook_active": true}
 	return workerHook{dir: dir, role: role, worker: "w", actor: "worker:w", session: "session", data: data}, dir
 }
 
@@ -41,7 +42,7 @@ func TestEarlyStopContinuesUpToLimit(t *testing.T) {
 		if code := h.stop(); code != 2 {
 			t.Fatalf("stop %d: exit %d, want 2", i, code)
 		}
-		s, err := status(dir)
+		s, err := Status(dir)
 		if err != nil || s["state"] != "running" || continued(s, OutcomeKey(s)) != i {
 			t.Fatalf("stop %d: %v %v", i, s, err)
 		}
@@ -50,7 +51,7 @@ func TestEarlyStopContinuesUpToLimit(t *testing.T) {
 	if code := h.stop(); code != 0 {
 		t.Fatalf("stop after the limit: exit %d, want 0", code)
 	}
-	if s, err := status(dir); err != nil || s["state"] != "blocked" {
+	if s, err := Status(dir); err != nil || s["state"] != "blocked" {
 		t.Fatalf("not handed off after the limit: %v %v", s, err)
 	}
 }
@@ -66,7 +67,7 @@ func TestEarlyStopHandsOffAtLimitWithoutHookFlag(t *testing.T) {
 	if want := []int{2, 2, 2, 0}; !slices.Equal(codes, want) {
 		t.Fatalf("exit codes %v, want %v", codes, want)
 	}
-	if s, err := status(dir); err != nil || s["state"] != "blocked" {
+	if s, err := Status(dir); err != nil || s["state"] != "blocked" {
 		t.Fatalf("not handed off after the limit: %v %v", s, err)
 	}
 }
@@ -78,7 +79,7 @@ func TestRepeatedReportIsHandedOff(t *testing.T) {
 	if want := []int{2, 0}; !slices.Equal(codes, want) {
 		t.Fatalf("exit codes %v, want %v", codes, want)
 	}
-	if s, err := status(dir); err != nil || s["state"] != "blocked" || continued(s, OutcomeKey(s)) != 1 {
+	if s, err := Status(dir); err != nil || s["state"] != "blocked" || continued(s, OutcomeKey(s)) != 1 {
 		t.Fatalf("%v %v", s, err)
 	}
 }
@@ -92,8 +93,8 @@ func TestContinuationCountsAsFormatPrompt(t *testing.T) {
 	if code := h.stop(); code != 0 {
 		t.Fatalf("exit %d, want 0", code)
 	}
-	s, err := status(dir)
-	if err != nil || s["state"] != "blocked" || !reflect.DeepEqual(s["outcome_prompted"], object(s["outcome"])["key"]) {
+	s, err := Status(dir)
+	if err != nil || s["state"] != "blocked" || !reflect.DeepEqual(s["outcome_prompted"], core.Obj(s["outcome"])["key"]) {
 		t.Fatalf("%v %v", s, err)
 	}
 }
@@ -103,7 +104,7 @@ func TestFinalReportStopsWithoutContinuation(t *testing.T) {
 	if code := h.stop(); code != 0 {
 		t.Fatalf("exit %d, want 0", code)
 	}
-	if s, err := status(dir); err != nil || s["state"] != "blocked" || continued(s, OutcomeKey(s)) != 0 {
+	if s, err := Status(dir); err != nil || s["state"] != "blocked" || continued(s, OutcomeKey(s)) != 0 {
 		t.Fatalf("%v %v", s, err)
 	}
 }

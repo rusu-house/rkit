@@ -29,20 +29,6 @@ func pinHome(path string) (string, error) {
 	}
 	return path, nil
 }
-func codexHome() (string, error) {
-	if named := os.Getenv("CODEX_HOME"); named != "" {
-		return named, nil
-	}
-	home := os.Getenv("HOME")
-	const reason = "Cannot locate the Codex config directory (~/.codex): "
-	if home == "" {
-		return "", fmt.Errorf(reason + "HOME is unset. Set it to an absolute path.")
-	}
-	if !filepath.IsAbs(home) {
-		return "", fmt.Errorf(reason+"Invalid HOME (%s). Set an absolute path.", home)
-	}
-	return filepath.Join(home, ".codex"), nil
-}
 func codexArgs(route object) []string {
 	var args []string
 	ci := route["role"] == "ci-manager"
@@ -53,16 +39,16 @@ func codexArgs(route object) []string {
 	if ci {
 		args = append(args, "-c", "sandbox_workspace_write.network_access=true", "-c", "sandbox_workspace_write.writable_roots=[]", "-c", "sandbox_workspace_write.exclude_slash_tmp=true", "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true")
 	}
-	if m := str(route["model"]); m != "" {
+	if m := core.Str(route["model"]); m != "" {
 		args = append(args, "-m", m)
 	}
-	if e := str(route["effort"]); e != "" {
+	if e := core.Str(route["effort"]); e != "" {
 		args = append(args, "-c", "model_reasoning_effort="+e)
 	}
 	return args
 }
 func (l launch) codex() ([]string, error) {
-	home, err := codexHome()
+	home, err := agent.CodexHome()
 	if err != nil {
 		return nil, err
 	}
@@ -194,7 +180,7 @@ func (l launch) codexReview(args []string) ([]string, error) {
 	if st, ok := info.Sys().(*syscall.Stat_t); !ok || !info.IsDir() || info.Mode().Perm()&0077 != 0 || int(st.Uid) != os.Getuid() {
 		return nil, fmt.Errorf("Temporary directory %s is not private", tmp)
 	}
-	if tmp, err = absolute(tmp); err != nil {
+	if tmp, err = core.Absolute(tmp); err != nil {
 		return nil, err
 	}
 	if err := l.summary(object{"write": []string{tree, tmp}, "guarded": []string{git}, "network": "closed", "publish": "refused", "secrets": "readable"}); err != nil {
@@ -205,8 +191,8 @@ func (l launch) codexReview(args []string) ([]string, error) {
 	if !ok {
 		skills = filepath.Join(os.Getenv("HOME"), ".agents/skills")
 	}
-	if isDir(skills) {
-		dir, err := absolute(skills)
+	if core.IsDir(skills) {
+		dir, err := core.Absolute(skills)
 		if err != nil {
 			return nil, err
 		}
@@ -214,7 +200,7 @@ func (l launch) codexReview(args []string) ([]string, error) {
 	}
 	if macPolicy {
 		for _, path := range []string{"/Library/Developer/CommandLineTools", "/opt/homebrew/bin", "/opt/homebrew/opt", "/opt/homebrew/Cellar"} {
-			if isDir(path) {
+			if core.IsDir(path) {
 				access = append(access, permission(path, "read"))
 			}
 		}
@@ -245,7 +231,7 @@ func closeServers(args, roots []string) ([]string, error) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, agent.Lookup(agent.Codex).Program, append(slices.Clone(args), "mcp", "list", "--json")...)
 	for _, root := range roots {
-		if isDir(root) {
+		if core.IsDir(root) {
 			cmd.Dir = root
 			break
 		}
@@ -263,12 +249,12 @@ func closeServers(args, roots []string) ([]string, error) {
 	var closed []string
 	for _, item := range servers {
 		server, _ := item.(object)
-		name := str(server["name"])
+		name := core.Str(server["name"])
 		if slices.Contains(open, name) {
 			continue
 		}
 		transport, _ := server["transport"].(object)
-		placeholder, ok := placeholders[str(transport["type"])]
+		placeholder, ok := placeholders[core.Str(transport["type"])]
 		if !ok {
 			return nil, fmt.Errorf("Cannot close the Codex MCP server %s. Add it to read_mcp_servers or remove it.", quoted(name))
 		}

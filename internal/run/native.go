@@ -82,15 +82,15 @@ func FinishNative(dir, id, report string, failure error) error {
 		return err
 	}
 	defer guard.Close()
-	r, err := readRun(dir)
+	r, err := Spec(dir)
 	if err != nil {
 		return err
 	}
-	s, err := status(dir)
+	s, err := Status(dir)
 	if err != nil {
 		return err
 	}
-	w := object(s["worker"])
+	w := core.Obj(s["worker"])
 	actor := "worker:" + id
 	if r["run_id"] != s["run_id"] || s["state"] != "running" || s["lease_owner"] != actor || w["executor"] != "native" || w["assignment_id"] != id {
 		return ErrRevisionChanged
@@ -101,9 +101,9 @@ func FinishNative(dir, id, report string, failure error) error {
 			return errors.New("Empty agent report")
 		}
 		if w["write"] == true {
-			tree := str(w["cwd"])
-			if truth(w["pending_report_sha256"]) {
-				if err := VerifyNativeArtifacts(tree, str(w["artifacts_sha256"])); err != nil {
+			tree := core.Str(w["cwd"])
+			if core.Truth(w["pending_report_sha256"]) {
+				if err := VerifyNativeArtifacts(tree, core.Str(w["artifacts_sha256"])); err != nil {
 					return err
 				}
 			} else {
@@ -117,7 +117,7 @@ func FinishNative(dir, id, report string, failure error) error {
 	if failure == nil {
 		// A coordinator killed just after writing report.md can finish this
 		// assignment without another model call. Never trust a stray report.
-		w["pending_report_sha256"] = digest(report)
+		w["pending_report_sha256"] = core.Digest(report)
 		touch(s)
 		if err := save(dir, s); err != nil {
 			return err
@@ -131,7 +131,7 @@ func FinishNative(dir, id, report string, failure error) error {
 			next += " with --retry in a fresh copy"
 		}
 	} else {
-		w["report_sha256"] = digest(report)
+		w["report_sha256"] = core.Digest(report)
 	}
 	opts := options{"--state": {"blocked"}, "--actor": {actor}, "--summary": {summary}, "--next-action": {next}}
 	if err = transition(dir, r, s, opts, nil, nil); err != nil {

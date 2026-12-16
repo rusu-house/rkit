@@ -1,7 +1,11 @@
 package core
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -27,6 +31,10 @@ func Int(v any, missing int64) int64 {
 		return n
 	case json.Number:
 		if i, err := n.Int64(); err == nil {
+			return i
+		}
+	case string:
+		if i, err := strconv.ParseInt(strings.TrimSpace(n), 10, 64); err == nil {
 			return i
 		}
 	}
@@ -58,4 +66,41 @@ func Truth(v any) bool {
 func Compact(v any) string {
 	data, _ := EncodeJSON(v, false)
 	return strings.TrimSpace(string(data))
+}
+
+func SortedKeys[T any](m map[string]T) []string {
+	keys := make([]string, 0, len(m))
+	for key := range m {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+func Digest(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) }
+
+func Clip(text string, n int) string {
+	for i := range text {
+		if n == 0 {
+			return text[:i]
+		}
+		n--
+	}
+	return text
+}
+
+// ToolOutput joins the text fields that hosts use for a finished tool call.
+func ToolOutput(event map[string]any) string {
+	result := event["tool_response"]
+	fields := []any{result}
+	for _, key := range []string{"stdout", "stderr", "output", "error"} {
+		fields = append(fields, Obj(result)[key])
+	}
+	var parts []string
+	for _, field := range append(fields, event["error"]) {
+		if text, ok := field.(string); ok {
+			parts = append(parts, text)
+		}
+	}
+	return strings.Join(parts, "\n")
 }

@@ -66,7 +66,7 @@ func TestUpgradeRemovesRetiredAssets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	profile["assets"] = append(array(profile["assets"]), "shared/rules/retired.md")
+	profile["assets"] = append(core.Array(profile["assets"]), "shared/rules/retired.md")
 	if err := core.AtomicJSON(path, profile); err != nil {
 		t.Fatal(err)
 	}

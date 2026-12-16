@@ -44,15 +44,15 @@ func (l limits) judge(parent bool, s object, agent string) stall {
 		}
 		return stall{}
 	}
-	w := obj(s["worker"])
-	assigned := str(w["assignment_id"]) != ""
+	w := core.Obj(s["worker"])
+	assigned := core.Str(w["assignment_id"]) != ""
 	received := w["dispatch_phase"] == "assigned" || pickedUp(s, w["assignment_id"])
-	if assigned && !received && has(str(s["state"]), "queued", "running", "blocked") {
+	if assigned && !received && has(core.Str(s["state"]), "queued", "running", "blocked") {
 		return aged("unbound", s["updated_at"], l.unbound)
 	}
-	for _, item := range array(s["inbox_messages"]) {
-		m := obj(item)
-		if m["sender"] == "worker" && m["kind"] == "question" && !truth(m["answered_by"]) && run.SameAssignment(s, m) {
+	for _, item := range core.Array(s["inbox_messages"]) {
+		m := core.Obj(item)
+		if m["sender"] == "worker" && m["kind"] == "question" && !core.Truth(m["answered_by"]) && run.SameAssignment(s, m) {
 			if f := aged("unanswered", m["created_at"], l.quiet); f.kind != "" {
 				return f
 			}
@@ -61,9 +61,9 @@ func (l limits) judge(parent bool, s object, agent string) stall {
 	if has(agent, "working", "unknown") {
 		return stall{}
 	}
-	actor := str(s["actor"])
+	actor := core.Str(s["actor"])
 	own := has(actor, "coordinator", "agent:coordinator") || strings.HasPrefix(actor, "coordinator:")
-	if s["state"] == "blocked" && !own && !reflect.DeepEqual(obj(s["coordinator_seen"])["revision"], s["revision"]) {
+	if s["state"] == "blocked" && !own && !reflect.DeepEqual(core.Obj(s["coordinator_seen"])["revision"], s["revision"]) {
 		return aged("unattended", s["updated_at"], l.quiet)
 	}
 	if s["state"] == "running" && received {
@@ -78,14 +78,14 @@ func (l limits) record(dir string, parent bool, before object, found stall, agen
 		return err
 	}
 	defer guard.Close()
-	s, err := status(dir)
+	s, err := run.Status(dir)
 	if err != nil {
 		return err
 	}
 	if !run.Unchanged(before, s) || !reflect.DeepEqual(before["stalled"], s["stalled"]) || l.judge(parent, s, agent) != found {
 		return nil
 	}
-	if old := obj(s["stalled"]); old != nil {
+	if old := core.Obj(s["stalled"]); old != nil {
 		delete(s, "stalled")
 		var elapsed any
 		if start := run.ParseTime(old["since"]); !start.IsZero() {
@@ -113,13 +113,13 @@ func stallAgent(w object) string {
 	if os.Getenv("HERDR_ENV") != "1" && !origin.HasSessionBinding() {
 		return "unknown"
 	}
-	if name := str(w["name"]); name != "" {
+	if name := core.Str(w["name"]); name != "" {
 		if a, err := get("agent", name); err == nil {
-			return str(a["agent_status"])
+			return core.Str(a["agent_status"])
 		}
 		if list, err := herdr("pane", "list"); err == nil {
-			for _, p := range array(list["panes"]) {
-				if obj(p)["pane_id"] == w["pane_id"] {
+			for _, p := range core.Array(list["panes"]) {
+				if core.Obj(p)["pane_id"] == w["pane_id"] {
 					return "unknown"
 				}
 			}
@@ -140,36 +140,36 @@ func detectStalls(panes map[string]object, watching map[string]bool, apply bool)
 		if id, ok := w["herdr_session"].(string); ok {
 			return id == session
 		}
-		p := panes[str(w["pane_id"])]
+		p := panes[core.Str(w["pane_id"])]
 		return p != nil && p["terminal_id"] == recordedTerminal(w)
 	}
 	result := []object{}
 	for _, dir := range allRuns() {
-		s, err := status(dir)
+		s, err := run.Status(dir)
 		if err != nil {
 			continue
 		}
-		known := obj(s["stalled"])
+		known := core.Obj(s["stalled"])
 		over := run.Terminal(s["state"])
 		if over && known == nil {
 			continue
 		}
-		meta, err := spec(dir)
+		meta, err := run.Spec(dir)
 		if err != nil {
 			continue
 		}
 		parent := meta["mode"] == "coordination"
-		w := obj(s["worker"])
+		w := core.Obj(s["worker"])
 		mine := ours(w)
 		if parent {
 			mine = false
-			for _, item := range obj(s["children"]) {
-				path := str(obj(item)["run_dir"])
+			for _, item := range core.Obj(s["children"]) {
+				path := core.Str(core.Obj(item)["run_dir"])
 				if path == "" {
 					continue
 				}
-				child, _ := status(path)
-				if ours(obj(child["worker"])) {
+				child, _ := run.Status(path)
+				if ours(core.Obj(child["worker"])) {
 					mine = true
 					break
 				}
@@ -193,7 +193,7 @@ func detectStalls(panes map[string]object, watching map[string]bool, apply bool)
 		if known == nil && l.now.Sub(f.since) >= 24*time.Hour {
 			continue
 		}
-		fresh := f.mark() != str(known["mark"])
+		fresh := f.mark() != core.Str(known["mark"])
 		if f.kind != "" {
 			result = append(result, object{"run_dir": dir, "name": w["name"], "kind": f.kind, "since": instant(f.since), "agent": agent, "new": fresh})
 		}

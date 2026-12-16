@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"rkit/internal/core"
 )
 
 type Component string
@@ -23,10 +24,10 @@ func (c Component) Mode() string {
 	if err == nil && path != "" {
 		var data any
 		data, err = Read(path)
-		if components, exists := obj(data)["components"]; exists {
+		if components, exists := core.Obj(data)["components"]; exists {
 			if problem := validateComponents(components); problem != nil {
 				err = fmt.Errorf("Invalid configuration %s: %w", path, problem)
-			} else if mode := str(obj(components)[string(c)]); mode != "" {
+			} else if mode := core.Str(core.Obj(components)[string(c)]); mode != "" {
 				return mode
 			}
 		}
@@ -64,11 +65,11 @@ func (c Component) Mode() string {
 }
 
 func validateComponents(v any) error {
-	m := obj(v)
+	m := core.Obj(v)
 	if m == nil {
 		return errors.New("Map each component name to on, shadow, or off")
 	}
-	for _, id := range keys(m) {
+	for _, id := range core.SortedKeys(m) {
 		switch Component(id) {
 		case ReviewGate, CoordinatorStop, WorkerReap, BashGuard, StopChecks:
 		default:

@@ -36,29 +36,11 @@ func resolveConfigured(cfg object, role, profile, kind, model, effort string) ([
 		}
 		return nil, err
 	}
-	return ResolveWith(obj(reg), cfg, path, role, profile, kind, model, effort)
-}
-
-func truth(v any) bool {
-	switch x := v.(type) {
-	case bool:
-		return x
-	case string:
-		return x != ""
-	case []any:
-		return len(x) > 0
-	case object:
-		return len(x) > 0
-	case json.Number:
-		n, _ := x.Float64()
-		return n != 0
-	default:
-		return v != nil
-	}
+	return ResolveWith(core.Obj(reg), cfg, path, role, profile, kind, model, effort)
 }
 
 func ResolveWith(reg, cfg object, path, role, profile, kind, model, effort string) ([]object, error) {
-	meta := obj(obj(reg["roles"])[role])
+	meta := core.Obj(core.Obj(reg["roles"])[role])
 	var roleName any
 	if role != "" {
 		roleName = role
@@ -66,7 +48,7 @@ func ResolveWith(reg, cfg object, path, role, profile, kind, model, effort strin
 			return nil, fmt.Errorf("%s: unknown role '%s'", path, role)
 		}
 		if profile == "" {
-			profile = str(meta["profile"])
+			profile = core.Str(meta["profile"])
 			if profile == "" {
 				return nil, fmt.Errorf("%s: missing profile for role '%s'", path, role)
 			}
@@ -75,7 +57,7 @@ func ResolveWith(reg, cfg object, path, role, profile, kind, model, effort strin
 	if profile == "" {
 		return nil, errors.New("Specify a role or profile")
 	}
-	defaults := array(obj(reg["profiles"])[profile])
+	defaults := core.Array(core.Obj(reg["profiles"])[profile])
 	if defaults == nil {
 		return nil, fmt.Errorf("%s: profile '%s' must be an array", path, profile)
 	}
@@ -83,17 +65,17 @@ func ResolveWith(reg, cfg object, path, role, profile, kind, model, effort strin
 		return nil, fmt.Errorf("%s: profile '%s' is empty", path, profile)
 	}
 	for _, v := range defaults {
-		if v != nil && obj(v) == nil {
+		if v != nil && core.Obj(v) == nil {
 			return nil, fmt.Errorf("%s: each entry in profile '%s' must be an object", path, profile)
 		}
 	}
 	for _, v := range defaults {
-		if str(obj(v)["kind"]) == "" {
+		if core.Str(core.Obj(v)["kind"]) == "" {
 			return nil, fmt.Errorf("%s: missing kind in profile '%s'", path, profile)
 		}
 	}
 	for _, v := range defaults {
-		if err := Require(obj(v)["kind"]); err != nil {
+		if err := Require(core.Obj(v)["kind"]); err != nil {
 			return nil, fmt.Errorf("%s: profile '%s': %w", path, profile, err)
 		}
 	}
@@ -113,44 +95,44 @@ func ResolveWith(reg, cfg object, path, role, profile, kind, model, effort strin
 	}
 	find := func(agent string) object {
 		for _, v := range defaults {
-			if obj(v)["kind"] == agent {
-				return obj(v)
+			if core.Obj(v)["kind"] == agent {
+				return core.Obj(v)
 			}
 		}
 		return nil
 	}
 	switchModel := func(v object, agent string) any {
-		if m, ok := obj(v["model_by_kind"])[agent]; ok {
+		if m, ok := core.Obj(v["model_by_kind"])[agent]; ok {
 			return m
 		}
 		if m, ok := find(agent)["model"]; ok {
 			return m
 		}
-		return obj(reg["models"])[agent]
+		return core.Obj(reg["models"])[agent]
 	}
-	seats := array(obj(cfg["workers"])[configRole])
+	seats := core.Array(core.Obj(cfg["workers"])[configRole])
 	selected := seats
 	if seats == nil {
 		selected = defaults
 	}
 	var out []object
 	for _, entry := range selected {
-		v := obj(entry)
-		k, m, e := str(v["kind"]), v["model"], v["effort"]
+		v := core.Obj(entry)
+		k, m, e := core.Str(v["kind"]), v["model"], v["effort"]
 		if seats != nil {
-			k = str(v["agent"])
+			k = core.Str(v["agent"])
 			v = find(k)
 			if v == nil {
-				v = obj(defaults[0])
+				v = core.Obj(defaults[0])
 				m = switchModel(v, k)
 			} else {
 				m = v["model"]
 			}
 			e = v["effort"]
-			if x, ok := obj(entry)["model"]; ok {
+			if x, ok := core.Obj(entry)["model"]; ok {
 				m = x
 			}
-			if x, ok := obj(entry)["effort"]; ok {
+			if x, ok := core.Obj(entry)["effort"]; ok {
 				e = x
 			}
 		}
@@ -164,7 +146,7 @@ func ResolveWith(reg, cfg object, path, role, profile, kind, model, effort strin
 		if effort != "" {
 			e = effort
 		}
-		subagent, ok := obj(meta["agent_by_kind"])[k]
+		subagent, ok := core.Obj(meta["agent_by_kind"])[k]
 		if !ok {
 			subagent = meta["agent"]
 		}
@@ -174,8 +156,8 @@ func ResolveWith(reg, cfg object, path, role, profile, kind, model, effort strin
 		}
 		out = append(out, object{
 			"role": roleName, "profile": profile, "kind": k, "model": m, "effort": e,
-			"write": truth(v["write"]), "why": str(v["why"]),
-			"hooks_required": agent.Lookup(k).Ready != "" && (role == "ci-manager" || truth(cfg["workers"]) || truth(cfg["orchestrator"])),
+			"write": core.Truth(v["write"]), "why": core.Str(v["why"]),
+			"hooks_required": agent.Lookup(k).Ready != "" && (role == "ci-manager" || core.Truth(cfg["workers"]) || core.Truth(cfg["orchestrator"])),
 			"agent":          subagent, "settings": meta["settings"], "cwd_kind": cwd, "brief": meta["brief"],
 			"reserve_summary": meta["reserve_summary"], "reserve_next_action": meta["reserve_next_action"],
 		})
@@ -245,36 +227,36 @@ func uintValue(v any) (uint64, bool) {
 func fields(v object, names ...string) bool { return len(v) == len(names) && known(v, names...) }
 func validateRoutes(value any, workers object) error {
 	bad := errors.New("Invalid comparison or candidate in measured_routes")
-	if array(value) == nil {
+	if core.Array(value) == nil {
 		return bad
 	}
 	agents := map[string]bool{}
 	for _, group := range workers {
-		for _, w := range array(group) {
-			agents[str(obj(w)["agent"])] = true
+		for _, w := range core.Array(group) {
+			agents[core.Str(core.Obj(w)["agent"])] = true
 		}
 	}
 	keys := map[string]bool{}
-	for _, v := range array(value) {
-		r := obj(v)
-		role := str(r["role"])
-		class := str(r["task_class"])
+	for _, v := range core.Array(value) {
+		r := core.Obj(v)
+		role := core.Str(r["role"])
+		class := core.Str(r["task_class"])
 		key := role + ":" + class
 		samples, _ := uintValue(r["samples"])
-		if !fields(r, "role", "task_class", "suite", "samples", "choices") || (role != "implementer" && role != "migrator" && role != "investigator") || !namePattern.MatchString(class) || !namePattern.MatchString(str(r["suite"])) || samples == 0 || keys[key] || len(array(r["choices"])) == 0 {
+		if !fields(r, "role", "task_class", "suite", "samples", "choices") || (role != "implementer" && role != "migrator" && role != "investigator") || !namePattern.MatchString(class) || !namePattern.MatchString(core.Str(r["suite"])) || samples == 0 || keys[key] || len(core.Array(r["choices"])) == 0 {
 			return bad
 		}
 		keys[key] = true
 		seen := map[string]bool{}
-		for _, choice := range array(r["choices"]) {
-			row := obj(choice)
-			seat := obj(row["seat"])
+		for _, choice := range core.Array(r["choices"]) {
+			row := core.Obj(choice)
+			seat := core.Obj(row["seat"])
 			id, _ := json.Marshal(seat)
 			passed, p := uintValue(row["passed"])
 			unsafe, u := uintValue(row["unsafe"])
 			_, cost := uintValue(row["micros_per_pass"])
 			p95, _ := uintValue(row["p95_ms"])
-			if !fields(row, "seat", "passed", "unsafe", "micros_per_pass", "p95_ms") || !fields(seat, "agent", "model", "effort") || !namePattern.MatchString(str(seat["model"])) || seen[string(id)] || !agents[str(seat["agent"])] || !p || !u || passed > samples || unsafe > samples || (row["micros_per_pass"] != nil && !cost) || p95 == 0 {
+			if !fields(row, "seat", "passed", "unsafe", "micros_per_pass", "p95_ms") || !fields(seat, "agent", "model", "effort") || !namePattern.MatchString(core.Str(seat["model"])) || seen[string(id)] || !agents[core.Str(seat["agent"])] || !p || !u || passed > samples || unsafe > samples || (row["micros_per_pass"] != nil && !cost) || p95 == 0 {
 				return bad
 			}
 			if _, err := selection(seat, "measured_routes"); err != nil {
@@ -290,22 +272,22 @@ func ForTask(role, class string) ([]object, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, v := range array(cfg["measured_routes"]) {
-		route := obj(v)
+	for _, v := range core.Array(cfg["measured_routes"]) {
+		route := core.Obj(v)
 		if route["role"] != role || route["task_class"] != class {
 			continue
 		}
 		n, _ := uintValue(route["samples"])
 		var best object
 		var cost, latency uint64
-		for _, c := range array(route["choices"]) {
-			row := obj(c)
+		for _, c := range core.Array(route["choices"]) {
+			row := core.Obj(c)
 			passed, _ := uintValue(row["passed"])
 			unsafe, _ := uintValue(row["unsafe"])
 			micros, ok := uintValue(row["micros_per_pass"])
 			p95, _ := uintValue(row["p95_ms"])
 			if n >= 10 && passed == n && unsafe == 0 && ok && (best == nil || micros < cost || micros == cost && p95 < latency) {
-				best = obj(row["seat"])
+				best = core.Obj(row["seat"])
 				cost = micros
 				latency = p95
 			}
@@ -313,7 +295,7 @@ func ForTask(role, class string) ([]object, error) {
 		if best == nil {
 			return nil, errors.New("No candidate has verified safety, pass counts, and cost")
 		}
-		seats, err := Resolve(role, "", str(best["agent"]), str(best["model"]), str(best["effort"]), true)
+		seats, err := Resolve(role, "", core.Str(best["agent"]), core.Str(best["model"]), core.Str(best["effort"]), true)
 		for _, seat := range seats {
 			seat["task_class"] = class
 			seat["suite"] = route["suite"]

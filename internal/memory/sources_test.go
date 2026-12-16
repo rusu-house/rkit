@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"rkit/internal/core"
 	"strings"
 	"testing"
 )
@@ -67,11 +68,11 @@ func TestScopedCandidates(t *testing.T) {
 		t.Fatal(list, err)
 	}
 	for _, c := range list {
-		if c.Task != digest("private-task") || c.At != "2026-01-01T11:00:00Z" {
+		if c.Task != core.Digest("private-task") || c.At != "2026-01-01T11:00:00Z" {
 			t.Fatal(c)
 		}
 	}
-	if !((list[0].Source == "codex" && list[1].Source == "claude") || (list[0].Source == "claude" && list[1].Source == "codex")) || list[2].Source != "review" || list[2].ID != digest("one/private-1") || list[3].ID != digest("one/private-2") {
+	if !((list[0].Source == "codex" && list[1].Source == "claude") || (list[0].Source == "claude" && list[1].Source == "codex")) || list[2].Source != "review" || list[2].ID != core.Digest("one/private-1") || list[3].ID != core.Digest("one/private-2") {
 		t.Fatal(list)
 	}
 	if encoded, err := json.Marshal(list); err != nil || strings.Contains(string(encoded), "private") || strings.Contains(string(encoded), root) {

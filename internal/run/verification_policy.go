@@ -76,11 +76,11 @@ func decodeVerification(data []byte) (verificationPolicy, error) {
 }
 
 // Only remote-tracking refs are eligible. Never fall back to the task branch.
-func projectPolicy(cwd string) (obj, verificationPolicy, error) {
+func projectPolicy(cwd string) (object, verificationPolicy, error) {
 	var p verificationPolicy
 	root, err := core.GitOutput(cwd, "rev-parse", "--show-toplevel")
 	if err != nil {
-		for d := Resolve(cwd); ; d = filepath.Dir(d) {
+		for d := core.RealPath(cwd); ; d = filepath.Dir(d) {
 			if _, e := os.Lstat(filepath.Join(d, ".git")); !os.IsNotExist(e) {
 				return nil, p, err
 			}
@@ -90,7 +90,7 @@ func projectPolicy(cwd string) (obj, verificationPolicy, error) {
 		}
 		return nil, p, nil
 	}
-	top := Resolve(strings.TrimSuffix(string(root), "\n"))
+	top := core.RealPath(strings.TrimSuffix(string(root), "\n"))
 	ref := "refs/remotes/origin/main"
 	symbolic, e := core.GitOutput(top, "symbolic-ref", "-q", "refs/remotes/origin/HEAD")
 	if e == nil {
@@ -137,7 +137,7 @@ func projectPolicy(cwd string) (obj, verificationPolicy, error) {
 	if err != nil || p.mode == "off" {
 		return nil, p, err
 	}
-	inputs := obj{}
+	inputs := object{}
 	for _, path := range p.inputs {
 		b, e := core.GitOutput(top, "--no-replace-objects", "--literal-pathspecs", "ls-tree", "-z", base, "--", path)
 		if e != nil || !(bytes.HasPrefix(b, []byte("100644 blob ")) || bytes.HasPrefix(b, []byte("100755 blob "))) {
@@ -149,7 +149,7 @@ func projectPolicy(cwd string) (obj, verificationPolicy, error) {
 		}
 		inputs[path] = strings.Fields(string(b))[0] + ":" + strings.Fields(string(b))[2]
 	}
-	return obj{"ref": ref, "root": top, "mode": p.mode, "blob": strings.Fields(string(entry))[2], "inputs": inputs}, p, nil
+	return object{"ref": ref, "root": top, "mode": p.mode, "blob": strings.Fields(string(entry))[2], "inputs": inputs}, p, nil
 }
 
 func commandKey(command string) string {
@@ -171,7 +171,7 @@ func sessionInit(dir string, o options) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	cwd = Resolve(cwd)
+	cwd = core.RealPath(cwd)
 	o["--cwd"] = []string{cwd}
 	meta, p, err := projectPolicy(cwd)
 	if err != nil {
@@ -201,13 +201,13 @@ func sessionInit(dir string, o options) (bool, error) {
 	return initRecord(dir, o, meta)
 }
 
-func policyIssue(r obj) error {
-	m := object(r["policy"])
+func policyIssue(r object) error {
+	m := core.Obj(r["policy"])
 	if m == nil {
 		return nil
 	}
-	top := str(m["root"])
-	current, _, err := projectPolicy(str(r["cwd"]))
+	top := core.Str(m["root"])
+	current, _, err := projectPolicy(core.Str(r["cwd"]))
 	if err != nil {
 		return err
 	}
@@ -216,14 +216,14 @@ func policyIssue(r obj) error {
 			return errors.New("Target verification policy changed. Start a new session")
 		}
 	}
-	for path, oid := range object(m["inputs"]) {
+	for path, oid := range core.Obj(m["inputs"]) {
 		file := filepath.Join(top, path)
 		info, e := os.Lstat(file)
-		if e != nil || !info.Mode().IsRegular() || Resolve(file) != file || object(current["inputs"])[path] != oid {
+		if e != nil || !info.Mode().IsRegular() || core.RealPath(file) != file || core.Obj(current["inputs"])[path] != oid {
 			return fmt.Errorf("Verification input changed: %s. Restore it or start a new session after the target is updated", path)
 		}
 		// A check may read from HEAD or the index instead of opening the file.
-		modeText, blob, _ := strings.Cut(str(oid), ":")
+		modeText, blob, _ := strings.Cut(core.Str(oid), ":")
 		index, e := core.GitOutput(top, "--literal-pathspecs", "ls-files", "--stage", "-z", "--", path)
 		if e != nil || string(index) != modeText+" "+blob+" 0\t"+path+"\x00" {
 			return fmt.Errorf("Verification input differs in the index: %s", path)
@@ -244,9 +244,9 @@ func policyIssue(r obj) error {
 	return nil
 }
 
-func projectCommand(r obj, key string) bool {
-	for _, v := range array(object(r["policy"])["commands"]) {
-		if commandKey(str(v)) == commandKey(key) {
+func projectCommand(r object, key string) bool {
+	for _, v := range core.Array(core.Obj(r["policy"])["commands"]) {
+		if commandKey(core.Str(v)) == commandKey(key) {
 			return true
 		}
 	}

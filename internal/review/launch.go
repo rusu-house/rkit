@@ -25,7 +25,7 @@ func (q request) reserve() (string, error) {
 	if slug == "" {
 		slug = "branch"
 	}
-	prefix := "review-" + clip(slug, 40) + "-" + clip(q.head, 7)
+	prefix := "review-" + core.Clip(slug, 40) + "-" + core.Clip(q.head, 7)
 	for n := 1; ; n++ {
 		id := prefix
 		if n > 1 {
@@ -46,7 +46,7 @@ func (q request) contextHash() string { return fmt.Sprintf("%x", sha256.Sum256([
 func (q request) trigger() object {
 	kinds := make([]string, len(q.team))
 	for i, route := range q.team {
-		kinds[i] = str(route["kind"])
+		kinds[i] = core.Str(route["kind"])
 	}
 	return object{"fork_checks": q.forkChecks, "context_sha256": q.contextHash(), "type": "local.review", "private_checkout": true, "branch": q.branch, "base": q.base, "base_sha": q.fork, "head": q.head, "reviewers": kinds, "playbook": "first-review", "target": q.target, "human_review": q.human, "native": q.native}
 }
@@ -122,7 +122,7 @@ func (q request) launch(parent string) error {
 			entry["kind"] = route["kind"]
 			entry["error"] = core.Sanitize(err.Error(), 300)
 			if !q.external {
-				entry["retry"] = shell.Quote(executable()) + " worker start " + shell.Quote(dir) + " --role reviewer"
+				entry["retry"] = shell.Quote(core.Executable()) + " worker start " + shell.Quote(dir) + " --role reviewer"
 			}
 			result = refusal("")
 		} else if q.external {
@@ -139,7 +139,7 @@ func (q request) launch(parent string) error {
 	if q.native && result == nil {
 		result = runReviewers(launched)
 	}
-	emit(object{"review_run": filepath.Join(q.root, parent), "head": q.head, "target": q.target, "human_review": q.human, "diff": diff, "reviewers": launched}, true)
+	core.PrintJSON(object{"review_run": filepath.Join(q.root, parent), "head": q.head, "target": q.target, "human_review": q.human, "diff": diff, "reviewers": launched}, true)
 	return result
 }
 func (q request) launchChild(parent, id string, i int, scope string) (object, error) {
@@ -155,15 +155,15 @@ func (q request) launchChild(parent, id string, i int, scope string) (object, er
 		defer lock.Close()
 		// Never replace a live assignment or a received report.
 		status := read(dir, "status.json")
-		if status != nil && (status["state"] != "queued" || status["worker"] != nil) || regular(filepath.Join(dir, "report.md")) {
+		if status != nil && (status["state"] != "queued" || status["worker"] != nil) || core.IsFile(filepath.Join(dir, "report.md")) {
 			return nil, errors.New("Review slot is already assigned")
 		}
 	}
 	guide := filepath.Join(dir, "artifacts/playbook.md")
 	context := filepath.Join(dir, "artifacts/context.md")
-	objective := scope + run.Resolve(guide) + " を読み、その手順と報告形式に従う。エージェントの標準のレビュー観点や報告形式と異なる場合は、このファイルを優先する。"
+	objective := scope + core.RealPath(guide) + " を読み、その手順と報告形式に従う。エージェントの標準のレビュー観点や報告形式と異なる場合は、このファイルを優先する。"
 	if q.context != "" {
-		objective += " 依頼書は " + run.Resolve(context) + " を読む。"
+		objective += " 依頼書は " + core.RealPath(context) + " を読む。"
 	}
 	trigger := q.trigger()
 	trigger["worker_routing"], trigger["focus"] = q.team[i], q.focus[i]
@@ -195,7 +195,7 @@ func (q request) launchChild(parent, id string, i int, scope string) (object, er
 		}
 		return externalAssignment(dir, target, q.head, filepath.Join(dir, "run.json"), q.team[i])
 	}
-	data, err := exec.Command(executable(), "worker", "start", dir, "--role", "reviewer", "--coordinator-pane", q.pane).Output()
+	data, err := exec.Command(core.Executable(), "worker", "start", dir, "--role", "reviewer", "--coordinator-pane", q.pane).Output()
 	if failure, ok := err.(*exec.ExitError); ok {
 		msg := strings.TrimSpace(string(failure.Stderr))
 		if msg == "" {
@@ -210,5 +210,5 @@ func (q request) launchChild(parent, id string, i int, scope string) (object, er
 	if err != nil {
 		return nil, fmt.Errorf("rkit worker: %w", err)
 	}
-	return obj(v), nil
+	return core.Obj(v), nil
 }

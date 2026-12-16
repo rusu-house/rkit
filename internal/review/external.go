@@ -45,8 +45,8 @@ func externalAssignment(dir, checkout, head, brief string, route object) (object
 
 func (r reviewRun) importExternal(a args.Args) error {
 	s := read(r.dir, "status.json")
-	w := obj(s["worker"])
-	if !a.Has("--file") || s["state"] != "waiting" || w["external"] != true || str(w["report_header"]) == "" {
+	w := core.Obj(s["worker"])
+	if !a.Has("--file") || s["state"] != "waiting" || w["external"] != true || core.Str(w["report_header"]) == "" {
 		return refuse("Use --file with a pending external review")
 	}
 	text, err := readText(a.Get("--file"))
@@ -69,18 +69,18 @@ func (r reviewRun) acceptReport(w object, text string) error {
 	if !verdictLine.MatchString(verdict) || !targetLine.MatchString(verdict) {
 		return refuse("The line immediately after report_header must give the verdict and target commit")
 	}
-	report := parseReport(body, str(w["kind"]), len(rounds(r.dir))+1)
-	head := str(w["head"])
+	report := parseReport(body, core.Str(w["kind"]), len(rounds(r.dir))+1)
+	head := core.Str(w["head"])
 	if report.Verdict == "" || len(report.Target) < 7 || !strings.HasPrefix(head, report.Target) || !fullSHA.MatchString(head) {
-		return refuse("Include a verdict and the target commit, e.g. 判定: 合格 — 対象 %s", clip(head, 12))
+		return refuse("Include a verdict and the target commit, e.g. 判定: 合格 — 対象 %s", core.Clip(head, 12))
 	}
 	if report.Verdict == "要修正" && !r.actionable(report) {
 		return refuse("Include the findings in the requested format before importing a change request")
 	}
-	if value(str(w["cwd"]), "rev-parse", "HEAD") != head {
+	if value(core.Str(w["cwd"]), "rev-parse", "HEAD") != head {
 		return refuse("External checkout HEAD differs from the review request")
 	}
-	if edits, err := git(str(w["cwd"]), "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=none"); err != nil || len(edits) > 0 {
+	if edits, err := git(core.Str(w["cwd"]), "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=none"); err != nil || len(edits) > 0 {
 		return refuse("Review checkout has tracked edits or cannot be verified")
 	}
 	return core.AtomicText(filepath.Join(r.dir, "report.md"), []byte("# "+header+"\n\n"+body+"\n"))
@@ -97,13 +97,13 @@ func (r reviewRun) pending(retry bool) error {
 		if status["state"] == "completed" {
 			continue
 		}
-		w := obj(status["worker"])
-		if status["state"] != "waiting" || w["external"] != true || str(w["report_header"]) == "" {
+		w := core.Obj(status["worker"])
+		if status["state"] != "waiting" || w["external"] != true || core.Str(w["report_header"]) == "" {
 			entries = append(entries, object{"run_id": slot.RunID, "run_dir": slot.dir, "error": "Incomplete assignment. Inspect the session before starting a new review"})
 			continue
 		}
 		brief := "run.json"
-		if obj(status["followup_request"])["delivery"] == "external" {
+		if core.Obj(status["followup_request"])["delivery"] == "external" {
 			brief = "artifacts/re-review.md"
 		}
 		item := externalInfo(w, filepath.Join(slot.dir, brief))
@@ -120,7 +120,7 @@ func (r reviewRun) pending(retry bool) error {
 		}
 		err = runReviewers(entries)
 	}
-	emit(object{"review_run": r.dir, "reviewers": entries}, true)
+	core.PrintJSON(object{"review_run": r.dir, "reviewers": entries}, true)
 	return err
 }
 
@@ -135,7 +135,7 @@ func (r reviewRun) actionable(report report) bool {
 	if len(report.Closures) == 0 {
 		return false
 	}
-	ledger := load(str(r.spec["parent_run_dir"])).build()
+	ledger := load(core.Str(r.spec["parent_run_dir"])).build()
 	for _, rv := range ledger.Reviewers {
 		if rv.dir != r.dir {
 			continue

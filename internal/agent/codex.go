@@ -1,12 +1,29 @@
 package agent
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 )
 
 const Codex = "codex"
 const resumeCodex = "resume"
+
+func CodexHome() (string, error) {
+	if dir := os.Getenv("CODEX_HOME"); dir != "" {
+		return dir, nil
+	}
+	const reason = "Cannot locate the Codex config directory (~/.codex): "
+	home := os.Getenv("HOME")
+	if home == "" {
+		return "", errors.New(reason + "HOME is unset. Set it to an absolute path.")
+	}
+	if !filepath.IsAbs(home) {
+		return "", fmt.Errorf(reason+"Invalid HOME (%s). Set an absolute path.", home)
+	}
+	return filepath.Join(home, ".codex"), nil
+}
 
 func init() {
 	register(CLI{

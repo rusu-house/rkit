@@ -148,7 +148,7 @@ func execute(cmd, dir string, o options) (v any, code int, err error) {
 	case "init":
 		var created bool
 		created, err = sessionInit(dir, o)
-		v = obj{"created": created, "run_dir": dir}
+		v = object{"created": created, "run_dir": dir}
 		if !created {
 			code = 3
 		}

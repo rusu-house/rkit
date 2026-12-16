@@ -3,13 +3,10 @@ package dispatch
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"rkit/internal/core"
 	"rkit/internal/origin"
 	"slices"
@@ -23,39 +20,13 @@ type object = map[string]any
 type options = map[string][]string
 type bindings = map[string]string
 
-func obj(v any) object  { m, _ := v.(object); return m }
-func array(v any) []any { a, _ := v.([]any); return a }
-func str(v any) string  { s, _ := v.(string); return s }
-func num(v any) int64   { n, _ := strconv.ParseInt(fmt.Sprint(v), 10, 64); return n }
-func truth(v any) bool {
-	switch x := v.(type) {
-	case nil:
-		return false
-	case bool:
-		return x
-	case string:
-		return x != ""
-	case []any:
-		return len(x) > 0
-	case object:
-		return len(x) > 0
-	case json.Number, int64, int:
-		return num(v) != 0
-	}
-	return true
-}
 func fallback(v any, d string) string {
-	if s := str(v); s != "" {
+	if s := core.Str(v); s != "" {
 		return s
 	}
 	return d
 }
 func has(s string, values ...string) bool { return slices.Contains(values, s) }
-func compact(v any) string {
-	data, _ := core.EncodeJSON(v, false)
-	return strings.TrimSpace(string(data))
-}
-func sha(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) }
 func emit(v any, pretty bool) int {
 	data, err := core.EncodeJSON(v, pretty)
 	if err != nil {
@@ -64,52 +35,8 @@ func emit(v any, pretty bool) int {
 	os.Stdout.Write(data)
 	return 0
 }
-func fail(code int, reason any) int     { fmt.Fprintln(os.Stderr, reason); return code }
-func status(dir string) (object, error) { return core.Object(filepath.Join(dir, "status.json")) }
-func spec(dir string) (object, error)   { return core.Object(filepath.Join(dir, "run.json")) }
-func regular(p string) bool             { info, err := os.Stat(p); return err == nil && info.Mode().IsRegular() }
-func folder(p string) bool              { info, err := os.Stat(p); return err == nil && info.IsDir() }
+func fail(code int, reason any) int { fmt.Fprintln(os.Stderr, reason); return code }
 
-// Resolve links before processing "..", even if a later component is
-// missing. A dangling symlink is not a safe path for a future checkout.
-func absolute(path string) (string, error) {
-	raw := path
-	if home, ok := os.LookupEnv("HOME"); ok && (raw == "~" || strings.HasPrefix(raw, "~/")) {
-		raw = home + raw[1:]
-	}
-	if !filepath.IsAbs(raw) {
-		cwd, err := os.Getwd()
-		if err != nil {
-			return "", fmt.Errorf("%s: %w", path, err)
-		}
-		raw = cwd + "/" + raw
-	}
-	resolved := "/"
-	for _, name := range strings.Split(raw, "/") {
-		if name == "" || name == "." {
-			continue
-		}
-		resolved = filepath.Join(resolved, name)
-		if name == ".." {
-			continue
-		}
-		info, err := os.Lstat(resolved)
-		if os.IsNotExist(err) {
-			continue
-		}
-		if err == nil && info.Mode()&os.ModeSymlink != 0 {
-			resolved, err = filepath.EvalSymlinks(resolved)
-		}
-		if err != nil {
-			var pe *os.PathError
-			if errors.As(err, &pe) {
-				err = pe.Err
-			}
-			return "", fmt.Errorf("%s: %w", path, err)
-		}
-	}
-	return resolved, nil
-}
 func lock(path string, wait time.Duration) (*os.File, error) {
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0600)
 	if err != nil {
@@ -137,11 +64,11 @@ func poll(interval time.Duration) {
 }
 func herdr(argv ...string) (object, error) {
 	result, err := origin.Herdr(argv...)
-	return obj(result["result"]), err
+	return core.Obj(result["result"]), err
 }
 func get(kind, target string) (object, error) {
 	row, err := herdr(kind, "get", target)
-	return obj(row[kind]), err
+	return core.Obj(row[kind]), err
 }
 func command(ctx context.Context, cmd *exec.Cmd) (string, error) {
 	cmd.WaitDelay = time.Second
@@ -161,7 +88,7 @@ func command(ctx context.Context, cmd *exec.Cmd) (string, error) {
 }
 
 func recordedTerminal(worker object) string {
-	return fallback(worker["terminal_id"], str(obj(worker["preview_binding"])["terminal_id"]))
+	return fallback(worker["terminal_id"], core.Str(core.Obj(worker["preview_binding"])["terminal_id"]))
 }
 func minutes(name string, fallback, high int) int {
 	n, err := strconv.Atoi(strings.TrimSpace(os.Getenv(name)))
@@ -183,8 +110,8 @@ func lookup(items []any, key string, id any) (string, object) {
 		return "unknown", nil
 	}
 	for _, item := range items {
-		if str(obj(item)[key]) == str(id) {
-			return "present", obj(item)
+		if core.Str(core.Obj(item)[key]) == core.Str(id) {
+			return "present", core.Obj(item)
 		}
 	}
 	return "absent", nil
@@ -197,10 +124,10 @@ func paneTerminal(id string) (string, error) {
 	if pane["pane_id"] != id {
 		return "", errors.New("Worker pane no longer exists")
 	}
-	return str(pane["terminal_id"]), nil
+	return core.Str(pane["terminal_id"]), nil
 }
 func validateTerminal(worker object) (string, error) {
-	observed, err := paneTerminal(str(worker["pane_id"]))
+	observed, err := paneTerminal(core.Str(worker["pane_id"]))
 	if err != nil {
 		return "", err
 	}
@@ -220,12 +147,12 @@ func waitShell(id string, timeout time.Duration) error {
 		if err != nil {
 			return err
 		}
-		info := obj(row["process_info"])
-		if truth(info["shell_pid"]) && info["foreground_process_group_id"] == info["shell_pid"] {
+		info := core.Obj(row["process_info"])
+		if core.Truth(info["shell_pid"]) && info["foreground_process_group_id"] == info["shell_pid"] {
 			return nil
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("%w in pane %s. Foreground process: %s", errShellBusy, id, compact(info["foreground_processes"]))
+			return fmt.Errorf("%w in pane %s. Foreground process: %s", errShellBusy, id, core.Compact(info["foreground_processes"]))
 		}
 		time.Sleep(200 * time.Millisecond)
 	}

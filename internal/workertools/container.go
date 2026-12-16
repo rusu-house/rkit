@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"rkit/internal/core"
 	"strconv"
 	"strings"
 	"syscall"
@@ -21,7 +22,7 @@ type request struct {
 }
 
 func parseRequest(args object) (request, error) {
-	r := request{image: str(args["image"]), archive: str(args["archive"]), seconds: 300}
+	r := request{image: core.Str(args["image"]), archive: core.Str(args["archive"]), seconds: 300}
 	if r.image == "" || r.image[0] == '-' || strings.IndexFunc(r.image, func(c rune) bool { return unicode.IsSpace(c) || unicode.IsControl(c) || c == ',' }) >= 0 {
 		return r, errors.New("image names an image already on this machine, such as golang:1.26")
 	}

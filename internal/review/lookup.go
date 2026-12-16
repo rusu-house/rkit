@@ -13,9 +13,6 @@ import (
 
 type object = map[string]any
 
-func str(v any) string             { s, _ := v.(string); return s }
-func obj(v any) object             { o, _ := v.(object); return o }
-func array(v any) []any            { a, _ := v.([]any); return a }
 func read(dir, file string) object { o, _ := core.Object(filepath.Join(dir, file)); return o }
 func value(cwd string, args ...string) string {
 	b, e := git(cwd, args...)
@@ -74,16 +71,16 @@ func missingReports(trigger, status object) ([]string, error) {
 	invalid := fmt.Errorf("Invalid reviewer configuration")
 	slots, explicit := trigger["reviewer_slots"]
 	if explicit {
-		for _, raw := range array(slots) {
-			slot := obj(raw)
-			if obj(slot["routing"]) == nil {
+		for _, raw := range core.Array(slots) {
+			slot := core.Obj(raw)
+			if core.Obj(slot["routing"]) == nil {
 				return nil, invalid
 			}
-			required = append(required, str(slot["run_id"]))
+			required = append(required, core.Str(slot["run_id"]))
 		}
 	} else if reviewers, ok := trigger["reviewers"]; ok {
-		for _, v := range array(reviewers) {
-			required = append(required, str(v))
+		for _, v := range core.Array(reviewers) {
+			required = append(required, core.Str(v))
 		}
 	} else {
 		required = []string{"claude", "codex"}
@@ -97,8 +94,8 @@ func missingReports(trigger, status object) ([]string, error) {
 		}
 	}
 	done := map[string]bool{}
-	for id, item := range obj(status["children"]) {
-		dir := str(obj(item)["run_dir"])
+	for id, item := range core.Obj(status["children"]) {
+		dir := core.Str(core.Obj(item)["run_dir"])
 		if dir == "" {
 			continue
 		}
@@ -108,7 +105,7 @@ func missingReports(trigger, status object) ([]string, error) {
 			continue
 		}
 		if !explicit {
-			done[str(obj(child["worker"])["kind"])] = true
+			done[core.Str(core.Obj(child["worker"])["kind"])] = true
 		} else if child["run_id"] == id {
 			done[id] = true
 		}
@@ -117,10 +114,10 @@ func missingReports(trigger, status object) ([]string, error) {
 }
 
 func reviewedHead(dir string, trigger object) string {
-	if head := str(obj(read(dir, "artifacts/rereview.json")["finished"])["head"]); head != "" {
+	if head := core.Str(core.Obj(read(dir, "artifacts/rereview.json")["finished"])["head"]); head != "" {
 		return head
 	}
-	return str(trigger["head"])
+	return core.Str(trigger["head"])
 }
 
 var fullSHA = regexp.MustCompile("^[0-9a-f]{40}([0-9a-f]{24})?$")
@@ -143,18 +140,18 @@ func reviews(ledgers []string, cwd, head, base string, exact bool) ([]Review, st
 			name := entry.Name()
 			dir := filepath.Join(ledger, name)
 			spec := read(dir, "run.json")
-			trigger := obj(spec["trigger"])
+			trigger := core.Obj(spec["trigger"])
 			if spec["mode"] != "coordination" || trigger["type"] != "local.review" {
 				continue
 			}
-			reviewed := str(trigger["head"])
+			reviewed := core.Str(trigger["head"])
 			if exact {
 				reviewed = reviewedHead(dir, trigger)
 				if reviewed != head {
 					continue
 				}
 			}
-			from := str(trigger["base_sha"])
+			from := core.Str(trigger["base_sha"])
 			if reviewed == "" || !ancestor(cwd, reviewed, head) || base != "" && ancestor(cwd, reviewed, base) || fork != "" && (from == "" || !ancestor(cwd, from, fork)) {
 				continue
 			}
@@ -193,7 +190,7 @@ type reviewRun struct {
 
 func load(dir string) reviewRun {
 	spec := read(dir, "run.json")
-	return reviewRun{dir, spec, obj(spec["trigger"])}
+	return reviewRun{dir, spec, core.Obj(spec["trigger"])}
 }
 
 func branchReviews(ledger, branch string) []reviewRun {
@@ -205,7 +202,7 @@ func repositoryReviews(ledger string) []reviewRun {
 	var out []reviewRun
 	for _, entry := range entries {
 		r := load(filepath.Join(ledger, entry.Name()))
-		if r.spec["mode"] == "coordination" && r.trigger["type"] == "local.review" && str(r.trigger["head"]) != "" && read(r.dir, "status.json")["state"] != "cancelled" {
+		if r.spec["mode"] == "coordination" && r.trigger["type"] == "local.review" && core.Str(r.trigger["head"]) != "" && read(r.dir, "status.json")["state"] != "cancelled" {
 			out = append(out, r)
 		}
 	}
@@ -213,8 +210,8 @@ func repositoryReviews(ledger string) []reviewRun {
 }
 
 func (r reviewRun) merged(cwd, reviewed, base string) bool {
-	if reviewed == str(r.trigger["base_sha"]) {
-		reviewed = str(r.trigger["head"])
+	if reviewed == core.Str(r.trigger["base_sha"]) {
+		reviewed = core.Str(r.trigger["head"])
 	}
 	return base != "" && ancestor(cwd, reviewed, base)
 }
@@ -223,8 +220,8 @@ func EarlierReview(ledger, cwd, branch, head, base string) (dir, reviewed string
 	var newest string
 	for _, r := range branchReviews(ledger, branch) {
 		prev := reviewedHead(r.dir, r.trigger)
-		if prev != head && ancestor(cwd, str(r.trigger["head"]), head) && !r.merged(cwd, prev, base) && str(r.spec["created_at"]) >= newest {
-			newest = str(r.spec["created_at"])
+		if prev != head && ancestor(cwd, core.Str(r.trigger["head"]), head) && !r.merged(cwd, prev, base) && core.Str(r.spec["created_at"]) >= newest {
+			newest = core.Str(r.spec["created_at"])
 			dir, reviewed = r.dir, prev
 		}
 	}

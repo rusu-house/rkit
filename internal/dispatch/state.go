@@ -17,29 +17,25 @@ var ErrNotAssignable = errors.New("Cannot assign a worker in session state")
 var wrongAssignment = errors.New("Cannot dispatch. Assignment changed.")
 
 func livePhase(w object) bool {
-	return has(str(w["dispatch_phase"]), "reserved", "placement-pending", "pane-created", "started", "assigned")
+	return has(core.Str(w["dispatch_phase"]), "reserved", "placement-pending", "pane-created", "started", "assigned")
 }
-func unread(w object) bool { return has(str(w["dispatch_phase"]), "pane-created", "started") }
+func unread(w object) bool { return has(core.Str(w["dispatch_phase"]), "pane-created", "started") }
 func pickedUp(s object, assignment any) bool {
-	bound := obj(s["worker_session"])
-	return str(assignment) != "" && obj(s["worker"])["assignment_id"] == assignment && truth(bound["session_id"]) && bound["assignment_id"] == assignment
+	bound := core.Obj(s["worker_session"])
+	return core.Str(assignment) != "" && core.Obj(s["worker"])["assignment_id"] == assignment && core.Truth(bound["session_id"]) && bound["assignment_id"] == assignment
 }
 func dispatchable(s object) error {
-	if !has(str(s["state"]), "queued", "running", "waiting") && !(s["state"] == "blocked" && unread(obj(s["worker"]))) {
+	if !has(core.Str(s["state"]), "queued", "running", "waiting") && !(s["state"] == "blocked" && unread(core.Obj(s["worker"]))) {
 		return fmt.Errorf("%w %s", ErrNotAssignable, fallback(s["state"], "unknown"))
 	}
 	return nil
-}
-func within(root, p string) bool {
-	rel, err := filepath.Rel(root, p)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, "../")
 }
 func statusDirs(ledger string) []string {
 	entries, _ := os.ReadDir(ledger)
 	var dirs []string
 	for _, e := range entries {
 		path := filepath.Join(ledger, e.Name())
-		if regular(filepath.Join(path, "status.json")) {
+		if core.IsFile(filepath.Join(path, "status.json")) {
 			dirs = append(dirs, path)
 		}
 	}
@@ -53,34 +49,34 @@ func stale(stamp string) bool {
 	return err == nil && time.Since(t) >= 301*time.Second
 }
 func liveWriter(dir, target string) (string, error) {
-	target, err := absolute(target)
+	target, err := core.Absolute(target)
 	if err != nil {
 		return "", err
 	}
 	for _, other := range statusDirs(filepath.Dir(dir)) {
-		path, err := absolute(other)
+		path, err := core.Absolute(other)
 		if err != nil {
 			return "", err
 		}
 		if path == dir {
 			continue
 		}
-		s, err := status(other)
+		s, err := run.Status(other)
 		if err != nil {
 			continue
 		}
-		w := obj(s["worker"])
-		if run.Terminal(s["state"]) || !truth(w["write"]) || !livePhase(w) || str(w["cwd"]) == "" {
+		w := core.Obj(s["worker"])
+		if run.Terminal(s["state"]) || !core.Truth(w["write"]) || !livePhase(w) || core.Str(w["cwd"]) == "" {
 			continue
 		}
-		if w["dispatch_phase"] == "reserved" && !truth(w["pane_id"]) && stale(str(s["updated_at"])) {
+		if w["dispatch_phase"] == "reserved" && !core.Truth(w["pane_id"]) && stale(core.Str(s["updated_at"])) {
 			continue
 		}
-		held, err := absolute(str(w["cwd"]))
+		held, err := core.Absolute(core.Str(w["cwd"]))
 		if err != nil {
 			return "", err
 		}
-		if within(target, held) || within(held, target) {
+		if core.Within(target, held) || core.Within(held, target) {
 			return fallback(w["name"], filepath.Base(other)), nil
 		}
 	}
@@ -100,13 +96,13 @@ func stateLock(dir string) (*os.File, error) {
 }
 
 func (r request) reserve(meta, before, w object) error {
-	if truth(w["write"]) {
+	if core.Truth(w["write"]) {
 		f, err := lock(filepath.Join(filepath.Dir(r.dir), ".writers.lock"), 10*time.Second)
 		if err != nil {
 			return fmt.Errorf("dispatch already claimed: .writers.lock: %w", err)
 		}
 		defer f.Close()
-		cwd := str(w["cwd"])
+		cwd := core.Str(w["cwd"])
 		owner, err := liveWriter(r.dir, cwd)
 		if err != nil {
 			return err
@@ -115,24 +111,24 @@ func (r request) reserve(meta, before, w object) error {
 			return fmt.Errorf("%s holds write access to %s", owner, cwd)
 		}
 	}
-	route := obj(w["routing"])
+	route := core.Obj(w["routing"])
 	summary := fallback(r.Get("--reserve-summary"), fallback(route["reserve_summary"], "reserving {role} attempt {attempt}"))
-	summary = strings.NewReplacer("{role}", r.role, "{attempt}", fmt.Sprint(num(before["attempt"])+1)).Replace(summary)
+	summary = strings.NewReplacer("{role}", r.role, "{attempt}", fmt.Sprint(core.Int(before["attempt"], 0)+1)).Replace(summary)
 	next := fallback(route["reserve_next_action"], "start the worker and check its acceptance criteria")
 	guard, err := stateLock(r.dir)
 	if err != nil {
 		return err
 	}
-	s, err := status(r.dir)
+	s, err := run.Status(r.dir)
 	if err == nil {
-		if num(s["revision"]) != num(before["revision"]) || dispatchable(s) != nil || truth(s["followup_request"]) {
+		if core.Int(s["revision"], 0) != core.Int(before["revision"], 0) || dispatchable(s) != nil || core.Truth(s["followup_request"]) {
 			err = ErrRunChanged
 		} else {
 			err = run.Reserve(r.dir, meta, s, w, summary, next)
 		}
 	}
 	guard.Close()
-	if err == nil && truth(meta["parent_run_dir"]) {
+	if err == nil && core.Truth(meta["parent_run_dir"]) {
 		if _, err = run.Reconcile(r.dir); err != nil {
 			return errors.New(strings.TrimSpace(core.Sanitize(err.Error(), 1000)))
 		}
@@ -148,18 +144,18 @@ func failureNote(dir string, w object, expected *int64, summary, next, reason st
 		return false, err
 	}
 	defer guard.Close()
-	s, err := status(dir)
+	s, err := run.Status(dir)
 	if err != nil {
 		return false, err
 	}
-	current := obj(s["worker"])
+	current := core.Obj(s["worker"])
 	if w != nil && pickedUp(s, w["assignment_id"]) {
 		return true, nil
 	}
-	if run.Terminal(s["state"]) || expected != nil && num(s["revision"]) != *expected {
+	if run.Terminal(s["state"]) || expected != nil && core.Int(s["revision"], 0) != *expected {
 		return false, nil
 	}
-	state := str(s["state"])
+	state := core.Str(s["state"])
 	if w != nil {
 		if current["assignment_id"] != w["assignment_id"] || current["dispatch_phase"] == "assigned" {
 			return false, nil

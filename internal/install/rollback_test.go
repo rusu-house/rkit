@@ -107,10 +107,10 @@ func TestRollbackFromBackup(t *testing.T) {
 		t.Helper()
 		out := call(installed, "inbox", dir, "send", "--kind", "note", "--key", "handoff", "--body", "resume after upgrade")
 		record, err := core.DecodeJSON(out)
-		if err != nil || str(obj(record)["id"]) == "" {
+		if err != nil || core.Str(core.Obj(record)["id"]) == "" {
 			t.Fatalf("missing message ID: %s (%v)", out, err)
 		}
-		return str(obj(record)["id"])
+		return core.Str(core.Obj(record)["id"])
 	}
 
 	call(previous, "install", "--agent=all", "--config", config)
@@ -150,7 +150,7 @@ func TestRollbackFromBackup(t *testing.T) {
 	}
 	transition("completed", "4")
 	status, err := core.Object(filepath.Join(dir, "status.json"))
-	if err != nil || status["state"] != "completed" || fmt.Sprint(status["revision"]) != "5" || len(array(status["inbox_messages"])) != 1 {
+	if err != nil || status["state"] != "completed" || fmt.Sprint(status["revision"]) != "5" || len(core.Array(status["inbox_messages"])) != 1 {
 		t.Fatalf("resumed run: %v (%v)", status, err)
 	}
 	finished := files(t, dir)

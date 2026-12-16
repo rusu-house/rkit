@@ -3,6 +3,7 @@ package review
 import (
 	"os"
 	"path/filepath"
+	"rkit/internal/core"
 	"strings"
 	"testing"
 )
@@ -74,11 +75,11 @@ func TestNativeReview(t *testing.T) {
 	fail := filepath.Join(s.root, "fail")
 	write(t, fail, "wrong header")
 	out, _ := s.invoke(t, 1, "", nil, "rkit", "review", "start", "--full")
-	started := obj(decode(t, out))
-	parent := str(started["review_run"])
-	pending := func() []any { return array(obj(decode(t, s.review(t, 0, "pending", parent)))["reviewers"]) }
+	started := core.Obj(decode(t, out))
+	parent := core.Str(started["review_run"])
+	pending := func() []any { return core.Array(core.Obj(decode(t, s.review(t, 0, "pending", parent)))["reviewers"]) }
 	left := pending()
-	if len(left) != 1 || obj(left[0])["kind"] != "codex" {
+	if len(left) != 1 || core.Obj(left[0])["kind"] != "codex" {
 		t.Fatal(out, left)
 	}
 	s.review(t, 1, "finish", parent, "--summary", "too early")
@@ -100,7 +101,7 @@ func TestNativeReview(t *testing.T) {
 			}
 		})
 	}
-	checkout := str(obj(left[0])["checkout"])
+	checkout := core.Str(core.Obj(left[0])["checkout"])
 	write(t, filepath.Join(checkout, "extra.go"), "package extra")
 	write(t, filepath.Join(checkout, "sample.txt"), "edited by the reviewer\n")
 	readOnly(checkout)
@@ -117,9 +118,9 @@ func TestNativeReview(t *testing.T) {
 	if data, err := os.ReadFile(filepath.Join(s.root, "claude-count")); err != nil || string(data) != "run\n" {
 		t.Fatal("replayed successful slot", string(data), err)
 	}
-	for _, r := range array(started["reviewers"]) {
-		write(t, filepath.Join(str(obj(r)["checkout"]), "generated.txt"), "left by the reviewer")
-		readOnly(str(obj(r)["checkout"]))
+	for _, r := range core.Array(started["reviewers"]) {
+		write(t, filepath.Join(core.Str(core.Obj(r)["checkout"]), "generated.txt"), "left by the reviewer")
+		readOnly(core.Str(core.Obj(r)["checkout"]))
 	}
 	write(t, filepath.Join(s.repo, "generated.txt"), "generated\n")
 	s.git(t, "add", "generated.txt")
@@ -140,7 +141,7 @@ func TestNativeReview(t *testing.T) {
 			}
 		}
 	}
-	if got := obj(decode(t, s.review(t, 0, "finish", parent, "--summary", "reviewed"))); got["reviewed_head"] != head {
+	if got := core.Obj(decode(t, s.review(t, 0, "finish", parent, "--summary", "reviewed"))); got["reviewed_head"] != head {
 		t.Fatal(got)
 	}
 	if _, err := os.Stat(filepath.Join(s.root, "calls")); !os.IsNotExist(err) {
@@ -265,7 +266,7 @@ func TestShipRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, _ := s.invoke(t, 1, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
-	parent := str(obj(decode(t, out))["review_run"])
+	parent := core.Str(core.Obj(decode(t, out))["review_run"])
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +292,7 @@ func TestShipForkedReview(t *testing.T) {
 	t.Parallel()
 	s := shipFixture(t)
 	s.git(t, "branch", "release")
-	parent := str(obj(decode(t, s.review(t, 0, "start", "--full")))["review_run"])
+	parent := core.Str(core.Obj(decode(t, s.review(t, 0, "start", "--full")))["review_run"])
 	s.commit(t, "new defect on feature only")
 	shipVerdict(t, s, false)
 	s.review(t, 0, "rereview", parent)
@@ -308,7 +309,7 @@ func TestShipRenameFix(t *testing.T) {
 	s.git(t, "branch", "without-fix")
 	shipVerdict(t, s, false)
 	out, _ := s.invoke(t, 1, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
-	parent := str(obj(decode(t, out))["review_run"])
+	parent := core.Str(core.Obj(decode(t, out))["review_run"])
 	s.git(t, "branch", "-m", "renamed")
 	fixed := s.commit(t, "fixed")
 	s.review(t, 0, "dispose", parent, "claude-R1", "--fixed", fixed)
@@ -335,7 +336,7 @@ func TestShipIndependentFixes(t *testing.T) {
 		return out
 	}
 	shipVerdict(t, s, false)
-	parent := str(obj(decode(t, ship(1)))["review_run"])
+	parent := core.Str(core.Obj(decode(t, ship(1)))["review_run"])
 	shipVerdict(t, s, true)
 	for _, branch := range []string{"feature", "release", "backport"} {
 		s.git(t, "switch", branch)
@@ -413,7 +414,7 @@ func TestShipRetainsReviewTeam(t *testing.T) {
 	s.commit(t, strings.Repeat("long change\n", 210)+"defect")
 	s.git(t, "branch", "release")
 	shipVerdict(t, s, false)
-	p := str(obj(decode(t, ship(1)))["review_run"])
+	p := core.Str(core.Obj(decode(t, ship(1)))["review_run"])
 
 	shipVerdict(t, s, true)
 	s.git(t, "switch", "release")
@@ -433,7 +434,7 @@ func TestShipOriginalBranchFix(t *testing.T) {
 		}
 		s.git(t, "branch", "release")
 		shipVerdict(t, s, false)
-		parent := str(obj(decode(t, ship(1)))["review_run"])
+		parent := core.Str(core.Obj(decode(t, ship(1)))["review_run"])
 		shipVerdict(t, s, true)
 		first := s.commit(t, "feature change")
 		if fixed {
@@ -467,7 +468,7 @@ func TestShipGrowingReview(t *testing.T) {
 	s.commit(t, "small")
 	shipVerdict(t, s, false)
 	out, _ := s.invoke(t, 1, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
-	p := str(obj(decode(t, out))["review_run"])
+	p := core.Str(core.Obj(decode(t, out))["review_run"])
 	fix := s.commit(t, strings.Repeat("corrected line\n", 210))
 	s.review(t, 0, "dispose", p, "claude-R1", "--fixed", fix)
 	shipVerdict(t, s, true)
@@ -498,7 +499,7 @@ func TestShipGrowingReview(t *testing.T) {
 func TestShipReopenedFinishRetry(t *testing.T) {
 	t.Parallel()
 	s := shipFixture(t)
-	p := str(obj(decode(t, s.review(t, 0, "start", "--full")))["review_run"])
+	p := core.Str(core.Obj(decode(t, s.review(t, 0, "start", "--full")))["review_run"])
 	s.review(t, 0, "finish", p, "--summary", "verified")
 	s.commit(t, "second change")
 	shipVerdict(t, s, false)
@@ -511,7 +512,7 @@ func TestShipFinishRetry(t *testing.T) {
 	s := shipFixture(t)
 	shipVerdict(t, s, false)
 	out, _ := s.invoke(t, 1, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
-	p := str(obj(decode(t, out))["review_run"])
+	p := core.Str(core.Obj(decode(t, out))["review_run"])
 	assertFinishRetry(t, s, p)
 }
 

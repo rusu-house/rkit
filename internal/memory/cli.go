@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"rkit/internal/args"
+	"rkit/internal/core"
 	"slices"
 	"sort"
 	"strconv"
@@ -170,7 +171,7 @@ func execute(argv []string, out io.Writer, confirm func(string) bool) error {
 		if (path == "") == (f == "") {
 			return invalid
 		}
-		r = rule{Enabled: true, Failure: f, TextHash: digest(advice[issue]), Agent: a.Has("--agent")}
+		r = rule{Enabled: true, Failure: f, TextHash: core.Digest(advice[issue]), Agent: a.Has("--agent")}
 		if r.Agent {
 			summary += " 一致時に定型ID [" + issue + "] をモデルに送信します。"
 		}
@@ -178,7 +179,7 @@ func execute(argv []string, out io.Writer, confirm func(string) bool) error {
 			if !filepath.IsLocal(path) || path == "." || filepath.Clean(path) != path {
 				return invalid
 			}
-			r.Path = digest(path)
+			r.Path = core.Digest(path)
 			summary += " file=" + strconv.Quote(path)
 		} else {
 			summary += " failure=" + f
@@ -227,7 +228,7 @@ func (s *state) retro(p project, a args.Args) error {
 		}
 		// Retain the association even if this is a second source for an
 		// existing incident. A later retry cannot bind it to a different task.
-		key := digest(issue + "/" + c.ID)
+		key := core.Digest(issue + "/" + c.ID)
 		if s.Bindings == nil {
 			s.Bindings = map[string]string{}
 		}

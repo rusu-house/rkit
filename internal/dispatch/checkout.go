@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"rkit/internal/core"
 	"strings"
 	"time"
 )
@@ -55,7 +56,7 @@ func Advance(source, dir, head string) (bool, error) {
 
 // ReviewCheckout prepares an isolated checkout at the requested review commit.
 func ReviewCheckout(source, dir string, trigger object) error {
-	head, base := str(trigger["head"]), str(trigger["base_sha"])
+	head, base := core.Str(trigger["head"]), core.Str(trigger["base_sha"])
 	if !commitID.MatchString(head) || !commitID.MatchString(base) {
 		return unknownCommit
 	}
@@ -73,9 +74,9 @@ func ReviewCheckout(source, dir string, trigger object) error {
 	if err := fetchReview(dir, source, head, base); err != nil {
 		return err
 	}
-	tracked := strings.TrimPrefix(strings.TrimPrefix(str(trigger["base"]), "refs/remotes/"), "remotes/")
+	tracked := strings.TrimPrefix(strings.TrimPrefix(core.Str(trigger["base"]), "refs/remotes/"), "remotes/")
 	remote, _, ok := strings.Cut(tracked, "/")
-	branch := str(trigger["branch"])
+	branch := core.Str(trigger["branch"])
 	shadows := false
 	if ok {
 		tracking, alias := "refs/remotes/"+tracked, "refs/remotes/"+remote+"/HEAD"
@@ -104,7 +105,7 @@ func ensureWorktree(repo, path, branch, base string) error {
 			if err != nil {
 				return ""
 			}
-			p, _ := absolute(strings.TrimSpace(out))
+			p, _ := core.Absolute(strings.TrimSpace(out))
 			return p
 		}
 		top := rev(path, "--show-toplevel")
@@ -133,8 +134,8 @@ func ensureWorktree(repo, path, branch, base string) error {
 func openWorktree(repo, path, branch, base string) (string, error) {
 	workspace := func() (string, error) {
 		result, err := herdr("worktree", "list", "--cwd", repo)
-		_, entry := lookup(array(result["worktrees"]), "path", path)
-		return str(entry["open_workspace_id"]), err
+		_, entry := lookup(core.Array(result["worktrees"]), "path", path)
+		return core.Str(entry["open_workspace_id"]), err
 	}
 	open, err := workspace()
 	if err != nil {
@@ -167,10 +168,10 @@ func openWorktree(repo, path, branch, base string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for _, v := range array(rows["panes"]) {
-		p := obj(v)
-		if !truth(p["agent"]) && str(p["pane_id"]) != "" {
-			return str(p["pane_id"]), nil
+	for _, v := range core.Array(rows["panes"]) {
+		p := core.Obj(v)
+		if !core.Truth(p["agent"]) && core.Str(p["pane_id"]) != "" {
+			return core.Str(p["pane_id"]), nil
 		}
 	}
 	return "", fmt.Errorf("No free pane in worktree workspace %s", open)

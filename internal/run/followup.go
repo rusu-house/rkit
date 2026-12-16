@@ -10,19 +10,19 @@ import (
 
 // A follow-up invalidates the existing report. Preserve the child and closed
 // parent snapshots before moving either run out of its completed state.
-func PrepareFollowup(dir string, expectedRevision int64, identity obj, brief string, reopenParent bool) (obj, error) {
+func PrepareFollowup(dir string, expectedRevision int64, identity object, brief string, reopenParent bool) (object, error) {
 	return prepareFollowup(dir, expectedRevision, identity, brief, reopenParent, nil)
 }
 
 // PrepareExternalReview preserves the same round history without claiming delivery to a pane.
-func PrepareExternalReview(dir string, expectedRevision int64, brief string, next obj) (obj, error) {
+func PrepareExternalReview(dir string, expectedRevision int64, brief string, next object) (object, error) {
 	if next == nil {
 		return nil, errors.New("Missing review assignment")
 	}
 	return prepareFollowup(dir, expectedRevision, nil, brief, true, next)
 }
-func prepareFollowup(dir string, expectedRevision int64, identity obj, brief string, reopenParent bool, external obj) (obj, error) {
-	r, err := readRun(dir)
+func prepareFollowup(dir string, expectedRevision int64, identity object, brief string, reopenParent bool, external object) (object, error) {
+	r, err := Spec(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -30,14 +30,14 @@ func prepareFollowup(dir string, expectedRevision int64, identity obj, brief str
 	if err != nil {
 		return nil, err
 	}
-	var ps obj
+	var ps object
 	if parent != "" {
 		p, e := lock(parent)
 		if e != nil {
 			return nil, e
 		}
 		defer p.Close()
-		ps, err = status(parent)
+		ps, err = Status(parent)
 		if err != nil {
 			return nil, err
 		}
@@ -49,7 +49,7 @@ func prepareFollowup(dir string, expectedRevision int64, identity obj, brief str
 				return nil, errors.New("Specify --reopen-parent for a completed parent")
 			}
 		default:
-			if !slices.Contains(states, str(ps["state"])) {
+			if !slices.Contains(states, core.Str(ps["state"])) {
 				return nil, errors.New("Cannot verify parent session state")
 			}
 		}
@@ -59,26 +59,26 @@ func prepareFollowup(dir string, expectedRevision int64, identity obj, brief str
 		return nil, err
 	}
 	defer guard.Close()
-	s, err := status(dir)
+	s, err := Status(dir)
 	if err != nil {
 		return nil, err
 	}
-	outcome := object(s["followup_request"])["outcome"]
-	if mode(r) != "execution" || !slices.Contains([]string{"completed", "blocked", "waiting"}, str(s["state"])) || rev(s) != expectedRevision || outcome == "pending" || outcome == "uncertain" {
+	outcome := core.Obj(s["followup_request"])["outcome"]
+	if mode(r) != "execution" || !slices.Contains([]string{"completed", "blocked", "waiting"}, core.Str(s["state"])) || rev(s) != expectedRevision || outcome == "pending" || outcome == "uncertain" {
 		return nil, errors.New("Cannot safely send a follow-up to this session")
 	}
-	id := str(r["run_id"])
-	if child := object(ps["children"])[id]; truth(child) && object(child)["run_dir"] != Resolve(dir) {
+	id := core.Str(r["run_id"])
+	if child := core.Obj(ps["children"])[id]; core.Truth(child) && core.Obj(child)["run_dir"] != core.RealPath(dir) {
 		return nil, errors.New("Child identity differs from the parent record")
 	}
-	session, worker := object(s["worker_session"]), object(s["worker"])
+	session, worker := core.Obj(s["worker_session"]), core.Obj(s["worker"])
 	if external != nil {
-		if object(r["trigger"])["external"] != true || object(r["trigger"])["type"] != "local.review" || parent == "" || worker["external"] != true || s["state"] != "completed" {
+		if core.Obj(r["trigger"])["external"] != true || core.Obj(r["trigger"])["type"] != "local.review" || parent == "" || worker["external"] != true || s["state"] != "completed" {
 			return nil, errors.New("Expected a completed external review")
 		}
 	} else if current, e := ContextIdentity(s); e != nil || !reflect.DeepEqual(current, identity) {
 		return nil, errors.New("Cannot safely send a follow-up to this session")
-	} else if !truth(session["session_id"]) || !reflect.DeepEqual(session["assignment_id"], worker["assignment_id"]) || worker["dispatch_phase"] != "assigned" {
+	} else if !core.Truth(session["session_id"]) || !reflect.DeepEqual(session["assignment_id"], worker["assignment_id"]) || worker["dispatch_phase"] != "assigned" {
 		return nil, errors.New("Missing delivery record for the existing session")
 	}
 	token, err := core.UUID()
@@ -103,7 +103,7 @@ func prepareFollowup(dir string, expectedRevision int64, identity obj, brief str
 	touch(s)
 	s["state"], s["actor"] = "waiting", "coordinator"
 	s["lease_owner"], s["lease_expires_at"] = nil, nil
-	request := obj{"token": token, "requested_at": core.Timestamp(), "brief": brief, "archive": archived}
+	request := object{"token": token, "requested_at": core.Timestamp(), "brief": brief, "archive": archived}
 	if external != nil {
 		s["worker"] = external
 		s["summary"], s["next_action"] = "External review requested", "Import the independent report with review finish --file"
@@ -128,14 +128,14 @@ func prepareFollowup(dir string, expectedRevision int64, identity obj, brief str
 	if err := progress(dir, s, d); err != nil {
 		return nil, err
 	}
-	return s, event(dir, "worker.followup_requested", "coordinator", obj{"request": s["followup_request"], "revision": rev(s)})
+	return s, event(dir, "worker.followup_requested", "coordinator", object{"request": s["followup_request"], "revision": rev(s)})
 }
-func followupParent(parent string, ps obj, dir string, r, s obj, d display) error {
-	children := object(ps["children"])
+func followupParent(parent string, ps object, dir string, r, s object, d display) error {
+	children := core.Obj(ps["children"])
 	if children == nil {
-		children = obj{}
+		children = object{}
 	}
-	children[str(r["run_id"])] = snapshot(dir, r, s)
+	children[core.Str(r["run_id"])] = snapshot(dir, r, s)
 	reopened := ps["state"] == "completed"
 	delete(ps, "context_release")
 	touch(ps)
@@ -154,6 +154,6 @@ func followupParent(parent string, ps obj, dir string, r, s obj, d display) erro
 	if err := progress(parent, ps, d); err != nil {
 		return err
 	}
-	request := object(s["followup_request"])
-	return event(parent, kind, "", obj{"child_run_dir": dir, "request_token": request["token"], "evidence": request["archive"], "revision": rev(ps)})
+	request := core.Obj(s["followup_request"])
+	return event(parent, kind, "", object{"child_run_dir": dir, "request_token": request["token"], "evidence": request["archive"], "revision": rev(ps)})
 }

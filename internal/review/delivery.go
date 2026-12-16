@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"rkit/internal/args"
 	"rkit/internal/config"
+	"rkit/internal/core"
 	"rkit/internal/origin"
 	"strconv"
 	"strings"
@@ -79,14 +80,14 @@ func (q request) matches(r reviewRun) bool {
 			}
 		}
 	}
-	slots := array(r.trigger["reviewer_slots"])
+	slots := core.Array(r.trigger["reviewer_slots"])
 	if len(slots) != len(q.team) {
 		return false
 	}
 	for i, seat := range slots {
-		route := obj(obj(seat)["routing"])
+		route := core.Obj(core.Obj(seat)["routing"])
 		for _, k := range []string{"kind", "model", "effort"} {
-			if str(route[k]) != str(q.team[i][k]) {
+			if core.Str(route[k]) != core.Str(q.team[i][k]) {
 				return false
 			}
 		}
@@ -131,7 +132,7 @@ func Delivery(cwd, branch, base, head, repo, context string, human object) (stri
 	r, done := countedFrom(q.root, cwd, branch, head, base)
 	pending := r.dir != "" && read(r.dir, "status.json")["state"] != "completed"
 	exact := r.dir != "" && !pending && reviewedHead(r.dir, r.trigger) == head
-	seats := len(array(r.trigger["reviewer_slots"]))
+	seats := len(core.Array(r.trigger["reviewer_slots"]))
 	// A smaller diff must not remove the reviewer who requested a fix.
 	if (pending || exact) && seats > len(q.team) {
 		q.team, err = config.DefaultReviewTeam(false)
@@ -238,8 +239,8 @@ func CheckDelivery(dir, cwd, branch, base, head, repo string) error {
 
 // Only resume the stored request, never silently retarget a pending slot.
 func (q request) resume(r reviewRun) error {
-	q.head = str(r.trigger["head"])
-	q.base = str(r.trigger["base"])
+	q.head = core.Str(r.trigger["head"])
+	q.base = core.Str(r.trigger["base"])
 	pending := false
 	for i, slot := range r.reviewers() {
 		status := read(slot.dir, "status.json")
@@ -252,9 +253,9 @@ func (q request) resume(r reviewRun) error {
 			if slot.RunID != childID(parent, i) || slot.dir != filepath.Join(q.root, slot.RunID) {
 				return errors.New("Unexpected review slot")
 			}
-			stored := obj(array(r.trigger["reviewer_slots"])[i])
-			q.focus[i] = str(stored["focus"])
-			q.team[i] = obj(stored["routing"])
+			stored := core.Obj(core.Array(r.trigger["reviewer_slots"])[i])
+			q.focus[i] = core.Str(stored["focus"])
+			q.team[i] = core.Obj(stored["routing"])
 			if _, err := q.launchChild(parent, slot.RunID, i, q.scope()); err != nil {
 				return err
 			}
@@ -268,14 +269,14 @@ func (q request) resume(r reviewRun) error {
 
 func (r reviewRun) checkForks(root, cwd, base, head string) error {
 	var team []object
-	for _, seat := range array(r.trigger["reviewer_slots"]) {
-		team = append(team, obj(obj(seat)["routing"]))
+	for _, seat := range core.Array(r.trigger["reviewer_slots"]) {
+		team = append(team, core.Obj(core.Obj(seat)["routing"]))
 	}
 	required, err := forkChecks(root, cwd, base, head, r.dir, team)
 	if err != nil {
 		return err
 	}
-	if required != str(r.trigger["fork_checks"]) {
+	if required != core.Str(r.trigger["fork_checks"]) {
 		return errors.New("Cross-branch findings changed. Rerun pr ship")
 	}
 	return nil
@@ -288,18 +289,18 @@ var errReviewer = errors.New("Restore the original reviewer")
 func forkChecks(root, cwd, base, head, except string, team []object) (string, error) {
 	var checks strings.Builder
 	for _, other := range repositoryReviews(root) {
-		if other.dir == except || other.trigger["base_sha"] != base || !ancestor(cwd, str(other.trigger["head"]), head) {
+		if other.dir == except || other.trigger["base_sha"] != base || !ancestor(cwd, core.Str(other.trigger["head"]), head) {
 			continue
 		}
-		requests := array(read(other.dir, requestsFile)["requests"])
+		requests := core.Array(read(other.dir, requestsFile)["requests"])
 		relevant := other.buildFor(func(dir string, round int) bool {
 			if round == 1 {
 				return true
 			}
 			for i := len(requests) - 1; i >= 0; i-- {
-				req := obj(requests[i])
-				if req["run_dir"] == dir && number(req["round"]) == uint64(round) {
-					target := str(req["head"])
+				req := core.Obj(requests[i])
+				if req["run_dir"] == dir && core.Int(req["round"], 0) == int64(round) {
+					target := core.Str(req["head"])
 					// Only exclude a round when its commit is known and definitely unrelated.
 					if fullSHA.MatchString(target) {
 						if common := value(cwd, "merge-base", target, head); common != "" {
@@ -323,7 +324,7 @@ func forkChecks(root, cwd, base, head, except string, team []object) (string, er
 					if f.ID != id {
 						continue
 					}
-					fix := reachableFix(obj(f.Disposition), cwd, str(other.trigger["head"]), head)
+					fix := reachableFix(core.Obj(f.Disposition), cwd, core.Str(other.trigger["head"]), head)
 					if fix == "" {
 						return "", fmt.Errorf("Unverified fixes: record the fix on this branch with rkit review dispose %s %s --fixed COMMIT", other.dir, id)
 					}
@@ -339,9 +340,9 @@ func forkChecks(root, cwd, base, head, except string, team []object) (string, er
 }
 
 func reachableFix(disposition object, cwd, start, head string) string {
-	fixes := append(array(disposition["previous_fixes"]), disposition["value"])
+	fixes := append(core.Array(disposition["previous_fixes"]), disposition["value"])
 	for i := len(fixes) - 1; i >= 0; i-- {
-		fix := str(fixes[i])
+		fix := core.Str(fixes[i])
 		if !fullSHA.MatchString(fix) {
 			fix = resolveFix(cwd, fix)
 		}
@@ -353,12 +354,12 @@ func reachableFix(disposition object, cwd, start, head string) string {
 }
 
 func sameReviewer(r reviewRun, who string, team []object) bool {
-	slots := array(r.trigger["reviewer_slots"])
+	slots := core.Array(r.trigger["reviewer_slots"])
 	for i, rv := range r.reviewers() {
 		if rv.ID != who || i >= len(slots) {
 			continue
 		}
-		original := obj(obj(slots[i])["routing"])
+		original := core.Obj(core.Obj(slots[i])["routing"])
 		for _, route := range team {
 			if original["kind"] == route["kind"] && original["model"] == route["model"] && original["effort"] == route["effort"] {
 				return true

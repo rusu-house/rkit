@@ -328,7 +328,7 @@ func (o options) stageBundle(stage, learn string) (*component, []string) {
 			return c, nil
 		}
 	}
-	c.names = keys(names)
+	c.names = core.SortedKeys(names)
 	c.text = &body
 	return c, rules
 }

@@ -1,12 +1,14 @@
 package pr
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"rkit/internal/core"
 	"rkit/internal/run"
 	"rkit/internal/shell"
 )
@@ -26,20 +28,20 @@ func (a active) marker() string {
 	return "active"
 }
 
-func (a active) state() string { return fallback(str(a.status["state"]), "unknown") }
+func (a active) state() string { return cmp.Or(core.Str(a.status["state"]), "unknown") }
 
 func (a active) label() string {
 	s := a.status
-	if s["state"] == "blocked" && at(s, "outcome", "key") == run.OutcomeKey(s) && at(s, "outcome", "value") == "done" {
+	if s["state"] == "blocked" && core.At(s, "outcome", "key") == run.OutcomeKey(s) && core.At(s, "outcome", "value") == "done" {
 		return "reported"
 	}
 	return a.state()
 }
 
 func flat(v any) string {
-	s := strings.Join(strings.Fields(str(v)), " ")
+	s := strings.Join(strings.Fields(core.Str(v)), " ")
 	if utf8.RuneCountInString(s) > 160 {
-		return clip(s, 159) + "…"
+		return core.Clip(s, 159) + "…"
 	}
 	return s
 }
@@ -81,12 +83,12 @@ func (a active) print() {
 	s := a.status
 	summary, next := flat(s["summary"]), flat(s["next_action"])
 	if a.state() == "blocked" {
-		fmt.Println("  Reason:", fallback(summary, "(none recorded)"))
-		fmt.Println("  Next:", fallback(next, "Read report.md and events.jsonl"))
-		fmt.Printf("  To cancel: %s %s '<reason>' --expected-revision %d\n", self("session cancel"), shell.Quote(a.dir), number(s["revision"], 0))
-	} else if truth(s["summary"]) {
+		fmt.Println("  Reason:", cmp.Or(summary, "(none recorded)"))
+		fmt.Println("  Next:", cmp.Or(next, "Read report.md and events.jsonl"))
+		fmt.Printf("  To cancel: %s %s '<reason>' --expected-revision %d\n", self("session cancel"), shell.Quote(a.dir), core.Int(s["revision"], 0))
+	} else if core.Truth(s["summary"]) {
 		fmt.Println("  Status:", summary)
-		if a.state() == "waiting" && truth(s["next_action"]) {
+		if a.state() == "waiting" && core.Truth(s["next_action"]) {
 			fmt.Println("  Next:", next)
 		}
 	}

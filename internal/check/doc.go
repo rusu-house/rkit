@@ -3,6 +3,7 @@ package check
 import (
 	"fmt"
 	"regexp"
+	"rkit/internal/core"
 	"slices"
 	"strings"
 )
@@ -64,7 +65,7 @@ func (r *runner) docRefs() (outcome, error) {
 		}
 	}
 	bad := false
-	for _, file := range sortedKeys(docs) {
+	for _, file := range core.SortedKeys(docs) {
 		for _, line := range markdown(docs[file]) {
 			index.scan(file, line, func(reason, target string) {
 				bad = true

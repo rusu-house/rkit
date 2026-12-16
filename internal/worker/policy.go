@@ -21,7 +21,7 @@ import (
 func rules(tool, path string) []string {
 	rule := func(path string) string { return tool + "(/" + strings.TrimRight(path, "/") + "/**)" }
 	out := []string{rule(path)}
-	if real := resolved(path); real != path {
+	if real := core.RealPath(path); real != path {
 		out = append(out, rule(real))
 	}
 	return out
@@ -41,7 +41,7 @@ func secrets() []string {
 func readerRoots(trees []string) ([]string, error) {
 	roots := slices.Clone(trees)
 	for _, tree := range trees {
-		if !isDir(tree) {
+		if !core.IsDir(tree) {
 			continue
 		}
 		found := false
@@ -76,11 +76,11 @@ func readerRoots(trees []string) ([]string, error) {
 			if !filepath.IsAbs(path) {
 				return nil, errors.New("Cannot resolve absolute Git directory path")
 			}
-			real, err := absolute(path)
+			real, err := core.Absolute(path)
 			if err != nil {
 				return nil, err
 			}
-			if !slices.ContainsFunc(roots, func(root string) bool { return within(real, root) }) {
+			if !slices.ContainsFunc(roots, func(root string) bool { return core.Within(root, real) }) {
 				roots = append(roots, real)
 			}
 		}
@@ -90,7 +90,7 @@ func readerRoots(trees []string) ([]string, error) {
 func cacheDir(name string) string {
 	path := filepath.Join(core.StateRoot(), name)
 	_ = os.MkdirAll(path, 0777)
-	return resolved(path)
+	return core.RealPath(path)
 }
 
 func names(value any, defaults ...string) []string {
@@ -100,7 +100,7 @@ func names(value any, defaults ...string) []string {
 	a, _ := value.([]any)
 	items := make([]string, 0, len(a))
 	for _, v := range a {
-		items = append(items, str(v))
+		items = append(items, core.Str(v))
 	}
 	return items
 }
@@ -151,13 +151,13 @@ func scratch() string {
 	if base == "" {
 		base = "/tmp"
 	}
-	return resolved(filepath.Join(base, fmt.Sprintf("claude-%d", os.Getuid())))
+	return core.RealPath(filepath.Join(base, fmt.Sprintf("claude-%d", os.Getuid())))
 }
 
 func uniquePaths(paths []string) []string {
 	out := []string{}
 	for _, p := range paths {
-		if path := resolved(p); !slices.Contains(out, path) {
+		if path := core.RealPath(p); !slices.Contains(out, path) {
 			out = append(out, path)
 		}
 	}

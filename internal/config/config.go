@@ -19,18 +19,6 @@ import (
 
 type object = map[string]any
 
-func obj(v any) object  { r, _ := v.(object); return r }
-func str(v any) string  { r, _ := v.(string); return r }
-func array(v any) []any { r, _ := v.([]any); return r }
-func keys(m object) []string {
-	var names []string
-	for k := range m {
-		names = append(names, k)
-	}
-	slices.Sort(names)
-	return names
-}
-
 func Pointer() string {
 	base := os.Getenv("XDG_CONFIG_HOME")
 	if !filepath.IsAbs(base) {
@@ -109,7 +97,7 @@ func Path() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("Invalid config pointer %s: %w", p, err)
 	}
-	path := str(obj(value)["config_path"])
+	path := core.Str(core.Obj(value)["config_path"])
 	if !filepath.IsAbs(path) {
 		return "", fmt.Errorf("%s: config_path must be absolute", p)
 	}
@@ -143,17 +131,17 @@ func Load() (object, error) {
 	if err != nil {
 		return nil, err
 	}
-	return normalize(obj(v))
+	return normalize(core.Obj(v))
 }
 func Orchestrator(local object) object {
-	if v := obj(local["orchestrator"]); v != nil {
+	if v := core.Obj(local["orchestrator"]); v != nil {
 		return v
 	}
 	return object{"agent": agent.Default()}
 }
 
 func Require(v any) error {
-	if agent.Lookup(str(v)).ID != "" {
+	if agent.Lookup(core.Str(v)).ID != "" {
 		return nil
 	}
 	names := strings.Join(agent.Names(), " or ")
@@ -169,7 +157,7 @@ func Require(v any) error {
 }
 
 func selection(v any, label string) (object, error) {
-	m := obj(v)
+	m := core.Obj(v)
 	if s, ok := v.(string); ok {
 		m = object{"agent": s}
 	}
@@ -180,11 +168,11 @@ func selection(v any, label string) (object, error) {
 		return nil, fmt.Errorf("%s: %w", label, err)
 	}
 	for _, key := range []string{"model", "effort"} {
-		if val, ok := m[key]; ok && strings.TrimSpace(str(val)) == "" {
+		if val, ok := m[key]; ok && strings.TrimSpace(core.Str(val)) == "" {
 			return nil, fmt.Errorf("%s.%s must be a nonempty string", label, key)
 		}
 	}
-	if val, ok := m["effort"]; ok && !slices.Contains([]string{"minimal", "low", "medium", "high", "xhigh", "max"}, str(val)) {
+	if val, ok := m["effort"]; ok && !slices.Contains([]string{"minimal", "low", "medium", "high", "xhigh", "max"}, core.Str(val)) {
 		return nil, fmt.Errorf("%s.effort has an unsupported value", label)
 	}
 	return m, nil
@@ -212,22 +200,22 @@ func normalize(data object) (object, error) {
 	}
 	if v, ok := data["read_mcp_servers"]; ok {
 		bad := errors.New("Set read_mcp_servers to an array of MCP server names or \"*\" for all")
-		if array(v) == nil {
+		if core.Array(v) == nil {
 			return nil, bad
 		}
-		for _, item := range array(v) {
-			if strings.TrimSpace(str(item)) == "" || strings.IndexFunc(str(item), unicode.IsControl) >= 0 {
+		for _, item := range core.Array(v) {
+			if strings.TrimSpace(core.Str(item)) == "" || strings.IndexFunc(core.Str(item), unicode.IsControl) >= 0 {
 				return nil, bad
 			}
 		}
 	}
 	if v, ok := data["package_hosts"]; ok {
 		bad := errors.New("package_hosts must list hostnames such as registry.npmjs.org or *.example.com. Exclude github.com.")
-		if array(v) == nil {
+		if core.Array(v) == nil {
 			return nil, bad
 		}
-		for _, item := range array(v) {
-			if !packageHost(str(item)) {
+		for _, item := range core.Array(v) {
+			if !packageHost(core.Str(item)) {
 				return nil, bad
 			}
 		}
@@ -241,7 +229,7 @@ func normalize(data object) (object, error) {
 	}
 	workers := object{}
 	if v, ok := data["workers"]; ok {
-		roles := obj(v)
+		roles := core.Obj(v)
 		unknown := errors.New("Unknown role in workers")
 		if roles == nil {
 			return nil, unknown
@@ -250,7 +238,7 @@ func normalize(data object) (object, error) {
 		if _, plural := roles["reviewers"]; singular && plural {
 			return nil, errors.New("Set either workers.reviewer or workers.reviewers")
 		}
-		for _, role := range keys(roles) {
+		for _, role := range core.SortedKeys(roles) {
 			name := role
 			if role == "reviewers" {
 				name = "reviewer"
@@ -285,10 +273,10 @@ func normalize(data object) (object, error) {
 		}
 		if v == "one-or-all" {
 			seen := map[string]bool{}
-			for _, seat := range array(workers["reviewer"]) {
-				seen[str(obj(seat)["agent"])] = true
+			for _, seat := range core.Array(workers["reviewer"]) {
+				seen[core.Str(core.Obj(seat)["agent"])] = true
 			}
-			if len(seen) == 0 || len(seen) != len(array(workers["reviewer"])) {
+			if len(seen) == 0 || len(seen) != len(core.Array(workers["reviewer"])) {
 				return nil, errors.New("one-or-all requires workers.reviewers with one entry per agent")
 			}
 		}

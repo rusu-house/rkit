@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io/fs"
 	"path/filepath"
+	"rkit/internal/core"
 	"slices"
 	"sort"
 	"strings"
@@ -18,14 +19,14 @@ func (p project) matchingRules(personal bool, failure, file string) (map[string]
 	err := p.store(personal, false, func(s *state) error {
 		byPath := map[string][]string{}
 		for id, r := range s.Rules {
-			if !r.Enabled || advice[id] == "" || r.TextHash != digest(advice[id]) || personal != (id == "prefer-tests") {
+			if !r.Enabled || advice[id] == "" || r.TextHash != core.Digest(advice[id]) || personal != (id == "prefer-tests") {
 				continue
 			}
 			if failure != "" {
 				if r.Path == "" && r.Failure == failure {
 					matched[id] = r
 				}
-			} else if r.Failure == "" && r.Path != "" && (file == "" || digest(file) == r.Path) {
+			} else if r.Failure == "" && r.Path != "" && (file == "" || core.Digest(file) == r.Path) {
 				byPath[r.Path] = append(byPath[r.Path], id)
 			}
 		}
@@ -86,7 +87,7 @@ func (p project) encounter(failure, file, session string) map[string]rule {
 		return nil
 	}
 	if strings.TrimSpace(session) != "" {
-		task := digest(session)
+		task := core.Digest(session)
 		err = p.store(false, true, func(s *state) error {
 			added := false
 			for id, r := range matched {
@@ -130,10 +131,10 @@ func agentIDs(matched map[string]rule) []string {
 func (s *state) taskID(issue, value string) (string, error) {
 	task, ref := strings.CutPrefix(value, "hash:")
 	if !ref {
-		return digest(value), nil
+		return core.Digest(value), nil
 	}
 	// Preserve previously recorded literal IDs starting with "hash:".
-	literal := digest(value)
+	literal := core.Digest(value)
 	known := slices.ContainsFunc(s.Exposures, func(e exposure) bool { return e.Issue == issue && e.Task == literal }) ||
 		slices.ContainsFunc(s.Ledger, func(i incident) bool { return i.Issue == issue && i.Task == literal })
 	if known {

@@ -3,6 +3,7 @@ package memory
 import (
 	"os"
 	"path/filepath"
+	"rkit/internal/core"
 	"testing"
 )
 
@@ -36,7 +37,7 @@ func TestAdviceDiff(t *testing.T) {
 	p := project{root: root}
 	check := func(path string, changed bool) {
 		t.Helper()
-		key := digest(path)
+		key := core.Digest(path)
 		got, err := p.changed(map[string][]string{key: {"hint"}})
 		if err != nil || got[key] != changed || len(got) > 1 {
 			t.Fatal(path, got, err)
@@ -155,8 +156,8 @@ func TestEffectiveConversions(t *testing.T) {
 		write("binary", "\x01\x02\x03\x04\r\n")
 		for _, content := range []string{"one\r\n", "two\r\n"} {
 			write("source", content)
-			got, e := p.changed(map[string][]string{digest("source"): {"a"}, digest("binary"): {"a"}})
-			if e != nil || got[digest("source")] != (content == "two\r\n") || !got[digest("binary")] {
+			got, e := p.changed(map[string][]string{core.Digest("source"): {"a"}, core.Digest("binary"): {"a"}})
+			if e != nil || got[core.Digest("source")] != (content == "two\r\n") || !got[core.Digest("binary")] {
 				t.Fatal(attr, got, e)
 			}
 		}
@@ -167,14 +168,14 @@ func TestEffectiveConversions(t *testing.T) {
 		write("source", "one\r\n")
 		write("binary", "\x01\x02\x03\x04\r\n")
 		write("raw", "one\r\n")
-		want := map[string][]string{digest("source"): {"a"}, digest("raw"): {"a"}, digest("binary"): {"a"}}
+		want := map[string][]string{core.Digest("source"): {"a"}, core.Digest("raw"): {"a"}, core.Digest("binary"): {"a"}}
 		got, e := p.changed(want)
-		if e != nil || got[digest("source")] || !got[digest("raw")] || !got[digest("binary")] {
+		if e != nil || got[core.Digest("source")] || !got[core.Digest("raw")] || !got[core.Digest("binary")] {
 			t.Fatal(setting, got, e)
 		}
 		write("source", "two\r\n")
 		got, e = p.changed(want)
-		if e != nil || !got[digest("source")] {
+		if e != nil || !got[core.Digest("source")] {
 			t.Fatal(e, got)
 		}
 	}

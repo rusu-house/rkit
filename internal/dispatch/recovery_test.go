@@ -149,16 +149,16 @@ func TestInterruptedWriter(t *testing.T) {
 	task := recoveryFixture(t)("writer-interrupted")
 	args := []string{task, "--role", "implementer", "--kind", "claude"}
 	recoveryCall(t, 1, args...)
-	s, _ := status(task)
-	prior := str(obj(s["worker"])["cwd"])
+	s, _ := run.Status(task)
+	prior := core.Str(core.Obj(s["worker"])["cwd"])
 	recoveryCall(t, 2, args...)
 	if invocationCount(t) != 1 {
 		t.Fatal("replayed writes without inspection")
 	}
 	recoveryCall(t, 0, append(args, "--retry")...)
 	recoveryCall(t, 0, append(args, "--retry")...)
-	s, _ = status(task)
-	if invocationCount(t) != 2 || prior == obj(s["worker"])["cwd"] || readFile(t, filepath.Join(prior, "unfinished")) != "partial\n" {
+	s, _ = run.Status(task)
+	if invocationCount(t) != 2 || prior == core.Obj(s["worker"])["cwd"] || readFile(t, filepath.Join(prior, "unfinished")) != "partial\n" {
 		t.Fatal("writer checkout was lost or duplicated")
 	}
 }
@@ -185,7 +185,7 @@ func TestResumeHandoff(t *testing.T) {
 func waitMarker(t *testing.T, name string) {
 	t.Helper()
 	until := time.Now().Add(15 * time.Second)
-	for !regular(filepath.Join(os.Getenv("HOME"), name)) {
+	for !core.IsFile(filepath.Join(os.Getenv("HOME"), name)) {
 		if time.Now().After(until) {
 			t.Fatal("marker missing", name)
 		}
@@ -211,7 +211,7 @@ func TestKilledCoordinator(t *testing.T) {
 	if invocationCount(t) != 1 {
 		t.Fatal("active lease was ignored")
 	}
-	s, _ := status(task)
+	s, _ := run.Status(task)
 	s["lease_expires_at"] = "2001-01-01T00:00:00Z"
 	if err := core.AtomicJSON(filepath.Join(task, "status.json"), s); err != nil {
 		t.Fatal(err)
@@ -227,19 +227,19 @@ func TestPendingNativeReport(t *testing.T) {
 	args := investigate(task)
 	recoveryCall(t, 0, args...)
 	// Recreate the state after the atomic report write but before settlement.
-	s, _ := status(task)
-	w := obj(s["worker"])
+	s, _ := run.Status(task)
+	w := core.Obj(s["worker"])
 	w["pending_report_sha256"] = w["report_sha256"]
 	delete(w, "report_sha256")
 	s["state"] = "running"
-	s["lease_owner"] = "worker:" + str(w["assignment_id"])
+	s["lease_owner"] = "worker:" + core.Str(w["assignment_id"])
 	s["lease_expires_at"] = time.Now().Add(time.Minute).Format(time.RFC3339)
 	if err := core.AtomicJSON(filepath.Join(task, "status.json"), s); err != nil {
 		t.Fatal(err)
 	}
 	recoveryCall(t, 0, args...)
-	s, _ = status(task)
-	if s["state"] != "blocked" || !truth(obj(s["worker"])["report_sha256"]) || invocationCount(t) != 1 {
+	s, _ = run.Status(task)
+	if s["state"] != "blocked" || !core.Truth(core.Obj(s["worker"])["report_sha256"]) || invocationCount(t) != 1 {
 		t.Fatal(s)
 	}
 }
@@ -251,19 +251,19 @@ func TestResumeChangedArtifacts(t *testing.T) {
 			task := newTask("original")
 			args := []string{task, "--role", "implementer", "--kind", "claude"}
 			recoveryCall(t, 0, args...)
-			s, _ := status(task)
-			w := obj(s["worker"])
+			s, _ := run.Status(task)
+			w := core.Obj(s["worker"])
 			if mode == "pending" {
 				w["pending_report_sha256"] = w["report_sha256"]
 				delete(w, "report_sha256")
 				s["state"] = "running"
-				s["lease_owner"] = "worker:" + str(w["assignment_id"])
+				s["lease_owner"] = "worker:" + core.Str(w["assignment_id"])
 				s["lease_expires_at"] = time.Now().Add(time.Minute).Format(time.RFC3339)
 				if err := core.AtomicJSON(filepath.Join(task, "status.json"), s); err != nil {
 					t.Fatal(err)
 				}
 			}
-			artifact := filepath.Join(str(w["cwd"]), "change")
+			artifact := filepath.Join(core.Str(w["cwd"]), "change")
 			info, err := os.Stat(artifact)
 			if err != nil {
 				t.Fatal(err)
@@ -282,7 +282,7 @@ func TestResumeChangedArtifacts(t *testing.T) {
 				t.Fatal(err)
 			}
 			recoveryCall(t, 1, args...)
-			current, _ := status(task)
+			current, _ := run.Status(task)
 			if current["state"] != s["state"] || invocationCount(t) != 1 {
 				t.Fatal(current)
 			}

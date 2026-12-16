@@ -41,8 +41,6 @@ func claim(dir, name string) (*os.File, error) {
 	}
 	return lock, err
 }
-func status(dir string) (object, error) { return core.Object(filepath.Join(dir, "status.json")) }
-func spec(dir string) (object, error)   { return core.Object(filepath.Join(dir, "run.json")) }
 func notify(added bool, err error) error {
 	if added && err == nil {
 		run.NotifyInbox()
@@ -50,7 +48,7 @@ func notify(added bool, err error) error {
 	return err
 }
 func monitorSummary(url string, event object) string {
-	summary := url + " " + str(event["head_sha"]) + ": " + str(event["message"])
+	summary := url + " " + core.Str(event["head_sha"]) + ": " + core.Str(event["message"])
 	threads, _ := event["unreplied_threads"].([]object)
 	if len(threads) == 0 {
 		return summary
@@ -60,12 +58,12 @@ func monitorSummary(url string, event object) string {
 	for i, t := range threads {
 		keys = append(keys, [2]any{t["id"], t["last_comment_id"]})
 		if i < 12 {
-			ids = append(ids, str(t["id"])+"/"+str(t["last_comment_id"]))
+			ids = append(ids, core.Str(t["id"])+"/"+core.Str(t["last_comment_id"]))
 		}
 	}
 	summary += "; unreplied: " + strings.Join(ids, ", ")
 	if len(threads) > len(ids) {
-		summary += fmt.Sprintf("; %d total, %x", len(threads), sha256.Sum256([]byte(compact(keys))))
+		summary += fmt.Sprintf("; %d total, %x", len(threads), sha256.Sum256([]byte(core.Compact(keys))))
 	}
 	return summary
 }
@@ -86,36 +84,36 @@ func observe(dir, url string) (object, *watcher) {
 	return object{"event": "error", "message": core.Sanitize(err.Error(), 300)}, nil
 }
 func supervise(dir, pane string) error {
-	record, err := spec(dir)
+	record, err := run.Spec(dir)
 	if err != nil {
 		return err
 	}
-	trigger := obj(record["trigger"])
+	trigger := core.Obj(record["trigger"])
 	if record["kind"] != "github-ci" {
 		return errors.New("expected a CI monitoring session")
 	}
-	initial, err := status(dir)
+	initial, err := run.Status(dir)
 	if err != nil {
 		return err
 	}
-	attempt := number(initial["attempt"], -1)
+	attempt := core.Int(initial["attempt"], -1)
 	lock, err := claim(dir, fmt.Sprint(attempt))
 	if lock == nil {
 		return err
 	}
 	defer lock.Close()
-	url := str(trigger["pr_url"])
+	url := core.Str(trigger["pr_url"])
 	for {
-		before, err := status(dir)
+		before, err := run.Status(dir)
 		if err != nil {
 			return err
 		}
-		_, assigned := at(before, "worker", "name").(string)
-		if before["state"] != "queued" || number(before["attempt"], -1) != attempt || assigned {
+		_, assigned := core.At(before, "worker", "name").(string)
+		if before["state"] != "queued" || core.Int(before["attempt"], -1) != attempt || assigned {
 			return nil
 		}
 		event, watch := observe(dir, url)
-		current, err := status(dir)
+		current, err := run.Status(dir)
 		if err != nil {
 			return err
 		}
@@ -128,7 +126,7 @@ func supervise(dir, pane string) error {
 			if err := notify(run.MonitorEvent(dir, current, summary, action, "")); err != nil {
 				return err
 			}
-			_, err := launchWorker(dir, fmt.Sprint(trigger["pr_number"]), pane, number(current["revision"], 0))
+			_, err := launchWorker(dir, fmt.Sprint(trigger["pr_number"]), pane, core.Int(current["revision"], 0))
 			if err == nil {
 				return nil
 			}
@@ -159,13 +157,13 @@ func monitorAction(event object) (action, target string) {
 	case "pr-closed":
 		action = "PR closed before successful CI was recorded."
 	case "settled":
-		if at(event, "assessment", "verdict") == "met" {
+		if core.At(event, "assessment", "verdict") == "met" {
 			return "No further CI monitoring required.", "completed"
 		}
 		action = "CI settled, but mergeability is unconfirmed. Inspect the base and conflicts."
 	case "unreplied-threads":
 		action = "Coordinator reviews the unreplied threads in pr-watch/latest.json."
-		if len(array(event["new_thread_ids"])) > 0 {
+		if len(core.Array(event["new_thread_ids"])) > 0 {
 			target = ""
 		}
 	case "local-verification":
@@ -194,7 +192,7 @@ func deferPush(dir, head, pane string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	current, err := status(dir)
+	current, err := run.Status(dir)
 	if err == nil {
 		err = core.AtomicJSON(pendingPath(dir), object{"head": head, "failed_head": event["head_sha"], "pane": pane})
 	}
@@ -235,17 +233,17 @@ func followPush(dir string) error {
 		if err != nil {
 			return err
 		}
-		current, err := status(dir)
+		current, err := run.Status(dir)
 		if err != nil {
 			return err
 		}
-		state := str(current["state"])
+		state := core.Str(current["state"])
 		switch {
 		case state == "cancelled" || state == "failed" || latest(dir)["head_sha"] != pending["failed_head"]:
 		case state == "completed" || state == "blocked":
 			_, err = run.Reopen(dir, options{
 				"--actor": {"hook"}, "--summary": {"new head pushed during CI diagnosis"}, "--next-action": {"monitor the new head"},
-				"--trigger-json":   {compact(object{"type": "github.pr.pushed", "head_sha": pending["head"]})},
+				"--trigger-json":   {core.Compact(object{"type": "github.pr.pushed", "head_sha": pending["head"]})},
 				"--extra-attempts": {"3"}, "--expected-revision": {fmt.Sprint(current["revision"])},
 			})
 			if err != nil {
@@ -254,7 +252,7 @@ func followPush(dir string) error {
 				}
 				return err
 			}
-			if err := spawn("pr-monitor", "supervise", dir, str(pending["pane"])); err != nil {
+			if err := spawn("pr-monitor", "supervise", dir, core.Str(pending["pane"])); err != nil {
 				return err
 			}
 		default:

@@ -1,6 +1,7 @@
 package pr
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -61,7 +62,7 @@ func resume(argv []string, interactive bool) (int, error) {
 			if event["hook_event_name"] != "SessionStart" || event["source"] != "resume" {
 				return 0, nil
 			}
-			r.startup, r.session = true, str(event["session_id"])
+			r.startup, r.session = true, core.Str(event["session_id"])
 		case "--help", "-h":
 			fmt.Println("rkit resume-runs [--list]\n--list  Show saved state without restarting monitors")
 			return 0, nil
@@ -156,14 +157,14 @@ func (r *recovery) hasStatus(dir string) bool {
 
 // A completed worker can leave the owner's verification goal outstanding.
 func (r *recovery) pendingGoal(dir, owner string) error {
-	record, err := spec(dir)
+	record, err := run.Spec(dir)
 	if err != nil {
 		return err
 	}
-	if _, ok := obj(record["trigger"])["assessment"]; !ok || owner == "" || at(record, "coordinator", "session_id") != owner || !r.project().sameRepo(dir, str(record["cwd"])) {
+	if _, ok := core.Obj(record["trigger"])["assessment"]; !ok || owner == "" || core.At(record, "coordinator", "session_id") != owner || !r.project().sameRepo(dir, core.Str(record["cwd"])) {
 		return nil
 	}
-	s, err := status(dir)
+	s, err := run.Status(dir)
 	if err != nil || s["state"] == "cancelled" {
 		return err
 	}
@@ -174,7 +175,7 @@ func (r *recovery) pendingGoal(dir, owner string) error {
 	rows, _ := report["results"].([]object)
 	for _, row := range rows {
 		if row["verdict"] == report["verdict"] {
-			fmt.Printf("Unmet goal %s / %s: %s — %s\n", str(row["goal"]), str(row["verdict"]), str(row["next"]), dir)
+			fmt.Printf("Unmet goal %s / %s: %s — %s\n", core.Str(row["goal"]), core.Str(row["verdict"]), core.Str(row["next"]), dir)
 			return nil
 		}
 	}
@@ -182,13 +183,13 @@ func (r *recovery) pendingGoal(dir, owner string) error {
 }
 
 func (r *recovery) gather(dir string) (*active, error) {
-	record, err := spec(dir)
+	record, err := run.Spec(dir)
 	if err != nil {
 		return nil, err
 	}
-	cwd := str(record["cwd"])
+	cwd := core.Str(record["cwd"])
 	if r.startup {
-		owner := str(at(record, "coordinator", "session_id"))
+		owner := core.Str(core.At(record, "coordinator", "session_id"))
 		// An upstream ledger can hold a fork's PR. Outside the origin key
 		// require both a matching owner and a common Git directory.
 		if record["kind"] != "github-ci" || owner != "" && owner != r.session || owner == "" && !r.project().origin(dir) {
@@ -210,16 +211,16 @@ func (r *recovery) gather(dir string) (*active, error) {
 		}
 		s, err = run.Reconcile(dir)
 	} else {
-		s, err = status(dir)
+		s, err = run.Status(dir)
 	}
 	if err != nil || run.Terminal(s["state"]) {
 		return nil, err
 	}
 	row := &active{dir: dir, cwd: cwd, goal: flat(record["objective"]), status: s}
 	row.checks, row.optional = run.CheckCounts(record)
-	if fallback(str(record["mode"]), "execution") == "execution" {
+	if cmp.Or(core.Str(record["mode"]), "execution") == "execution" {
 		if s["state"] == "running" || s["state"] == "waiting" {
-			lease := str(s["lease_expires_at"])
+			lease := core.Str(s["lease_expires_at"])
 			expires := parseTime(lease)
 			if lease != "" && expires.IsZero() {
 				return nil, errors.New("Cannot parse lease expiry")
@@ -231,18 +232,18 @@ func (r *recovery) gather(dir string) (*active, error) {
 			if err != nil {
 				return nil, err
 			}
-			row.status, err = status(dir)
+			row.status, err = run.Status(dir)
 			if err != nil {
 				return nil, err
 			}
-			if number(row.status["revision"], 0) != number(s["revision"], 0) {
+			if core.Int(row.status["revision"], 0) != core.Int(s["revision"], 0) {
 				row.stale = false
 			}
 		}
 	}
 	var last time.Time
 	for _, key := range []string{"updated_at", "heartbeat_at", "created_at"} {
-		if seen := parseTime(str(row.status[key])); seen.After(last) {
+		if seen := parseTime(core.Str(row.status[key])); seen.After(last) {
 			last = seen
 		}
 	}

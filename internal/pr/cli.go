@@ -121,7 +121,7 @@ func pullRequest(argv []string) (int, error) {
 			}
 			rows = append(rows, thread)
 		}
-		emit(object{"pr_url": p.url, "viewer": pr["viewer"], "pr_author": pr["author"], "head_sha": pr["head"], "state": pr["state"], "threads": rows}, true)
+		core.PrintJSON(object{"pr_url": p.url, "viewer": pr["viewer"], "pr_author": pr["author"], "head_sha": pr["head"], "state": pr["state"], "threads": rows}, true)
 		return 0, nil
 	}
 	w, err := newWatcher(p, opts)
@@ -132,6 +132,6 @@ func pullRequest(argv []string) (int, error) {
 	if err != nil {
 		return 1, err
 	}
-	emit(event, true)
-	return int(number(event["exit_code"], 1)), nil
+	core.PrintJSON(event, true)
+	return int(core.Int(event["exit_code"], 1)), nil
 }

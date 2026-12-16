@@ -14,28 +14,9 @@ import (
 	"rkit/internal/run"
 )
 
-func truth(v any) bool {
-	switch x := v.(type) {
-	case nil:
-		return false
-	case string:
-		return x != ""
-	case bool:
-		return x
-	case object:
-		return len(x) > 0
-	case []any:
-		return len(x) > 0
-	case json.Number:
-		n, _ := x.Float64()
-		return n != 0
-	}
-	return true
-}
-
 // An inconclusive lookup must not lead to a second worker.
 func presence(s object) string {
-	name := str(at(s, "worker", "name"))
+	name := core.Str(core.At(s, "worker", "name"))
 	if name == "" {
 		return "absent"
 	}
@@ -47,18 +28,18 @@ func presence(s object) string {
 		if err != nil {
 			return "unknown"
 		}
-		if truth(at(v, "result", "agent")) {
+		if core.Truth(core.At(v, "result", "agent")) {
 			return "present"
 		}
 		return "absent"
 	}
 	listing, err := origin.Herdr("agent", "list")
-	agents := array(at(listing, "result", "agents"))
+	agents := core.Array(core.At(listing, "result", "agents"))
 	if err != nil || agents == nil {
 		return "unknown"
 	}
 	for _, agent := range agents {
-		if at(agent, "name") == name {
+		if core.At(agent, "name") == name {
 			return "present"
 		}
 	}
@@ -78,11 +59,11 @@ func workerPane() string {
 }
 
 func resend(dir string, s object) string {
-	if at(s, "worker", "dispatch_phase") == "assigned" {
+	if core.At(s, "worker", "dispatch_phase") == "assigned" {
 		return "worker-present; inspect before takeover"
 	}
 	args := []string{"resend", dir}
-	if id := str(at(s, "worker", "assignment_id")); id != "" {
+	if id := core.Str(core.At(s, "worker", "assignment_id")); id != "" {
 		args = append(args, "--expected-assignment", id)
 	}
 	_, err := callWorker(args...)
@@ -99,10 +80,10 @@ const skipped = "state changed; skipped"
 
 func reconcileCI(dir string, s, r object, pane func() string) (string, error) {
 	const retained = "same-session follow-up retained; inspect before any retry"
-	if truth(s["followup_request"]) {
+	if core.Truth(s["followup_request"]) {
 		return retained, nil
 	}
-	if s["state"] == "queued" && !truth(at(s, "worker", "name")) {
+	if s["state"] == "queued" && !core.Truth(core.At(s, "worker", "name")) {
 		return "PR monitor scheduled", spawn("pr-monitor", "supervise", dir, pane())
 	}
 	if pane() == "" {
@@ -116,11 +97,11 @@ func reconcileCI(dir string, s, r object, pane func() string) (string, error) {
 	}
 
 	// An assignment or follow-up can arrive while Herdr is being queried.
-	s, err := status(dir)
+	s, err := run.Status(dir)
 	if err != nil {
 		return "", err
 	}
-	if truth(s["followup_request"]) {
+	if core.Truth(s["followup_request"]) {
 		return retained, nil
 	}
 	if !watching(s["state"]) {
@@ -129,23 +110,23 @@ func reconcileCI(dir string, s, r object, pane func() string) (string, error) {
 	if found := presence(s); found != "absent" {
 		return "worker presence " + found + "; skipped", nil
 	}
-	r, err = spec(dir)
+	r, err = run.Spec(dir)
 	if err != nil {
 		return "", err
 	}
-	trigger := obj(r["trigger"])
-	num := str(trigger["pr_number"])
+	trigger := core.Obj(r["trigger"])
+	num := core.Str(trigger["pr_number"])
 	if n, ok := trigger["pr_number"].(json.Number); ok {
 		num = n.String()
 	}
-	revision := number(s["revision"], 0)
+	revision := core.Int(s["revision"], 0)
 	if num == "" {
 		err = errors.New("github-ci session has no PR number")
 	} else {
-		url := str(trigger["pr_url"])
+		url := core.Str(trigger["pr_url"])
 		var state string
 		if url != "" {
-			state = strings.ToUpper(str(view("", url, "state", 10*time.Second)["state"]))
+			state = strings.ToUpper(core.Str(view("", url, "state", 10*time.Second)["state"]))
 		}
 		switch state {
 		case "MERGED", "CLOSED":
@@ -189,7 +170,7 @@ func failedRestart(dir, reason string, missing bool) (string, error) {
 	if strings.Contains(reason, run.ErrRetryLimit.Error()) {
 		target = "failed"
 	}
-	summary, next, result := "automatic reconcile failed: "+clip(reason, 300), "coordinator inspects the durable run and retries explicitly", "blocked after reconcile failure"
+	summary, next, result := "automatic reconcile failed: "+core.Clip(reason, 300), "coordinator inspects the durable run and retries explicitly", "blocked after reconcile failure"
 	if missing || target == "failed" {
 		summary = "automatic reconcile stopped: " + reason
 		next = "coordinator inspects the durable run and decides whether to retry"

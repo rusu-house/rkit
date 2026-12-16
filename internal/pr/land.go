@@ -2,6 +2,7 @@ package pr
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -86,7 +87,7 @@ func preflight(path string, dry bool) (landing, error) {
 		return l, errors.New("Cannot identify the origin repository")
 	}
 	command, _ := gitText(cwd, "config", "--get", "rkit.landCheck")
-	l.command = fallback(command, "make check")
+	l.command = cmp.Or(command, "make check")
 	l.common, err = landGit(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	return l, err
 }
@@ -116,11 +117,11 @@ func (l landing) reviews(base string) ([]review.Review, error) {
 		slices.Reverse(found)
 		return found, nil
 	}
-	message := fmt.Sprintf("Review incomplete for %s at %s. ", l.branch, clip(l.head, 12))
+	message := fmt.Sprintf("Review incomplete for %s at %s. ", l.branch, core.Clip(l.head, 12))
 	if miss != "" {
 		message += miss + ". "
 	} else if dir, head := review.EarlierReview(l.ledger, l.cwd, l.branch, l.head, "origin/main"); dir != "" {
-		return nil, fmt.Errorf("%s%s reviewed through %s. Run review rereview %s, then finish after all reports arrive.", message, filepath.Base(dir), clip(head, 12), dir)
+		return nil, fmt.Errorf("%s%s reviewed through %s. Run review rereview %s, then finish after all reports arrive.", message, filepath.Base(dir), core.Clip(head, 12), dir)
 	}
 	return nil, errors.New(message + "Run review start.")
 }
@@ -200,7 +201,7 @@ func (l landing) verify(w workspace, base string, reviews []review.Review, entry
 	}
 	entry["human_review"] = human
 	if human["enforced"] == true && human["required"] == true {
-		path := fallback(str(human["path"]), "Cannot verify a plain text change")
+		path := cmp.Or(core.Str(human["path"]), "Cannot verify a plain text change")
 		return "", fmt.Errorf("Human review required (%s). Open a PR.", path)
 	}
 	if reviews == nil {

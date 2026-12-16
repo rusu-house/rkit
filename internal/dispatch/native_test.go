@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"rkit/internal/core"
 	"rkit/internal/run"
 	"strings"
 	"testing"
@@ -95,22 +96,22 @@ func TestNativeHandoff(t *testing.T) {
 	if nativeExec([]string{a, b, "--parallel", "2", "--role", "investigator", "--kind", "codex"}) != 0 {
 		t.Fatal("parallel investigation")
 	}
-	first, _ := status(a)
-	second, _ := status(b)
+	first, _ := run.Status(a)
+	second, _ := run.Status(b)
 	entry := (observed{a, first, run.Inspect(first)}).entry(time.Now())
-	if entry["checkout"] != obj(first["worker"])["cwd"] || entry["worker"] != "codex" || strings.Contains(compact(entry), "follow-up") {
+	if entry["checkout"] != core.Obj(first["worker"])["cwd"] || entry["worker"] != "codex" || strings.Contains(core.Compact(entry), "follow-up") {
 		t.Fatal(entry)
 	}
-	if first["state"] != "blocked" || !run.Inspect(first).News || obj(first["worker"])["cwd"] == obj(second["worker"])["cwd"] {
+	if first["state"] != "blocked" || !run.Inspect(first).News || core.Obj(first["worker"])["cwd"] == core.Obj(second["worker"])["cwd"] {
 		t.Fatal(first, second)
 	}
 	argv := []string{c, "--from", a, "--role", "implementer", "--kind", "claude"}
 	if nativeExec(argv) != 0 {
 		t.Fatal("handoff failed")
 	}
-	s, _ := status(c)
-	tree := str(obj(s["worker"])["cwd"])
-	if readFile(t, filepath.Join(tree, "change")) != "edit\n" || regular("change") || regular(filepath.Join(os.Getenv("HOME"), "calls")) {
+	s, _ := run.Status(c)
+	tree := core.Str(core.Obj(s["worker"])["cwd"])
+	if readFile(t, filepath.Join(tree, "change")) != "edit\n" || core.IsFile("change") || core.IsFile(filepath.Join(os.Getenv("HOME"), "calls")) {
 		t.Fatal("isolation")
 	}
 	if err := os.WriteFile(filepath.Join(a, "report.md"), []byte("tampered"), 0600); err != nil {
@@ -134,15 +135,15 @@ func TestNativeHandoff(t *testing.T) {
 func TestNativeFailures(t *testing.T) {
 	newTask := nativeFixture(t)
 	a, b := newTask("invalid-task"), newTask("valid")
-	if nativeExec([]string{a, b, "--role", "implementer", "--kind", "claude", "--parallel", "2"}) != 1 || regular(filepath.Join(a, "report.md")) || !regular(filepath.Join(b, "report.md")) {
+	if nativeExec([]string{a, b, "--role", "implementer", "--kind", "claude", "--parallel", "2"}) != 1 || core.IsFile(filepath.Join(a, "report.md")) || !core.IsFile(filepath.Join(b, "report.md")) {
 		t.Fatal("partial failure")
 	}
 	c := newTask("timeout-task")
 	if nativeExec([]string{c, "--role", "investigator", "--kind", "codex", "--timeout", "1"}) != 1 {
 		t.Fatal("timeout")
 	}
-	s, _ := status(c)
-	if s["state"] != "blocked" || !strings.Contains(str(s["summary"]), "deadline exceeded") || truth(s["lease_owner"]) {
+	s, _ := run.Status(c)
+	if s["state"] != "blocked" || !strings.Contains(core.Str(s["summary"]), "deadline exceeded") || core.Truth(s["lease_owner"]) {
 		t.Fatal(s)
 	}
 }

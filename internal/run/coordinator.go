@@ -20,25 +20,25 @@ type pendingRun struct {
 	active, open                bool
 }
 
-func pending(dir string, s obj) pendingRun {
+func pending(dir string, s object) pendingRun {
 	n := Inspect(s)
-	return pendingRun{dir, str(object(s["worker"])["name"]), str(s["state"]), str(s["summary"]), s["revision"], len(array(s["inbox_messages"])), n.Active, n.Open || n.News}
+	return pendingRun{dir, core.Str(core.Obj(s["worker"])["name"]), core.Str(s["state"]), core.Str(s["summary"]), s["revision"], len(core.Array(s["inbox_messages"])), n.Active, n.Open || n.News}
 }
 
 func unsettled(sessions []string) []pendingRun {
 	var found []pendingRun
 	var parents []string
 	for _, dir := range runDirs(core.StateRoot()) {
-		s, err := status(dir)
+		s, err := Status(dir)
 		if err != nil {
 			continue
 		}
-		w := object(s["worker"])
-		if w["role"] == "ci-manager" || !slices.Contains(sessions, str(w["coordinator_session"])) {
+		w := core.Obj(s["worker"])
+		if w["role"] == "ci-manager" || !slices.Contains(sessions, core.Str(w["coordinator_session"])) {
 			continue
 		}
-		r, _ := readRun(dir)
-		if p := str(r["parent_run_dir"]); p != "" && !slices.Contains(parents, p) {
+		r, _ := Spec(dir)
+		if p := core.Str(r["parent_run_dir"]); p != "" && !slices.Contains(parents, p) {
 			parents = append(parents, p)
 		}
 		item := pending(dir, s)
@@ -47,21 +47,21 @@ func unsettled(sessions []string) []pendingRun {
 		}
 	}
 	for _, p := range parents {
-		s, err := status(p)
+		s, err := Status(p)
 		if err == nil && !Terminal(s["state"]) && ChildrenSettled(s) {
-			found = append(found, pendingRun{dir: p, worker: "parent run", state: str(s["state"]), summary: "every child has settled and the parent is not closed", revision: s["revision"], open: true})
+			found = append(found, pendingRun{dir: p, worker: "parent run", state: core.Str(s["state"]), summary: "every child has settled and the parent is not closed", revision: s["revision"], open: true})
 		}
 	}
 	return found
 }
 
-func coordinatorStop(data obj) int {
+func coordinatorStop(data object) int {
 	mode := config.CoordinatorStop.Mode()
 	if mode == "off" {
 		return 0
 	}
 	var sessions []string
-	for _, id := range append([]string{str(data["session_id"]), core.CallerSession()}, agent.Sessions()...) {
+	for _, id := range append([]string{core.Str(data["session_id"]), core.CallerSession()}, agent.Sessions()...) {
 		if id != "" && !slices.Contains(sessions, id) {
 			sessions = append(sessions, id)
 		}
@@ -85,28 +85,28 @@ func coordinatorStop(data obj) int {
 		marks = append(marks, fmt.Sprintf("%s@%v@%d", item.dir, item.revision, item.messages))
 	}
 	sort.Strings(marks)
-	key := digest(strings.Join(marks, "\n"))
+	key := core.Digest(strings.Join(marks, "\n"))
 	root := core.StateRoot()
-	path := filepath.Join(root, "coordinator-stops", digest(sessions[0])[:16]+".json")
+	path := filepath.Join(root, "coordinator-stops", core.Digest(sessions[0])[:16]+".json")
 	old, _ := core.Object(path)
-	counts := obj{"session": sessions[0], "running": running, "open": open}
-	oldMode := str(old["mode"])
+	counts := object{"session": sessions[0], "running": running, "open": open}
+	oldMode := core.Str(old["mode"])
 	if oldMode == "" {
 		oldMode = "on"
 	}
 	if old["key"] == key && oldMode == mode {
-		if old["left"] != true && mode == "on" && core.AtomicJSON(path, obj{"key": key, "mode": mode, "left": true}) == nil {
+		if old["left"] != true && mode == "on" && core.AtomicJSON(path, object{"key": key, "mode": mode, "left": true}) == nil {
 			_ = core.AppendEvent(root, "coordinator.left", "hook", counts, 0600)
 		}
 		return 0
 	}
-	if core.AtomicJSON(path, obj{"key": key, "mode": mode}) != nil {
+	if core.AtomicJSON(path, object{"key": key, "mode": mode}) != nil {
 		return 0
 	}
 	if mode == "on" {
 		_ = core.AppendEvent(root, "coordinator.held", "hook", counts, 0600)
 	}
-	fired("coordinator-stop", "unsettled-workers", fmt.Sprintf("%d running, %d waiting", running, open), mode)
+	core.ComponentFired("coordinator-stop", "unsettled-workers", fmt.Sprintf("%d running, %d waiting", running, open), mode)
 	if mode == "shadow" {
 		return 0
 	}
@@ -117,7 +117,7 @@ func coordinatorStop(data obj) int {
 	if len(items) > 5 {
 		fmt.Fprintf(os.Stderr, "- and %d more\n", len(items)-5)
 	}
-	fmt.Fprintf(os.Stderr, "Run `%s worker wait` in the foreground (timeout 600000 ms). Handle reports and questions. On no-runs, pass the directories above.\n", shell.Quote(executable()))
+	fmt.Fprintf(os.Stderr, "Run `%s worker wait` in the foreground (timeout 600000 ms). Handle reports and questions. On no-runs, pass the directories above.\n", shell.Quote(core.Executable()))
 	fmt.Fprintln(os.Stderr, "If only the user can decide, state the blocker and your recommendation, then stop again.")
 	return 2
 }

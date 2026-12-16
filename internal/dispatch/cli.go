@@ -101,7 +101,7 @@ func execute(action string, argv []string) (any, int, error) {
 	if len(o.Pos) != 1 {
 		return nil, 2, errors.New("Specify one session directory")
 	}
-	dir, err := absolute(o.Pos[0])
+	dir, err := core.Absolute(o.Pos[0])
 	if err != nil {
 		return nil, 2, err
 	}
@@ -169,14 +169,14 @@ func parse(dir string, o args.Args) (request, error) {
 		dest *string
 	}{{"--cwd", &r.cwd}, {"--worktree", &r.worktree}, {"--settings", &r.settings}} {
 		if s := o.Get(field.name); s != "" {
-			p, err := absolute(s)
+			p, err := core.Absolute(s)
 			if err != nil {
 				return r, err
 			}
 			*field.dest = p
 		}
 	}
-	if r.cwd != "" && r.worktree == "" && !folder(r.cwd) {
+	if r.cwd != "" && r.worktree == "" && !core.IsDir(r.cwd) {
 		return r, missingDir(r.cwd)
 	}
 	n, err := strconv.ParseInt(o.Default("--variant", "0"), 10, 64)
@@ -198,11 +198,11 @@ func (r *request) findCoordinator() error {
 	explicit := r.Get("--coordinator-pane")
 	var err error
 	if r.Has("--run-coordinator") {
-		s, err := spec(r.dir)
+		s, err := run.Spec(r.dir)
 		if err != nil {
 			return err
 		}
-		id, err := origin.RegisteredOrigin(str(obj(s["coordinator"])["session_id"]))
+		id, err := origin.RegisteredOrigin(core.Str(core.Obj(s["coordinator"])["session_id"]))
 		if err != nil {
 			return err
 		}
@@ -217,7 +217,7 @@ func (r *request) findCoordinator() error {
 		}
 	}
 	if r.origin != nil {
-		r.coordinator = str(r.origin["pane_id"])
+		r.coordinator = core.Str(r.origin["pane_id"])
 		if explicit != "" && r.coordinator != explicit {
 			return errors.New("Coordinator does not match this session's origin")
 		}
@@ -236,11 +236,11 @@ func (r *request) findCoordinator() error {
 		r.coordinator = explicit
 		return nil
 	}
-	s, err := spec(r.dir)
+	s, err := run.Spec(r.dir)
 	if err != nil {
 		return err
 	}
-	r.coordinator = str(obj(s["coordinator"])["pane_id"])
+	r.coordinator = core.Str(core.Obj(s["coordinator"])["pane_id"])
 	if r.coordinator != "" {
 		return nil
 	}
@@ -249,28 +249,28 @@ func (r *request) findCoordinator() error {
 		if err != nil {
 			return err
 		}
-		r.coordinator = str(id["pane_id"])
+		r.coordinator = core.Str(id["pane_id"])
 		return nil
 	}
 	return errors.New("Pass the exact coordinator pane ID to --coordinator-pane")
 }
 func (r request) route(spec, status object) (object, error) {
 	path := filepath.Join(r.dir, "dispatch-routing.json")
-	old := obj(status["worker"])
-	saved := obj(old["routing"])
-	if regular(path) {
+	old := core.Obj(status["worker"])
+	saved := core.Obj(old["routing"])
+	if core.IsFile(path) {
 		v, err := core.Object(path)
 		if err != nil {
 			return nil, err
 		}
 		saved = v
-	} else if !truth(saved) {
-		saved = obj(obj(spec["trigger"])["worker_routing"])
+	} else if !core.Truth(saved) {
+		saved = core.Obj(core.Obj(spec["trigger"])["worker_routing"])
 	}
 	if r.Has("--task-class") && (r.variant != 0 || r.Has("--kind") || r.Has("--model") || r.Has("--effort") || r.settings != "" || r.Has(channelFlag)) {
 		return nil, errors.New("Measured routing conflicts with worker overrides")
 	}
-	pinned := truth(saved)
+	pinned := core.Truth(saved)
 	chosen := saved
 	if pinned {
 		conflict := saved["role"] != r.role || r.settings != "" && saved["settings"] != r.settings
@@ -296,11 +296,11 @@ func (r request) route(spec, status object) (object, error) {
 		}
 		chosen = variants[index]
 	}
-	kind := str(chosen["kind"])
+	kind := core.Str(chosen["kind"])
 	if _, err := hosts.Require(kind); err != nil {
 		return nil, err
 	}
-	if err := r.applyOverrides(chosen, regular(path) || truth(old["kind"])); err != nil {
+	if err := r.applyOverrides(chosen, core.IsFile(path) || core.Truth(old["kind"])); err != nil {
 		return nil, err
 	}
 	if brief := r.Get("--brief"); brief != "" {
@@ -315,7 +315,7 @@ func (r request) route(spec, status object) (object, error) {
 				return nil, err
 			}
 		}
-		chosen["hooks_required"] = agent.Lookup(kind).Ready != "" && (pinned || truth(local["workers"]) || truth(local["orchestrator"]))
+		chosen["hooks_required"] = agent.Lookup(kind).Ready != "" && (pinned || core.Truth(local["workers"]) || core.Truth(local["orchestrator"]))
 	}
 	return chosen, nil
 }

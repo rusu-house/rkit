@@ -2,6 +2,7 @@ package review
 
 import (
 	"path/filepath"
+	"rkit/internal/core"
 	"testing"
 )
 
@@ -42,7 +43,7 @@ func TestAssessmentFollowsSelection(t *testing.T) {
 	} {
 		write(t, filepath.Join(s.root, "cfg.json"), `{`+tc.selection+`"workers":{"reviewers":["codex","claude"]}}`)
 		out := s.review(t, 0, "assess", "--base", "origin/main")
-		got := obj(obj(decode(t, out))["recommendations"])
+		got := core.Obj(core.Obj(decode(t, out))["recommendations"])
 		if got["risk"] != "minor" || got["delivery_review"] != tc.team || got["multiple_models"] != tc.models {
 			t.Fatal(tc, out)
 		}

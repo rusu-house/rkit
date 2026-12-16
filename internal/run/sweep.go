@@ -18,7 +18,7 @@ func runDirs(root string) []string {
 	}
 	return all
 }
-func LastActivity(s obj) time.Time {
+func LastActivity(s object) time.Time {
 	var last time.Time
 	for _, key := range []string{"updated_at", "heartbeat_at", "created_at"} {
 		if t := ParseTime(s[key]); t.After(last) {
@@ -47,20 +47,20 @@ func sweep(o options) error {
 	}
 	var runs []oldRun
 	for _, dir := range runDirs(o.get("--root", core.StateRoot())) {
-		r, err := readRun(dir)
-		var s obj
+		r, err := Spec(dir)
+		var s object
 		if err == nil {
-			s, err = status(dir)
+			s, err = Status(dir)
 		}
 		if err != nil {
-			if regular(filepath.Join(dir, "run.json")) {
+			if core.IsFile(filepath.Join(dir, "run.json")) {
 				fmt.Fprintln(os.Stderr, "session: skipping unreadable record:", err)
 			}
 			continue
 		}
 		last := LastActivity(s)
 		if !Terminal(s["state"]) && !last.IsZero() && last.Before(threshold) {
-			runs = append(runs, oldRun{dir, str(s["state"]), last, mode(r) == "coordination"})
+			runs = append(runs, oldRun{dir, core.Str(s["state"]), last, mode(r) == "coordination"})
 		}
 	}
 	sort.Slice(runs, func(i, j int) bool {
@@ -85,18 +85,18 @@ func sweep(o options) error {
 	return nil
 }
 func cancel(dir, actor string, days int64) string {
-	s, err := status(dir)
+	s, err := Status(dir)
 	if err != nil {
 		return "skipped: " + err.Error()
 	}
 	if Terminal(s["state"]) {
-		return "already " + str(s["state"])
+		return "already " + core.Str(s["state"])
 	}
 	threshold, _ := cutoff(time.Now(), days)
 	if last := LastActivity(s); last.IsZero() || !last.Before(threshold) {
 		return "skipped: active again"
 	}
-	_, err = change("update", dir, options{"--state": {"cancelled"}, "--actor": {actor}, "--summary": {fmt.Sprintf("swept: no activity for %d+ days (was %s)", days, str(s["state"]))}, "--expected-revision": {strconv.FormatInt(rev(s), 10)}, "sweep": {""}})
+	_, err = change("update", dir, options{"--state": {"cancelled"}, "--actor": {actor}, "--summary": {fmt.Sprintf("swept: no activity for %d+ days (was %s)", days, core.Str(s["state"]))}, "--expected-revision": {strconv.FormatInt(rev(s), 10)}, "sweep": {""}})
 	if err != nil {
 		return "skipped: " + err.Error()
 	}

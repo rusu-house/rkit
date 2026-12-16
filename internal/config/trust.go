@@ -147,7 +147,7 @@ func (r refusals) report(path string) {
 		case arrayTable:
 			message = "Cannot update hooks defined as [[hooks]]"
 		case unfamiliar:
-			message = "Unrecognized hooks.state table: " + strings.Join(keys(r[reason]), ", ")
+			message = "Unrecognized hooks.state table: " + strings.Join(core.SortedKeys(r[reason]), ", ")
 		case unreadable:
 			message = path + ": incomplete TOML. File left unchanged."
 		}
@@ -217,15 +217,15 @@ moveLoop:
 			text = rejected.set(text, move[1], k, old[i].value)
 		}
 	}
-	for _, event := range keys(events) {
-		for gi, group := range array(events[event]) {
-			for hi, entry := range array(obj(group)["hooks"]) {
-				h := obj(entry)
+	for _, event := range core.SortedKeys(events) {
+		for gi, group := range core.Array(events[event]) {
+			for hi, entry := range core.Array(core.Obj(group)["hooks"]) {
+				h := core.Obj(entry)
 				if h["statusMessage"] != Marker || !ours(h) {
 					continue
 				}
 				key := HookKey(path, event, gi, hi)
-				hash := hookHash(event, obj(group), h)
+				hash := hookHash(event, core.Obj(group), h)
 				text = rejected.set(text, key, "trusted_hash", &hash)
 				if inherited(key) {
 					text = rejected.set(text, key, "enabled", nil)
@@ -265,10 +265,10 @@ func CheckHookTrust(home string, hooks object, required []string, ours func(obje
 	}
 	for _, event := range required {
 		count := 0
-		for gi, group := range array(obj(hooks["hooks"])[event]) {
-			g := obj(group)
-			for hi, entry := range array(g["hooks"]) {
-				h := obj(entry)
+		for gi, group := range core.Array(core.Obj(hooks["hooks"])[event]) {
+			g := core.Obj(group)
+			for hi, entry := range core.Array(g["hooks"]) {
+				h := core.Obj(entry)
 				if h["statusMessage"] != Marker {
 					continue
 				}

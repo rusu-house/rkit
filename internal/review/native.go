@@ -45,8 +45,8 @@ func runReviewers(entries []object) error {
 		go func() {
 			defer wg.Done()
 			defer func() { <-slots }()
-			dir := str(entry["run_dir"])
-			collect := func() error { return load(dir).collectNative(ctx, str(entry["report_header"])) }
+			dir := core.Str(entry["run_dir"])
+			collect := func() error { return load(dir).collectNative(ctx, core.Str(entry["report_header"])) }
 			err := collect()
 			if err == worker.ErrTemporary {
 				entry["retried"] = true
@@ -84,11 +84,11 @@ func (r reviewRun) collectNative(ctx context.Context, header string) error {
 	}
 	defer lock.Close()
 	s := read(r.dir, "status.json")
-	w := obj(s["worker"])
-	route := obj(r.trigger["worker_routing"])
-	head := str(w["head"])
+	w := core.Obj(s["worker"])
+	route := core.Obj(r.trigger["worker_routing"])
+	head := core.Str(w["head"])
 	tree := filepath.Join(r.dir, "checkout")
-	parent := load(str(r.spec["parent_run_dir"]))
+	parent := load(core.Str(r.spec["parent_run_dir"]))
 	if parent.trigger["native"] != true || parent.trigger["type"] != "local.review" || parent.spec["cwd"] != r.spec["cwd"] || run.Terminal(read(parent.dir, "status.json")["state"]) {
 		return refuse("Not an active native review")
 	}
@@ -103,15 +103,15 @@ func (r reviewRun) collectNative(ctx context.Context, header string) error {
 	if err := os.Rename(tree, filepath.Join(r.dir, "replaced-"+time.Now().UTC().Format("20060102T150405.000000000"))); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	if err := dispatch.ReviewCheckout(str(r.spec["cwd"]), tree, trigger); err != nil {
+	if err := dispatch.ReviewCheckout(core.Str(r.spec["cwd"]), tree, trigger); err != nil {
 		return err
 	}
 	brief := filepath.Join(r.dir, "run.json")
-	followup := obj(s["followup_request"])["delivery"] == "external"
+	followup := core.Obj(s["followup_request"])["delivery"] == "external"
 	if followup {
 		brief = filepath.Join(r.dir, "artifacts/re-review.md")
 	}
-	instructions := strings.NewReplacer("{assignment_id}", str(w["assignment_id"]), "{run_json}", brief).Replace(str(route["brief"]))
+	instructions := strings.NewReplacer("{assignment_id}", core.Str(w["assignment_id"]), "{run_json}", brief).Replace(core.Str(route["brief"]))
 	prompt := fmt.Sprintf(`%s
 Read %s and follow its review instructions in this private checkout. Do not edit tracked files, delegate, or publish.
 Return the report as the final response, without code fences around it. Use this exact first line:
@@ -121,12 +121,12 @@ The next line must give your verdict (合格, 要修正 or 判定不能) and tar
 `, instructions, brief, header, head)
 	// Supply the same material to reviewers whose shell cannot start.
 	// Never provide a partial patch as if it covered the whole request.
-	base := str(r.trigger["base_sha"])
+	base := core.Str(r.trigger["base_sha"])
 	if !followup {
-		prompt += fmt.Sprintf("\nObjective: %s\n", str(r.spec["objective"]))
+		prompt += fmt.Sprintf("\nObjective: %s\n", core.Str(r.spec["objective"]))
 		brief = filepath.Join(r.dir, "artifacts/playbook.md")
 	} else {
-		base = str(w["review_since"])
+		base = core.Str(w["review_since"])
 	}
 	guide, err := os.ReadFile(brief)
 	if err != nil {
@@ -143,12 +143,12 @@ The next line must give your verdict (合格, 要修正 or 判定不能) and tar
 	}
 	limited, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancel()
-	report, err := worker.RunNative(limited, route, r.dir, str(r.spec["cwd"]), w, prompt)
+	report, err := worker.RunNative(limited, route, r.dir, core.Str(r.spec["cwd"]), w, prompt)
 	if err != nil {
 		return err
 	}
 	current := read(r.dir, "status.json")
-	if current["state"] != "waiting" || obj(current["worker"])["report_header"] != header {
+	if current["state"] != "waiting" || core.Obj(current["worker"])["report_header"] != header {
 		return run.ErrRevisionChanged
 	}
 	if err = r.acceptReport(w, report); err != nil {

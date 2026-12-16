@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"rkit/internal/core"
 	"strings"
 	"testing"
 )
@@ -57,7 +58,7 @@ func TestReviewTeam(t *testing.T) {
 			team, err := ReviewTeam(tc.selector, tc.routine)
 			var got []string
 			for _, seat := range team {
-				got = append(got, str(seat["kind"]))
+				got = append(got, core.Str(seat["kind"]))
 			}
 			if (err != nil) != (tc.want == "") || strings.Join(got, " ") != tc.want {
 				t.Fatalf("got %v, %v, want %q", got, err, tc.want)

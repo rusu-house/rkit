@@ -10,12 +10,12 @@ import (
 )
 
 func inboxCommand(event object, run, exe string) bool {
-	input := obj(event["tool_input"])
-	if event["tool_name"] != "Bash" || truth(input["run_in_background"]) {
+	input := core.Obj(event["tool_input"])
+	if event["tool_name"] != "Bash" || core.Truth(input["run_in_background"]) {
 		return false
 	}
-	words := shell.Foreground(str(input["command"]))
-	return len(words) >= 4 && words[0] == exe && words[1] == "inbox" && words[2] == realPath(run) && slices.Contains([]string{"list", "pull", "ack", "send", "reply"}, words[3])
+	words := shell.Foreground(core.Str(input["command"]))
+	return len(words) >= 4 && words[0] == exe && words[1] == "inbox" && words[2] == core.RealPath(run) && slices.Contains([]string{"list", "pull", "ack", "send", "reply"}, words[3])
 }
 
 var attemptReport = regexp.MustCompile(`^attempts/[1-9][0-9]*/report\.md$`)
@@ -76,7 +76,7 @@ func ciAllowed(event object, run string) bool {
 	if event["tool_name"] != "Bash" || run == "" {
 		return false
 	}
-	command := str(obj(event["tool_input"])["command"])
+	command := core.Str(core.Obj(event["tool_input"])["command"])
 	if strings.ContainsAny(command, "\n\r`$;&|<>()") {
 		return false
 	}
@@ -88,7 +88,7 @@ func ciAllowed(event object, run string) bool {
 	if err != nil {
 		return false
 	}
-	pr := str(obj(spec["trigger"])["pr_url"])
+	pr := core.Str(core.Obj(spec["trigger"])["pr_url"])
 	if pr == "" {
 		return false
 	}

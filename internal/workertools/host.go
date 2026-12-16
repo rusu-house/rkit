@@ -66,8 +66,8 @@ func list(v any) []string {
 // Treat each glob as opening its whole parent. A single leading slash in
 // an Edit rule can refer to the settings directory, so check both roots.
 func opened(data object, beside string) []string {
-	permissions := obj(data["permissions"])
-	files := obj(obj(data["sandbox"])["filesystem"])
+	permissions := core.Obj(data["permissions"])
+	files := core.Obj(core.Obj(data["sandbox"])["filesystem"])
 	paths := append(list(files["allowWrite"]), list(permissions["additionalDirectories"])...)
 	for _, rule := range list(permissions["allow"]) {
 		if strings.HasPrefix(rule, "Edit(") && strings.HasSuffix(rule, ")") {
@@ -130,7 +130,7 @@ func settings(path, beside string) ([]string, error) {
 	if err != nil {
 		return nil, unread
 	}
-	return opened(obj(v), beside), nil
+	return opened(core.Obj(v), beside), nil
 }
 
 func projectSettings(tree string) ([]string, error) {
@@ -276,7 +276,7 @@ func Server(run, source, project string, reach []string, scope, summary object) 
 	if repo := repository(source); repo != "" {
 		if gh := binary("gh", reach); gh != "" {
 			args = append(args, "--repo", repo, "--gh", gh)
-			obj(summary["read"])["github"] = repo
+			core.Obj(summary["read"])["github"] = repo
 		}
 	}
 	docker := binary("docker", reach)

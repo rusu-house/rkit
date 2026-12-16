@@ -1,6 +1,9 @@
 package pr
 
-import "fmt"
+import (
+	"fmt"
+	"rkit/internal/core"
+)
 
 func summarize(checks []object) object {
 	var pass, skipped, neutral int
@@ -35,9 +38,9 @@ func reviewStatus(bot []object, pr object, grace float64) object {
 	if active {
 		return object{"source": "check", "settled": settled, "checks": names}
 	}
-	for _, entry := range array(pr["reviews"]) {
-		review := obj(entry)
-		if login(at(review, "author", "login")) != devin || at(review, "commit", "oid") != pr["head"] {
+	for _, entry := range core.Array(pr["reviews"]) {
+		review := core.Obj(entry)
+		if login(core.At(review, "author", "login")) != devin || core.At(review, "commit", "oid") != pr["head"] {
 			continue
 		}
 		switch review["state"] {
@@ -55,7 +58,7 @@ const conflict = "the branch conflicts with its base"
 const undetermined = "GitHub has not reported whether the branch can merge into its base"
 
 func (w *watcher) conclude(detail object, d discussion, absent, beforeDeadline bool) (object, error) {
-	mergeable := str(detail["mergeable"])
+	mergeable := core.Str(detail["mergeable"])
 	if len(d.unread) > 0 {
 		detail["new_thread_ids"] = []string{}
 		return w.event("unreplied-threads", 11, fmt.Sprintf("checks settled but %d review thread(s) are still unreplied", len(d.unread)), detail)
@@ -64,10 +67,10 @@ func (w *watcher) conclude(detail object, d discussion, absent, beforeDeadline b
 		w.mergeWaits++
 		return nil, nil
 	}
-	if absent && w.state.Observed || len(d.unresolved) > 0 || detail["merge_state"] == "BLOCKED" || detail["review_decision"] == "CHANGES_REQUESTED" || detail["review_decision"] == "REVIEW_REQUIRED" || number(detail["review_requests"], 0) > 0 {
+	if absent && w.state.Observed || len(d.unresolved) > 0 || detail["merge_state"] == "BLOCKED" || detail["review_decision"] == "CHANGES_REQUESTED" || detail["review_decision"] == "REVIEW_REQUIRED" || core.Int(detail["review_requests"], 0) > 0 {
 		return w.event("requirements-pending", 16, fmt.Sprintf("Check branch requirements, missing checks and outstanding reviews; %d replied thread(s) are not resolved", len(d.unresolved)), detail)
 	}
-	if at(detail, "checks", "pass") == 0 {
+	if core.At(detail, "checks", "pass") == 0 {
 		message := "no CI check reported success for this head. Verify locally."
 		if mergeable == "CONFLICTING" {
 			message = "no CI check reported success for this head; " + conflict + ", and pull_request workflows do not start until the conflict is resolved."
@@ -80,7 +83,7 @@ func (w *watcher) conclude(detail object, d discussion, absent, beforeDeadline b
 		return w.event("settled-no-ci", 12, message, detail)
 	}
 	bot := "the grace period ended with no review bot check or review on this head"
-	switch at(detail, "review_bot", "source") {
+	switch core.At(detail, "review_bot", "source") {
 	case "check":
 		bot = "the review bot's check finished"
 	case "review":
@@ -116,10 +119,10 @@ func assessment(event object) object {
 	case kind == "timeout":
 		verdict, next = "pending", "continue-watching"
 	case kind == "settled":
-		checks := obj(event["checks"])
+		checks := core.Obj(event["checks"])
 		unread, _ := event["unreplied_threads"].([]object)
-		unresolved := array(event["replied_unresolved_threads"])
-		if event["mergeable"] == "MERGEABLE" && number(checks["pass"], 0) > 0 && checks["pending"] == 0 && checks["fail"] == 0 && at(event, "review_bot", "settled") == true && unread != nil && len(unread) == 0 && unresolved != nil && len(unresolved) == 0 && str(event["head_sha"]) != "" {
+		unresolved := core.Array(event["replied_unresolved_threads"])
+		if event["mergeable"] == "MERGEABLE" && core.Int(checks["pass"], 0) > 0 && checks["pending"] == 0 && checks["fail"] == 0 && core.At(event, "review_bot", "settled") == true && unread != nil && len(unread) == 0 && unresolved != nil && len(unresolved) == 0 && core.Str(event["head_sha"]) != "" {
 			verdict, next = "met", "check-merge-authority"
 		}
 	}

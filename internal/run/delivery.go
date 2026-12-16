@@ -3,6 +3,7 @@ package run
 import (
 	"fmt"
 	"os"
+	"rkit/internal/core"
 	"rkit/internal/shell"
 )
 
@@ -17,7 +18,7 @@ func VerifyDelivery(head string, checks []string) (string, error) {
 		return "", err
 	}
 	fmt.Fprintln(os.Stderr, "Verification:", dir)
-	r, err := readRun(dir)
+	r, err := Spec(dir)
 	if err != nil {
 		return "", err
 	}
@@ -25,9 +26,9 @@ func VerifyDelivery(head string, checks []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for _, raw := range array(r["checks"]) {
-		key := str(raw)
-		if requiredCheck(object(r["policy"]), key) && !explicit[commandKey(key)] {
+	for _, raw := range core.Array(r["checks"]) {
+		key := core.Str(raw)
+		if requiredCheck(core.Obj(r["policy"]), key) && !explicit[commandKey(key)] {
 			return "", fmt.Errorf("Include the required command with --check %q", key)
 		}
 	}
@@ -46,11 +47,11 @@ func VerifyDelivery(head string, checks []string) (string, error) {
 }
 
 func CheckDelivery(dir string) error {
-	r, err := readRun(dir)
+	r, err := Spec(dir)
 	if err != nil {
 		return err
 	}
-	s, err := status(dir)
+	s, err := Status(dir)
 	if err != nil {
 		return err
 	}

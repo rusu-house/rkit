@@ -1,12 +1,14 @@
 package install
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"rkit/internal/agent"
 	"rkit/internal/config"
+	"rkit/internal/core"
 	"rkit/internal/shell"
 	"runtime"
 	"strings"
@@ -23,7 +25,7 @@ func (req installation) hooks(p *plan, dir string) error {
 	if _, ok := defs["hooks"]; !ok {
 		defs["hooks"] = object{}
 	}
-	hooks := obj(defs["hooks"])
+	hooks := core.Obj(defs["hooks"])
 	if hooks == nil {
 		return errors.New("invalid hooks")
 	}
@@ -33,24 +35,24 @@ func (req installation) hooks(p *plan, dir string) error {
 	}
 	var moves [][2]string
 	managed := map[string]bool{}
-	for _, event := range keys(hooks) {
-		groups := array(hooks[event])
+	for _, event := range core.SortedKeys(hooks) {
+		groups := core.Array(hooks[event])
 		if groups == nil {
 			return errors.New("invalid hook group")
 		}
 		remaining := []any{}
 		for gi, group := range groups {
-			handlers := array(obj(group)["hooks"])
+			handlers := core.Array(core.Obj(group)["hooks"])
 			if handlers == nil {
 				return errors.New("invalid hook handlers")
 			}
 			kept := []any{}
 			for hi, h := range handlers {
-				if obj(h) == nil {
+				if core.Obj(h) == nil {
 					return errors.New("invalid hook handler")
 				}
 				oldKey := config.HookKey(absolute, event, gi, hi)
-				if obj(h)["statusMessage"] == config.Marker {
+				if core.Obj(h)["statusMessage"] == config.Marker {
 					managed[oldKey] = true
 					continue
 				}
@@ -60,7 +62,7 @@ func (req installation) hooks(p *plan, dir string) error {
 				kept = append(kept, h)
 			}
 			if len(kept) > 0 {
-				obj(group)["hooks"] = kept
+				core.Obj(group)["hooks"] = kept
 				remaining = append(remaining, group)
 			}
 		}
@@ -73,7 +75,7 @@ func (req installation) hooks(p *plan, dir string) error {
 		}
 		for _, event := range events {
 			h := object{"type": "command", "command": command, "statusMessage": config.Marker, "timeout": 300}
-			hooks[event] = append(array(hooks[event]), object{"hooks": []any{h}})
+			hooks[event] = append(core.Array(hooks[event]), object{"hooks": []any{h}})
 		}
 	}
 	if !req.remove || exists(path) {
@@ -95,13 +97,12 @@ func (req installation) hooks(p *plan, dir string) error {
 	return p.err
 }
 
-func codexHome(home string) string {
-	return fallback(os.Getenv("CODEX_HOME"), filepath.Join(home, ".codex"))
-}
-
 func (req installation) codex(p *plan) error {
-	dir := codexHome(req.home)
-	skills, err := filepath.Abs(fallback(os.Getenv("RKIT_SKILLS_DIR"), filepath.Join(req.home, ".agents/skills")))
+	dir, err := agent.CodexHome()
+	if err != nil {
+		return err
+	}
+	skills, err := filepath.Abs(cmp.Or(os.Getenv("RKIT_SKILLS_DIR"), filepath.Join(req.home, ".agents/skills")))
 	if err != nil {
 		return err
 	}
@@ -125,7 +126,7 @@ func (req installation) codex(p *plan) error {
 		skill, _, _ := strings.Cut(relative, "/")
 		root := filepath.Join(skills, skill)
 		marker := filepath.Join(root, config.Marker)
-		if exists(root) && !regular(marker) {
+		if exists(root) && !core.IsFile(marker) {
 			if req.remove {
 				continue
 			}
@@ -136,9 +137,9 @@ func (req installation) codex(p *plan) error {
 			if err := check(marker); err != nil {
 				return err
 			}
-			if req.remove && regular(marker) {
+			if req.remove && core.IsFile(marker) {
 				p.retire(root)
-			} else if !req.remove && !regular(marker) {
+			} else if !req.remove && !core.IsFile(marker) {
 				p.normal = append(p.normal, change{path: marker, claim: true})
 			}
 		}
@@ -166,12 +167,12 @@ func (req installation) codex(p *plan) error {
 		if err := check(marker); err != nil {
 			return err
 		}
-		if !regular(marker) {
+		if !core.IsFile(marker) {
 			continue
 		}
 		if markers[marker] {
 			target := filepath.Join(skills, relative)
-			if req.remove || !regular(target) {
+			if req.remove || !core.IsFile(target) {
 				continue
 			}
 			current, err := old(target)

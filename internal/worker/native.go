@@ -37,9 +37,9 @@ func RunNative(ctx context.Context, route object, dir, repo string, w object, pr
 }
 
 func RunMetered(ctx context.Context, route object, dir, repo string, w object, prompt, ledger string) (string, error) {
-	kind := str(route["kind"])
+	kind := core.Str(route["kind"])
 	host, err := workers.Require(kind)
-	if err != nil || host.batch == nil || host.report == nil || truth(route["settings"]) || truth(route[agent.Lookup(kind).ChannelKey]) {
+	if err != nil || host.batch == nil || host.report == nil || core.Truth(route["settings"]) || core.Truth(route[agent.Lookup(kind).ChannelKey]) {
 		return "", errors.New("Unsupported native worker settings")
 	}
 	a, err := WorkerArgs(route, dir, repo, w)
@@ -51,7 +51,7 @@ func RunMetered(ctx context.Context, route object, dir, repo string, w object, p
 		return "", err
 	}
 	cmd := exec.CommandContext(ctx, agent.Lookup(kind).Program, host.batch(a)...)
-	cmd.Dir = str(w["cwd"])
+	cmd.Dir = core.Str(w["cwd"])
 	sessions := agent.SessionKeys()
 	for _, pair := range cmd.Environ() {
 		key, _, _ := strings.Cut(pair, "=")
@@ -63,7 +63,7 @@ func RunMetered(ctx context.Context, route object, dir, repo string, w object, p
 	for key, value := range env {
 		cmd.Env = append(cmd.Env, key+"="+value)
 	}
-	cmd.Env = append(cmd.Env, "RKIT_ROLE="+str(route["role"]))
+	cmd.Env = append(cmd.Env, "RKIT_ROLE="+core.Str(route["role"]))
 	cmd.Stdin = strings.NewReader(prompt)
 	var out, diagnostic boundedOutput
 	cmd.Stdout, cmd.Stderr = &out, &diagnostic

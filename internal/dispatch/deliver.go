@@ -18,7 +18,7 @@ import (
 )
 
 func needsProbe(w object, role string) bool {
-	return agent.Lookup(str(w["kind"])).Ready != "" && (truth(w["hooks_required"]) || role == "ci-manager")
+	return agent.Lookup(core.Str(w["kind"])).Ready != "" && (core.Truth(w["hooks_required"]) || role == "ci-manager")
 }
 func readiness(w object, role string) error {
 	if !needsProbe(w, role) {
@@ -28,8 +28,8 @@ func readiness(w object, role string) error {
 	if err != nil {
 		return err
 	}
-	argv := []string{agent.Lookup(str(w["kind"])).Ready}
-	if model := str(w["model"]); model != "" {
+	argv := []string{agent.Lookup(core.Str(w["kind"])).Ready}
+	if model := core.Str(w["model"]); model != "" {
 		argv = append(argv, "--model", model)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -39,14 +39,14 @@ func readiness(w object, role string) error {
 }
 
 func currentAssignment(dir string, requested object) (object, string, error) {
-	s, err := status(dir)
+	s, err := run.Status(dir)
 	if err != nil {
 		return nil, "", err
 	}
-	if truth(s["followup_request"]) {
+	if core.Truth(s["followup_request"]) {
 		return nil, "", errors.New("Automatic resend disabled. Check the original session for the follow-up.")
 	}
-	w := obj(s["worker"])
+	w := core.Obj(s["worker"])
 	for _, key := range []string{"name", "pane_id", "assignment_id"} {
 		if !reflect.DeepEqual(w[key], requested[key]) {
 			return nil, "", wrongAssignment
@@ -55,7 +55,7 @@ func currentAssignment(dir string, requested object) (object, string, error) {
 	if err := dispatchable(s); err != nil {
 		return nil, "", err
 	}
-	meta, err := spec(dir)
+	meta, err := run.Spec(dir)
 	if err != nil {
 		return nil, "", err
 	}
@@ -64,7 +64,7 @@ func currentAssignment(dir string, requested object) (object, string, error) {
 		repo := fallback(meta["cwd"], dir)
 		cwd := fallback(w["cwd"], fallback(w["worktree"], repo))
 		for _, worker := range []object{w, requested} {
-			if err := validateCI(worker["kind"], role, dir, repo, fallback(worker["cwd"], cwd), str(worker["worktree"]) != ""); err != nil {
+			if err := validateCI(worker["kind"], role, dir, repo, fallback(worker["cwd"], cwd), core.Str(worker["worktree"]) != ""); err != nil {
 				return nil, "", err
 			}
 		}
@@ -97,11 +97,11 @@ func launch(dir string, w object, argv []string, probe bool) error {
 	if err := run.SetWorker(dir, w); err != nil {
 		return err
 	}
-	pane, name := str(w["pane_id"]), str(w["name"])
+	pane, name := core.Str(w["pane_id"]), core.Str(w["name"])
 	if _, err := validateTerminal(w); err != nil {
 		return err
 	}
-	if err := startAgent(name, launchKind(str(w["kind"])), pane, argv, terminal); err != nil {
+	if err := startAgent(name, launchKind(core.Str(w["kind"])), pane, argv, terminal); err != nil {
 		return err
 	}
 	_, _ = herdr("pane", "report-metadata", pane, "--source", "rkit", "--display-agent", "wk:"+name)
@@ -124,9 +124,9 @@ func (r request) start(w object, since int64, argv []string, probe bool) (object
 }
 
 func (r request) failed(w object, since int64, reason error) (object, int, error) {
-	s, _ := status(r.dir)
-	latest := obj(s["worker"])
-	if r.role == "ci-manager" || s["state"] == "blocked" && num(s["revision"]) > since || latest["assignment_id"] != w["assignment_id"] {
+	s, _ := run.Status(r.dir)
+	latest := core.Obj(s["worker"])
+	if r.role == "ci-manager" || s["state"] == "blocked" && core.Int(s["revision"], 0) > since || latest["assignment_id"] != w["assignment_id"] {
 		return nil, 1, reason
 	}
 	if unread(latest) {
@@ -143,14 +143,14 @@ func resumeReceived(dir string, w object) error {
 		return err
 	}
 	defer guard.Close()
-	s, err := status(dir)
+	s, err := run.Status(dir)
 	if err != nil {
 		return err
 	}
-	if s["state"] != "blocked" || obj(s["worker"])["assignment_id"] != w["assignment_id"] {
+	if s["state"] != "blocked" || core.Obj(s["worker"])["assignment_id"] != w["assignment_id"] {
 		return nil
 	}
-	return run.Note(dir, s, "running", str(w["name"])+" received the assignment", "wait for the worker's report", "", false)
+	return run.Note(dir, s, "running", core.Str(w["name"])+" received the assignment", "wait for the worker's report", "", false)
 }
 
 func accept(dir string, w object) (object, error) {
@@ -162,13 +162,13 @@ func accept(dir string, w object) (object, error) {
 		return latest, nil
 	}
 	if err := resumeReceived(dir, w); err != nil {
-		fmt.Fprintf(os.Stderr, "%s received the assignment but could not return to running: %s\n", str(w["name"]), core.Sanitize(err.Error(), 300))
+		fmt.Fprintf(os.Stderr, "%s received the assignment but could not return to running: %s\n", core.Str(w["name"]), core.Sanitize(err.Error(), 300))
 	}
 	w["dispatch_phase"], w["assignment_sent_at"] = "assigned", core.Timestamp()
 	return w, run.SetWorker(dir, w)
 }
 func undelivered(dir string, w object, role string, reason error) (object, error) {
-	summary := str(w["name"]) + " did not receive the assignment"
+	summary := core.Str(w["name"]) + " did not receive the assignment"
 	next := "Check the pane, fix the cause, then run rkit worker start " + shell.Quote(dir) + " --role " + role + " again."
 	received, err := failureNote(dir, w, nil, summary, next, reason.Error())
 	if err != nil {
@@ -186,15 +186,15 @@ func listen(dir string, w object) string {
 		seconds = 12
 	}
 	deadline := time.Now().Add(time.Duration(seconds * float64(time.Second)))
-	name, last := str(w["name"]), "unknown"
+	name, last := core.Str(w["name"]), "unknown"
 	for {
-		if s, err := status(dir); err == nil && pickedUp(s, w["assignment_id"]) {
+		if s, err := run.Status(dir); err == nil && pickedUp(s, w["assignment_id"]) {
 			return "received"
 		}
 		agent, _ := get("agent", name)
 		if len(agent) > 0 {
 			last = fallback(agent["agent_status"], "unknown")
-			if last == "working" && agent["name"] == name && agent["pane_id"] == w["pane_id"] && agent["terminal_id"] == w["terminal_id"] && hosts[str(w["kind"])].workingReceipt && !truth(w["hooks_required"]) {
+			if last == "working" && agent["name"] == name && agent["pane_id"] == w["pane_id"] && agent["terminal_id"] == w["terminal_id"] && hosts[core.Str(w["kind"])].workingReceipt && !core.Truth(w["hooks_required"]) {
 				return "received"
 			}
 		} else if presence("agent", name) == "absent" {
@@ -248,8 +248,8 @@ func answerStartup(name string) {
 // Revalidate the pane and assignment on both sides of the agent lookup.
 // A hook receipt racing this check makes this delivery a no-op.
 func send(dir string, w object, text string) (object, error) {
-	name, pane := str(w["name"]), str(w["pane_id"])
-	if startup := hosts[str(w["kind"])].startup; startup != nil && w["private_review_copy"] == true {
+	name, pane := core.Str(w["name"]), core.Str(w["pane_id"])
+	if startup := hosts[core.Str(w["kind"])].startup; startup != nil && w["private_review_copy"] == true {
 		startup(name)
 	}
 	current, _, err := currentAssignment(dir, w)
@@ -278,7 +278,7 @@ func send(dir string, w object, text string) (object, error) {
 	if _, err := validateTerminal(w); err != nil {
 		return nil, err
 	}
-	s, err := status(dir)
+	s, err := run.Status(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -311,7 +311,7 @@ func deliver(dir string, w object, argv []string, restart bool) (object, error) 
 	if restart {
 		deliveries = 3
 	}
-	name, outcome := str(w["name"]), ""
+	name, outcome := core.Str(w["name"]), ""
 	for range deliveries {
 		if assigned, err := send(dir, w, text); err != nil || assigned != nil {
 			return assigned, err
@@ -324,7 +324,7 @@ func deliver(dir string, w object, argv []string, restart bool) (object, error) 
 			if !restart {
 				return undelivered(dir, w, role, fmt.Errorf("%s exited before reading the assignment. Dispatch again.", name))
 			}
-			if err := waitShell(str(w["pane_id"]), 8*time.Second); err != nil {
+			if err := waitShell(core.Str(w["pane_id"]), 8*time.Second); err != nil {
 				return nil, err
 			}
 			if err := launch(dir, w, argv, true); err != nil {
@@ -344,12 +344,12 @@ func resend(dir string, o args.Args) (object, error) {
 		return nil, err
 	}
 	defer guard.Close()
-	s, err := status(dir)
+	s, err := run.Status(dir)
 	if err != nil {
 		return nil, err
 	}
-	w := obj(s["worker"])
-	if !truth(w["assignment_id"]) {
+	w := core.Obj(s["worker"])
+	if !core.Truth(w["assignment_id"]) {
 		return nil, errors.New("Session has no assigned worker")
 	}
 	if o.Has("--expected-assignment") && w["assignment_id"] != o.Get("--expected-assignment") {

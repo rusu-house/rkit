@@ -1,11 +1,13 @@
 package core
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 )
 
 func KillTreeOnCancel(cmd *exec.Cmd) {
@@ -44,4 +46,17 @@ func EnvWithout(names ...string) []string {
 		name, _, _ := strings.Cut(pair, "=")
 		return slices.Contains(names, name)
 	})
+}
+
+// Git returns trimmed output, or "" when the command fails.
+func Git(cwd string, args ...string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", cwd}, args...)...)
+	cmd.WaitDelay = time.Second
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }

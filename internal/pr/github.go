@@ -47,7 +47,7 @@ func (p pull) query(query, cursor string, fields ...string) (object, error) {
 		if !errors.As(err, &exit) {
 			return nil, fmt.Errorf("gh api graphql could not run: %w", err)
 		}
-		reason := clip(string(exit.Stderr), 300)
+		reason := core.Clip(string(exit.Stderr), 300)
 		if query == checkQuery {
 			return nil, fmt.Errorf("commit checks unavailable: %s", reason)
 		}
@@ -57,13 +57,13 @@ func (p pull) query(query, cursor string, fields ...string) (object, error) {
 	if err != nil {
 		return nil, fmt.Errorf("unexpected GraphQL response: %w", err)
 	}
-	if obj(v)["errors"] != nil {
+	if core.Obj(v)["errors"] != nil {
 		if query == checkQuery {
 			return nil, errors.New("could not verify commit for CI checks")
 		}
 		return nil, errors.New("incomplete review data")
 	}
-	return obj(obj(v)["data"]), nil
+	return core.Obj(core.Obj(v)["data"]), nil
 }
 
 func (p pull) reviews() (object, error) {
@@ -76,22 +76,22 @@ func (p pull) reviews() (object, error) {
 		if err != nil {
 			return nil, err
 		}
-		viewer = str(at(data, "viewer", "login"))
-		next := obj(at(data, "repository", "pullRequest"))
+		viewer = core.Str(core.At(data, "viewer", "login"))
+		next := core.Obj(core.At(data, "repository", "pullRequest"))
 		if pr != nil && (!reflect.DeepEqual(pr["headRefOid"], next["headRefOid"]) || !reflect.DeepEqual(pr["baseRefOid"], next["baseRefOid"])) {
 			return nil, errors.New("PR head changed. Reload review threads.")
 		}
 		pr = next
-		page := obj(pr["reviewThreads"])
-		nodes := array(page["nodes"])
-		more, ok := at(page, "pageInfo", "hasNextPage").(bool)
+		page := core.Obj(pr["reviewThreads"])
+		nodes := core.Array(page["nodes"])
+		more, ok := core.At(page, "pageInfo", "hasNextPage").(bool)
 		missing := errors.New("unexpected GraphQL response: missing viewer or reviewThreads")
-		if viewer == "" || str(pr["headRefOid"]) == "" || !slices.Contains([]string{"OPEN", "CLOSED", "MERGED"}, str(pr["state"])) || nodes == nil || !ok {
+		if viewer == "" || core.Str(pr["headRefOid"]) == "" || !slices.Contains([]string{"OPEN", "CLOSED", "MERGED"}, core.Str(pr["state"])) || nodes == nil || !ok {
 			return nil, missing
 		}
 		for _, node := range nodes {
-			row := obj(node)
-			if _, ok := row["isResolved"].(bool); !ok || str(row["id"]) == "" {
+			row := core.Obj(node)
+			if _, ok := row["isResolved"].(bool); !ok || core.Str(row["id"]) == "" {
 				return nil, missing
 			}
 			threads = append(threads, thread(row, viewer))
@@ -99,21 +99,21 @@ func (p pull) reviews() (object, error) {
 		if !more {
 			break
 		}
-		cursor = str(at(page, "pageInfo", "endCursor"))
+		cursor = core.Str(core.At(page, "pageInfo", "endCursor"))
 		if cursor == "" || seen[cursor] || len(seen) >= 39 {
 			return nil, errors.New("incomplete review pagination")
 		}
 		seen[cursor] = true
 	}
-	requests := at(pr, "reviewRequests", "totalCount")
-	reviews := array(at(pr, "reviews", "nodes"))
+	requests := core.At(pr, "reviewRequests", "totalCount")
+	reviews := core.Array(core.At(pr, "reviews", "nodes"))
 	decision, hasDecision := pr["reviewDecision"]
-	canProbe := pr["isCrossRepository"] == false && pr["mergeable"] == "MERGEABLE" && pr["mergeStateStatus"] == "CLEAN" && reviews != nil && number(requests, -1) == 0 && hasDecision && (decision == nil || decision == "APPROVED")
+	canProbe := pr["isCrossRepository"] == false && pr["mergeable"] == "MERGEABLE" && pr["mergeStateStatus"] == "CLEAN" && reviews != nil && core.Int(requests, -1) == 0 && hasDecision && (decision == nil || decision == "APPROVED")
 	return object{
-		"complete_reviews": at(pr, "reviews", "pageInfo", "hasPreviousPage") == false,
+		"complete_reviews": core.At(pr, "reviews", "pageInfo", "hasPreviousPage") == false,
 		"head_name":        pr["headRefName"], "base_name": pr["baseRefName"], "draft": pr["isDraft"],
 		"viewer": viewer, "state": pr["state"], "head": pr["headRefOid"], "mergeable": pr["mergeable"],
-		"author": at(pr, "author", "login"), "reviews": reviews, "threads": threads, "base": pr["baseRefOid"],
+		"author": core.At(pr, "author", "login"), "reviews": reviews, "threads": threads, "base": pr["baseRefOid"],
 		"merge_state": pr["mergeStateStatus"], "review_decision": decision, "review_requests": requests, "can_probe": canProbe,
 	}, nil
 }
@@ -170,9 +170,9 @@ func classify(state any) string {
 	}
 }
 func recordCheck(jobs map[checkKey]*job, node object) error {
-	kind := str(node["__typename"])
-	run := obj(at(node, "checkSuite", "workflowRun"))
-	workflow := str(at(run, "workflow", "name"))
+	kind := core.Str(node["__typename"])
+	run := core.Obj(core.At(node, "checkSuite", "workflowRun"))
+	workflow := core.Str(core.At(run, "workflow", "name"))
 	var name, state, link, started any
 	switch kind {
 	case "StatusContext":
@@ -185,11 +185,11 @@ func recordCheck(jobs map[checkKey]*job, node object) error {
 	default:
 		return errors.New("unknown check context type")
 	}
-	key := checkKey{kind, str(name), workflow, str(run["event"]), str(at(node, "checkSuite", "app", "id"))}
+	key := checkKey{kind, core.Str(name), workflow, core.Str(run["event"]), core.Str(core.At(node, "checkSuite", "app", "id"))}
 	if jobs[key] == nil {
 		jobs[key] = &job{}
 	}
-	jobs[key].add(str(started), object{"name": name, "state": state, "link": link, "workflow": workflow, "bucket": classify(state)})
+	jobs[key].add(core.Str(started), object{"name": name, "state": state, "link": link, "workflow": workflow, "bucket": classify(state)})
 	return nil
 }
 func (p pull) checks(head string) ([]object, error) {
@@ -201,31 +201,31 @@ func (p pull) checks(head string) ([]object, error) {
 		if err != nil {
 			return nil, err
 		}
-		commit := obj(at(data, "repository", "object"))
+		commit := core.Obj(core.At(data, "repository", "object"))
 		if head == "" || commit["oid"] != head {
 			return nil, errors.New("could not verify commit for CI checks")
 		}
 		if rollup, present := commit["statusCheckRollup"]; present && rollup == nil && cursor == "" {
 			break
 		}
-		page := obj(at(commit, "statusCheckRollup", "contexts"))
-		nodes := array(page["nodes"])
+		page := core.Obj(core.At(commit, "statusCheckRollup", "contexts"))
+		nodes := core.Array(page["nodes"])
 		if nodes == nil {
 			return nil, errors.New("missing check contexts")
 		}
 		for _, node := range nodes {
-			if err := recordCheck(jobs, obj(node)); err != nil {
+			if err := recordCheck(jobs, core.Obj(node)); err != nil {
 				return nil, err
 			}
 		}
-		more, ok := at(page, "pageInfo", "hasNextPage").(bool)
+		more, ok := core.At(page, "pageInfo", "hasNextPage").(bool)
 		if !ok {
 			return nil, errors.New("missing check pagination")
 		}
 		if !more {
 			break
 		}
-		cursor = str(at(page, "pageInfo", "endCursor"))
+		cursor = core.Str(core.At(page, "pageInfo", "endCursor"))
 		if cursor == "" || seen[cursor] {
 			return nil, errors.New("invalid check pagination cursor")
 		}
@@ -245,18 +245,18 @@ func (p pull) checks(head string) ([]object, error) {
 }
 
 func (p pull) manualTree(pr object) string {
-	base, head := str(pr["base"]), str(pr["head"])
+	base, head := core.Str(pr["base"]), core.Str(pr["head"])
 	if !shaPattern.MatchString(base) || !shaPattern.MatchString(head) {
 		return ""
 	}
 	data, err := p.query(manualQuery, "", "-f", "policy="+base+":.github/pr-watch.json", "-f", "base="+base+":.github/workflows", "-f", "head="+head+":.github/workflows")
-	repo := obj(data["repository"])
-	if err != nil || at(repo, "defaultBranchRef", "target", "oid") != base || at(repo, "policy", "isTruncated") != false {
+	repo := core.Obj(data["repository"])
+	if err != nil || core.At(repo, "defaultBranchRef", "target", "oid") != base || core.At(repo, "policy", "isTruncated") != false {
 		return ""
 	}
-	policy, err := core.DecodeJSON([]byte(str(at(repo, "policy", "text"))))
-	tree := str(obj(policy)["manual_pr_workflows_tree"])
-	if err != nil || len(obj(policy)) != 1 || !shaPattern.MatchString(tree) || at(repo, "base", "oid") != tree || at(repo, "head", "oid") != tree {
+	policy, err := core.DecodeJSON([]byte(core.Str(core.At(repo, "policy", "text"))))
+	tree := core.Str(core.Obj(policy)["manual_pr_workflows_tree"])
+	if err != nil || len(core.Obj(policy)) != 1 || !shaPattern.MatchString(tree) || core.At(repo, "base", "oid") != tree || core.At(repo, "head", "oid") != tree {
 		return ""
 	}
 	return tree

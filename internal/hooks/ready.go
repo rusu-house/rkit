@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"rkit/internal/agent"
 	"rkit/internal/config"
 	"rkit/internal/core"
 	"rkit/internal/shell"
@@ -28,7 +29,7 @@ func Doctor(_ string, args []string) int {
 			return 2
 		}
 		if selected := config.Orchestrator(local); selected["agent"] == "codex" {
-			model = str(selected["model"])
+			model = core.Str(selected["model"])
 		}
 	case len(args) == 2 && args[0] == "--model" && args[1] != "" && !strings.HasPrefix(args[1], "-"):
 		model = args[1]
@@ -68,7 +69,7 @@ func checkHooks(live bool, model string) int {
 		fmt.Fprintf(os.Stderr, "Codex hook check failed: %v. %s\n", err, advice)
 		return 2
 	}
-	home, err := codexHome()
+	home, err := agent.CodexHome()
 	if err != nil {
 		return fail(err, reinstall)
 	}
@@ -83,7 +84,7 @@ func checkHooks(live bool, model string) int {
 	if root := os.Getenv("HOME"); filepath.IsAbs(root) {
 		installed := core.InstalledBin(root)
 		if core.IsRkit(installed) {
-			binary = realPath(installed)
+			binary = core.RealPath(installed)
 		}
 	}
 	if _, err := exec.LookPath(binary); err != nil {
@@ -94,7 +95,7 @@ func checkHooks(live bool, model string) int {
 		return fail(err, reinstall)
 	}
 	err = config.CheckHookTrust(home, hooks, required, func(handler object) bool {
-		words, ok := shell.Words(str(handler["command"]))
+		words, ok := shell.Words(core.Str(handler["command"]))
 		if !ok || len(words) < 2 || words[1] != "codex-hook" || !samePath(words[0], binary) {
 			return false
 		}
@@ -139,7 +140,7 @@ func probe(binary, model string) error {
 		return err
 	}
 	defer os.RemoveAll(dir)
-	root := realPath(dir)
+	root := core.RealPath(dir)
 	receipts := filepath.Join(root, "receipts")
 	if err := os.Mkdir(receipts, 0700); err != nil {
 		return err
@@ -185,7 +186,7 @@ func verifyReceipts(dir, binary string, success bool) ([]string, error) {
 		if v["executable"] != binary {
 			return nil, errors.New("Hook ran from an unexpected binary")
 		}
-		sessions[str(v["session_id"])] = true
+		sessions[core.Str(v["session_id"])] = true
 		events = append(events, strings.TrimSuffix(entry.Name(), ".json"))
 	}
 	var absent []string

@@ -23,9 +23,9 @@ func newRun(t *testing.T) string {
 
 func TestInboxFollowsCurrentCoordinator(t *testing.T) {
 	t.Setenv("RKIT_RUN_DIR", "")
-	r := obj{"coordinator": obj{"session_id": "creator", "pane_id": "first"}}
-	w := obj{"coordinator_session": "dispatcher", "coordinator_pane": "second"}
-	s := obj{"worker": w}
+	r := object{"coordinator": object{"session_id": "creator", "pane_id": "first"}}
+	w := object{"coordinator_session": "dispatcher", "coordinator_pane": "second"}
+	s := object{"worker": w}
 	check := func(owner, pane, want string) {
 		t.Helper()
 		c := caller{side: "coordinator", owner: owner, pane: pane}
@@ -38,13 +38,13 @@ func TestInboxFollowsCurrentCoordinator(t *testing.T) {
 	check("dispatcher", "third", "dispatcher")
 	check("creator", "second", "")
 	check("other", "second", "")
-	r["trigger"] = obj{"session_origin": true}
+	r["trigger"] = object{"session_origin": true}
 	check("dispatcher", "second", "")
 	check("creator", "third", "creator")
 	delete(r, "trigger")
 	delete(w, "coordinator_session")
 	check("creator", "third", "creator")
-	delete(object(r["coordinator"]), "session_id")
+	delete(core.Obj(r["coordinator"]), "session_id")
 	check("creator", "third", "")
 	check("creator", "second", "second")
 }
@@ -79,11 +79,11 @@ func TestConcurrentRevisionAndInbox(t *testing.T) {
 		}(i)
 	}
 	wg.Wait()
-	s, err := status(dir)
+	s, err := Status(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(array(s["inbox_messages"])) != 5 || rev(s) != 1 {
+	if len(core.Array(s["inbox_messages"])) != 5 || rev(s) != 1 {
 		t.Fatalf("messages lost or repeated: %v", s)
 	}
 }
@@ -95,15 +95,15 @@ func TestAssessmentOwnershipAndRevision(t *testing.T) {
 		os.Unsetenv("RKIT_RUN_DIR")
 	}
 	dir := filepath.Join(t.TempDir(), "ledger", "goal")
-	subject := obj{"repository": "a/b", "head": strings.Repeat("a", 40), "base": strings.Repeat("b", 40), "policy": "p"}
-	plan := obj{"subject": subject, "goals": []string{"local"}}
-	trigger, _ := core.EncodeJSON(obj{"assessment": plan}, false)
+	subject := object{"repository": "a/b", "head": strings.Repeat("a", 40), "base": strings.Repeat("b", 40), "policy": "p"}
+	plan := object{"subject": subject, "goals": []string{"local"}}
+	trigger, _ := core.EncodeJSON(object{"assessment": plan}, false)
 	if _, err := Init(dir, options{"--run-id": {"goal"}, "--trigger-json": {string(trigger)}, "--session-id": {"owner"}}); err != nil {
 		t.Fatal(err)
 	}
 	evidence := filepath.Join(dir, "observations.json")
-	obs := obj{"check": "reproduction", "source": "test", "verdict": "fix", "at": "2026-01-01T00:00:00Z", "id": "bug"}
-	if err := core.AtomicJSON(evidence, []obj{{"subject": subject, "observations": []obj{obs}}}); err != nil {
+	obs := object{"check": "reproduction", "source": "test", "verdict": "fix", "at": "2026-01-01T00:00:00Z", "id": "bug"}
+	if err := core.AtomicJSON(evidence, []object{{"subject": subject, "observations": []object{obs}}}); err != nil {
 		t.Fatal(err)
 	}
 	o := options{"--run-dir": {dir}, "--expected-revision": {"0"}, "--evidence": {evidence}}
@@ -116,7 +116,7 @@ func TestAssessmentOwnershipAndRevision(t *testing.T) {
 		t.Fatal("accepted stale revision")
 	}
 	path := filepath.Join(dir, "assessment.json")
-	if regular(path) {
+	if core.IsFile(path) {
 		t.Fatal("failed assessment persisted")
 	}
 	o["--expected-revision"] = []string{"0"}
@@ -126,7 +126,7 @@ func TestAssessmentOwnershipAndRevision(t *testing.T) {
 		}
 	}
 	prior, err := core.Object(path)
-	if err != nil || len(array(prior["batches"])) != 1 {
+	if err != nil || len(core.Array(prior["batches"])) != 1 {
 		t.Fatalf("receipt: %v %v", prior, err)
 	}
 	if _, code, e := assess(options{"--run-dir": {dir}}); e != nil || code != 12 {
@@ -158,7 +158,7 @@ func TestRejectedChangesLeaveNoTrace(t *testing.T) {
 			if _, err := change("update", dir, options{"--state": {state}, "--actor": {"hook"}, "--worker-json": {`{"assignment_id":"original"}`}}); err != nil {
 				t.Fatal(err)
 			}
-			before, err := status(dir)
+			before, err := Status(dir)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -168,7 +168,7 @@ func TestRejectedChangesLeaveNoTrace(t *testing.T) {
 				if _, err := change(cmd, dir, o); err == nil {
 					t.Fatalf("accepted %s %v", cmd, o)
 				}
-				after, err := status(dir)
+				after, err := Status(dir)
 				if err != nil || !reflect.DeepEqual(before, after) || !reflect.DeepEqual(log, events(dir)) {
 					t.Fatalf("%s changed status or events after refusal: %v", cmd, err)
 				}
@@ -192,22 +192,22 @@ func TestRejectedChangesLeaveNoTrace(t *testing.T) {
 
 func TestOlderCheckCannotOverwriteNewerFailure(t *testing.T) {
 	dir := newRun(t)
-	r, err := readRun(dir)
+	r, err := Spec(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	start := func() obj {
+	start := func() object {
 		t.Helper()
-		result, err := recordCheck(dir, r, "test", obj{"state": "running", "fingerprint": "snapshot"}, 0)
+		result, err := recordCheck(dir, r, "test", object{"state": "running", "fingerprint": "snapshot"}, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return result
 	}
 	first, second := start(), start()
-	finish := func(record obj, state string, code int) error {
+	finish := func(record object, state string, code int) error {
 		record["state"], record["exit_code"] = state, code
-		_, err := recordCheck(dir, r, "test", record, number(record["started_revision"], -1))
+		_, err := recordCheck(dir, r, "test", record, core.Int(record["started_revision"], -1))
 		return err
 	}
 	if err := finish(second, "failed", 1); err != nil {
@@ -216,8 +216,8 @@ func TestOlderCheckCannotOverwriteNewerFailure(t *testing.T) {
 	if err := finish(first, "passed", 0); !errors.Is(err, ErrRevisionChanged) {
 		t.Fatalf("late completion: %v", err)
 	}
-	s, err := status(dir)
-	if err != nil || object(object(s["verification"])["test"])["state"] != "failed" {
+	s, err := Status(dir)
+	if err != nil || core.Obj(core.Obj(s["verification"])["test"])["state"] != "failed" {
 		t.Fatalf("%v %v", s, err)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"rkit/internal/core"
 	"strings"
 	"testing"
 )
@@ -74,11 +75,11 @@ func TestLocalAdvice(t *testing.T) {
 	conf := " --issue compatibility"
 
 	cmd(false, "approve"+conf+" --failure legacy")
-	cmd(true, "retro"+conf+" --candidate "+digest("review/first")+" --task-id task-private --evidence test")
+	cmd(true, "retro"+conf+" --candidate "+core.Digest("review/first")+" --task-id task-private --evidence test")
 
-	cmd(true, "retro"+conf+" --candidate "+digest("review/second")+" --task-id task-private --evidence history")
-	cmd(false, "retro"+conf+" --candidate "+digest("review/second")+" --task-id other --evidence history")
-	cmd(false, "retro"+conf+" --candidate "+digest("unknown")+" --task-id task-private --evidence test")
+	cmd(true, "retro"+conf+" --candidate "+core.Digest("review/second")+" --task-id task-private --evidence history")
+	cmd(false, "retro"+conf+" --candidate "+core.Digest("review/second")+" --task-id other --evidence history")
+	cmd(false, "retro"+conf+" --candidate "+core.Digest("unknown")+" --task-id task-private --evidence test")
 	cmd(false, "approve"+conf+" --path ../source")
 	cmd(false, "approve"+conf+" --personal --failure test")
 	cmd(false, "observe"+conf+" --task-id task-private --outcome pass")

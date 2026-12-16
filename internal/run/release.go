@@ -15,35 +15,35 @@ import (
 	"time"
 )
 
-func ContextIdentity(s obj) (obj, error) {
+func ContextIdentity(s object) (object, error) {
 	invalid := errors.New("Cannot verify current worker identity")
-	w, identity := object(s["worker"]), obj{}
+	w, identity := core.Obj(s["worker"]), object{}
 	for _, k := range []string{"name", "kind", "pane_id", "assignment_id", "coordinator_pane"} {
-		if !truth(w[k]) {
+		if !core.Truth(w[k]) {
 			return nil, invalid
 		}
 		identity[k] = w[k]
 	}
 	a, _ := s["attempt"].(json.Number)
 	r, _ := s["revision"].(json.Number)
-	if _, err := r.Int64(); err != nil || number(a, 0) < 1 {
+	if _, err := r.Int64(); err != nil || core.Int(a, 0) < 1 {
 		return nil, invalid
 	}
 	id := w["terminal_id"]
-	if !truth(id) {
-		id = object(w["preview_binding"])["terminal_id"]
+	if !core.Truth(id) {
+		id = core.Obj(w["preview_binding"])["terminal_id"]
 	}
-	if str(id) != "" {
+	if core.Str(id) != "" {
 		identity["terminal_id"] = id
 	}
-	return obj{"attempt": s["attempt"], "worker": identity, "worker_session": s["worker_session"]}, nil
+	return object{"attempt": s["attempt"], "worker": identity, "worker_session": s["worker_session"]}, nil
 }
 
 var prURL = regexp.MustCompile(`^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[1-9][0-9]*$`)
 
-func release(dir string, o options) (obj, error) {
-	dir = Resolve(core.ExpandHome(dir))
-	before, err := status(dir)
+func release(dir string, o options) (object, error) {
+	dir = core.RealPath(core.ExpandHome(dir))
+	before, err := Status(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -51,7 +51,7 @@ func release(dir string, o options) (obj, error) {
 	if err != nil {
 		return nil, err
 	}
-	if before["state"] != "completed" || rev(before) != o.number("--expected-revision", 0) || object(before["worker"])["assignment_id"] != o.text("--expected-assignment") {
+	if before["state"] != "completed" || rev(before) != o.number("--expected-revision", 0) || core.Obj(before["worker"])["assignment_id"] != o.text("--expected-assignment") {
 		return nil, errors.New("Completion state, revision, or assignment changed")
 	}
 	reason, url := o.text("--reason"), o.text("--pr-url")
@@ -69,8 +69,8 @@ func release(dir string, o options) (obj, error) {
 		command.WaitDelay = time.Second
 		data, e := command.Output()
 		evidence, err = core.DecodeJSON(data)
-		state := object(evidence)["state"]
-		if e != nil || err != nil || object(evidence)["url"] != url || (state != "MERGED" && state != "CLOSED") {
+		state := core.Obj(evidence)["state"]
+		if e != nil || err != nil || core.Obj(evidence)["url"] != url || (state != "MERGED" && state != "CLOSED") {
 			return nil, errors.New("Cannot verify PR closure. Context retained.")
 		}
 		reason = fmt.Sprintf("PR %v: %s", state, url)
@@ -87,11 +87,11 @@ func release(dir string, o options) (obj, error) {
 		return nil, err
 	}
 	defer guard.Close()
-	s, err := status(dir)
+	s, err := Status(dir)
 	if err != nil {
 		return nil, err
 	}
-	r, err := readRun(dir)
+	r, err := Spec(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +99,7 @@ func release(dir string, o options) (obj, error) {
 		return nil, errors.New("Session changed during verification. Context retained.")
 	}
 	s["revision"] = rev(s) + 1
-	released := obj{"version": 1, "revision": rev(s), "identity": identity, "reason": clean(reason), "released_at": core.Timestamp(), "actor": "coordinator", "pr": evidence}
+	released := object{"version": 1, "revision": rev(s), "identity": identity, "reason": clean(reason), "released_at": core.Timestamp(), "actor": "coordinator", "pr": evidence}
 	s["context_release"] = released
 	if err := save(dir, s); err != nil {
 		return nil, err
@@ -111,8 +111,8 @@ func release(dir string, o options) (obj, error) {
 }
 
 // Unchanged ignores observations that do not change the assignment or work.
-func Unchanged(before, after obj) bool {
-	work := func(s obj) obj {
+func Unchanged(before, after object) bool {
+	work := func(s object) object {
 		copy := maps.Clone(s)
 		delete(copy, "stalled")
 		delete(copy, "coordinator_seen")

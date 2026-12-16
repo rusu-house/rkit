@@ -14,9 +14,6 @@ import (
 
 type object = map[string]any
 
-func str(v any) string { s, _ := v.(string); return s }
-func obj(v any) object { o, _ := v.(object); return o }
-
 const reads = "read search get list query find fetch lookup describe view history"
 const writes = "send create update delete write post add remove set edit insert append upsert put replace rename submit publish upload apply approve reject revoke cancel kill execute exec invoke restart reopen rerun purge truncate flush refresh revert restore mark forward respond reset toggle enable disable assign resolve dismiss confirm accept decline subscribe react move copy save join leave connect disconnect drop press click fill navigate drag evaluate ask generate unlock pay buy register clear untrash unlabel unmark unpin unsubscribe uninstall"
 const either = "label share comment commit order type store pin star book call transfer schedule reply archive import lock sync start stop close open vote install transition trash resume invite change push run patch merge trigger deploy grant"
@@ -42,9 +39,9 @@ func Run(name string, argv []string) int {
 		return 2
 	}
 	if name == "worker-write-gate" {
-		return writeGate(obj(event), argv)
+		return writeGate(core.Obj(event), argv)
 	}
-	return readGate(obj(event), argv)
+	return readGate(core.Obj(event), argv)
 }
 
 func decision(action, reason string) {
@@ -62,11 +59,11 @@ func denied(gate, rule, target, reason string) {
 }
 
 func readGate(event object, servers []string) int {
-	tool := str(event["tool_name"])
+	tool := core.Str(event["tool_name"])
 	if !strings.HasPrefix(tool, "mcp__") {
 		return 0
 	}
-	if admits(tool, obj(event["mcp_server"]), servers) {
+	if admits(tool, core.Obj(event["mcp_server"]), servers) {
 		decision("allow", "read tool of an MCP server registered for workers")
 	} else {
 		denied("mcp-read-gate", "not-a-registered-read", tool, refusal)
@@ -79,7 +76,7 @@ func admits(tool string, server object, servers []string) bool {
 	if own {
 		servers = servers[1:]
 	}
-	name := str(server["name"])
+	name := core.Str(server["name"])
 	if name == "rkit" {
 		return own && server["source"] == "dynamic" && (tool == "mcp__rkit__gh_read" || tool == "mcp__rkit__container_run")
 	}
@@ -154,7 +151,7 @@ func writeGate(event object, argv []string) int {
 		return 2
 	}
 	roots := argv[1:]
-	target := str(obj(event["tool_input"])[field])
+	target := core.Str(core.Obj(event["tool_input"])[field])
 	if inside(target, roots) || inside(target, []string{scratchpad(argv[0], event)}) {
 		return 0
 	}
@@ -168,8 +165,8 @@ func writeGate(event object, argv []string) int {
 }
 
 func scratchpad(root string, event object) string {
-	session := str(event["session_id"])
-	dir, _ := filepath.Split(str(event["transcript_path"]))
+	session := core.Str(event["session_id"])
+	dir, _ := filepath.Split(core.Str(event["transcript_path"]))
 	_, project := filepath.Split(strings.TrimRight(dir, "/"))
 	for _, part := range []string{session, project} {
 		if part == "" || part == "." || part == ".." || strings.Contains(part, "/") {

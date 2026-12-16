@@ -19,7 +19,7 @@ var (
 	ErrCoordinationWorker = errors.New("Coordination sessions cannot own worker leases or attempts")
 )
 
-func change(cmd, dir string, o options) (obj, error) {
+func change(cmd, dir string, o options) (object, error) {
 	var worker any
 	var err error
 	if o.text("--worker-json") != "" || cmd == "set-worker" {
@@ -37,10 +37,10 @@ func change(cmd, dir string, o options) (obj, error) {
 
 // Terminal coordination changes take the ledger lock before the run lock.
 // Child writers must drop their run lock before reconciling their parent.
-func changeLocked(cmd, dir string, o options, worker any) (obj, error) {
+func changeLocked(cmd, dir string, o options, worker any) (object, error) {
 	target := o.text("--state")
 	if cmd == "update" || cmd == "checkpoint" {
-		r, err := readRun(dir)
+		r, err := Spec(dir)
 		if err != nil {
 			return nil, err
 		}
@@ -57,7 +57,7 @@ func changeLocked(cmd, dir string, o options, worker any) (obj, error) {
 		return nil, err
 	}
 	defer guard.Close()
-	r, err := readRun(dir)
+	r, err := Spec(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -69,7 +69,7 @@ func changeLocked(cmd, dir string, o options, worker any) (obj, error) {
 			return nil, errors.New("coordination sessions cannot be assigned to a worker")
 		}
 	}
-	s, err := status(dir)
+	s, err := Status(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -97,13 +97,13 @@ func changeLocked(cmd, dir string, o options, worker any) (obj, error) {
 	return s, err
 }
 
-func setWorker(dir string, s obj, actor string, worker any, replace bool) error {
-	before := object(s["worker"])
+func setWorker(dir string, s object, actor string, worker any, replace bool) error {
+	before := core.Obj(s["worker"])
 	if Terminal(s["state"]) {
-		return fmt.Errorf("terminal session cannot be assigned to %s", str(object(worker)["name"]))
+		return fmt.Errorf("terminal session cannot be assigned to %s", core.Str(core.Obj(worker)["name"]))
 	}
-	if truth(before["assignment_id"]) && !reflect.DeepEqual(before["assignment_id"], object(worker)["assignment_id"]) && !replace {
-		return fmt.Errorf("Session assigned to %s (%s). Use --replace to take over.", str(before["name"]), str(before["assignment_id"]))
+	if core.Truth(before["assignment_id"]) && !reflect.DeepEqual(before["assignment_id"], core.Obj(worker)["assignment_id"]) && !replace {
+		return fmt.Errorf("Session assigned to %s (%s). Use --replace to take over.", core.Str(before["name"]), core.Str(before["assignment_id"]))
 	}
 	if !reflect.DeepEqual(nullable(s["worker"]), worker) {
 		delete(s, "context_release")
@@ -113,10 +113,10 @@ func setWorker(dir string, s obj, actor string, worker any, replace bool) error 
 	if err := save(dir, s); err != nil {
 		return err
 	}
-	return event(dir, "worker.dispatch", actor, obj{"state": s["state"], "worker": worker, "revision": rev(s)})
+	return event(dir, "worker.dispatch", actor, object{"state": s["state"], "worker": worker, "revision": rev(s)})
 }
 
-func lease(s obj, owner, actor string, now time.Time, seconds int64) error {
+func lease(s object, owner, actor string, now time.Time, seconds int64) error {
 	if seconds > 8300000000000 || seconds < -8400000000000 {
 		return errors.New("Lease duration out of range")
 	}
@@ -125,16 +125,16 @@ func lease(s obj, owner, actor string, now time.Time, seconds int64) error {
 		return errors.New("Lease duration out of range")
 	}
 	if owner != actor {
-		s["lease_generation"] = number(s["lease_generation"], 0) + 1
+		s["lease_generation"] = core.Int(s["lease_generation"], 0) + 1
 	}
 	s["lease_owner"], s["lease_expires_at"] = actor, stamp(expiry)
 	return nil
 }
-func heartbeat(dir string, s obj, actor string, seconds int64) error {
+func heartbeat(dir string, s object, actor string, seconds int64) error {
 	if Terminal(s["state"]) {
 		return nil
 	}
-	owner := str(s["lease_owner"])
+	owner := core.Str(s["lease_owner"])
 	if owner != "" && owner != actor {
 		return fmt.Errorf("session lease is owned by %s", owner)
 	}
@@ -143,14 +143,14 @@ func heartbeat(dir string, s obj, actor string, seconds int64) error {
 		return err
 	}
 	s["actor"], s["updated_at"], s["heartbeat_at"] = actor, stamp(now), stamp(now)
-	switch object(s["stalled"])["kind"] {
+	switch core.Obj(s["stalled"])["kind"] {
 	case "silent", "unattended":
 		return saveSettled(dir, s, actor)
 	}
 	return save(dir, s)
 }
 
-func transition(dir string, r, s obj, o options, worker any, outcome obj) error {
+func transition(dir string, r, s object, o options, worker any, outcome object) error {
 	target, actor := o.text("--state"), o.text("--actor")
 	seconds, increment := o.number("--lease-seconds", 0), o.has("--increment-attempt")
 	if mode(r) == "coordination" {
@@ -181,8 +181,8 @@ func transition(dir string, r, s obj, o options, worker any, outcome obj) error 
 	}
 	now := time.Now()
 	at := stamp(now)
-	owner := str(s["lease_owner"])
-	if truth(s["lease_expires_at"]) {
+	owner := core.Str(s["lease_owner"])
+	if core.Truth(s["lease_expires_at"]) {
 		until := ParseTime(s["lease_expires_at"])
 		if until.IsZero() {
 			return errors.New("Cannot parse lease expiry")
@@ -197,10 +197,10 @@ func transition(dir string, r, s obj, o options, worker any, outcome obj) error 
 			return err
 		}
 	}
-	var archived obj
+	var archived object
 	if increment {
 		next := attempt(s) + 1
-		if next > number(object(r["retry_policy"])["max_attempts"], next) {
+		if next > core.Int(core.Obj(r["retry_policy"])["max_attempts"], next) {
 			return ErrRetryLimit
 		}
 		entry, err := archive(dir, s, at)
@@ -209,14 +209,14 @@ func transition(dir string, r, s obj, o options, worker any, outcome obj) error 
 		}
 		if entry != nil {
 			listed := false
-			for _, a := range array(s["attempts"]) {
-				if number(object(a)["attempt"], -1) == number(entry["attempt"], -1) {
+			for _, a := range core.Array(s["attempts"]) {
+				if core.Int(core.Obj(a)["attempt"], -1) == core.Int(entry["attempt"], -1) {
 					listed = true
 					break
 				}
 			}
 			if !listed {
-				s["attempts"] = append(array(s["attempts"]), entry)
+				s["attempts"] = append(core.Array(s["attempts"]), entry)
 				archived = entry
 			}
 		}
@@ -239,18 +239,18 @@ func transition(dir string, r, s obj, o options, worker any, outcome obj) error 
 		return err
 	}
 	if archived != nil {
-		if err := event(dir, "attempt.archived", actor, obj{"attempt": archived["attempt"], "state": archived["state"], "report": truth(archived["report"]), "revision": rev(s)}); err != nil {
+		if err := event(dir, "attempt.archived", actor, object{"attempt": archived["attempt"], "state": archived["state"], "report": core.Truth(archived["report"]), "revision": rev(s)}); err != nil {
 			return err
 		}
 	}
 	return transitionEvent(dir, s, "")
 }
-func transitionEvent(dir string, s obj, blocker string) error {
-	fields := obj{"state": s["state"], "summary": s["summary"], "next_action": s["next_action"], "attempt": s["attempt"], "revision": rev(s)}
+func transitionEvent(dir string, s object, blocker string) error {
+	fields := object{"state": s["state"], "summary": s["summary"], "next_action": s["next_action"], "attempt": s["attempt"], "revision": rev(s)}
 	if s["state"] == "completed" && s["observation"] != nil {
 		fields["observation"] = s["observation"]
 	}
-	if outcome := object(s["outcome"]); outcome != nil {
+	if outcome := core.Obj(s["outcome"]); outcome != nil {
 		fields["outcome"] = outcome["value"]
 		fields["outcome_complete"] = outcome["complete"]
 		fields["outcome_prompted"] = reflect.DeepEqual(s["outcome_prompted"], outcome["key"])
@@ -259,17 +259,17 @@ func transitionEvent(dir string, s obj, blocker string) error {
 	if blocker != "" {
 		fields["blocker"] = core.Sanitize(blocker, 1500)
 	}
-	return event(dir, "run.transition", str(s["actor"]), fields)
+	return event(dir, "run.transition", core.Str(s["actor"]), fields)
 }
 
-func archive(dir string, s obj, at string) (obj, error) {
+func archive(dir string, s object, at string) (object, error) {
 	n := attempt(s)
 	if n < 1 {
 		return nil, nil
 	}
 	dest := filepath.Join(dir, "attempts", strconv.FormatInt(n, 10))
 	outcome := filepath.Join(dest, "outcome.json")
-	if regular(outcome) {
+	if core.IsFile(outcome) {
 		return core.Object(outcome)
 	}
 	for _, d := range []string{filepath.Dir(dest), dest} {
@@ -278,12 +278,12 @@ func archive(dir string, s obj, at string) (obj, error) {
 		}
 	}
 	archived := filepath.Join(dest, "report.md")
-	if current := filepath.Join(dir, "report.md"); regular(current) {
+	if current := filepath.Join(dir, "report.md"); core.IsFile(current) {
 		if err := os.Rename(current, archived); err != nil {
 			return nil, err
 		}
 	}
-	if path := filepath.Join(dir, "progress.md"); regular(path) {
+	if path := filepath.Join(dir, "progress.md"); core.IsFile(path) {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return nil, err
@@ -296,14 +296,14 @@ func archive(dir string, s obj, at string) (obj, error) {
 		}
 	}
 	var report any
-	if regular(archived) {
+	if core.IsFile(archived) {
 		report = archived
 	}
-	worker := obj{}
+	worker := object{}
 	for _, k := range []string{"name", "kind", "model", "role", "profile", "pane_id"} {
-		worker[k] = object(s["worker"])[k]
+		worker[k] = core.Obj(s["worker"])[k]
 	}
-	entry := obj{"attempt": n, "worker": worker, "actor": s["actor"], "state": s["state"], "summary": s["summary"], "next_action": s["next_action"], "report": report, "ended_at": at}
+	entry := object{"attempt": n, "worker": worker, "actor": s["actor"], "state": s["state"], "summary": s["summary"], "next_action": s["next_action"], "report": report, "ended_at": at}
 	return entry, core.AtomicJSON(outcome, entry)
 }
 
