@@ -3,11 +3,13 @@ package pr
 import (
 	"os"
 	"path/filepath"
+	"rkit/internal/core"
 	"strings"
 	"testing"
 )
 
-func TestShipBranchOnly(t *testing.T) {
+func isolateGit(t *testing.T) {
+	t.Helper()
 	for _, pair := range os.Environ() {
 		key, _, _ := strings.Cut(pair, "=")
 		if strings.HasPrefix(key, "GIT_") {
@@ -18,6 +20,10 @@ func TestShipBranchOnly(t *testing.T) {
 	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+}
+
+func TestShipBranchOnly(t *testing.T) {
+	isolateGit(t)
 	root := t.TempDir()
 	remote := filepath.Join(root, "remote.git")
 	run := func(args ...string) string {
@@ -42,6 +48,118 @@ func TestShipBranchOnly(t *testing.T) {
 	}
 	if got := run("ls-remote", "--refs", "origin"); got != s.head+"\trefs/heads/feature" {
 		t.Fatal(got)
+	}
+}
+
+func TestShipLocksOneWorktree(t *testing.T) {
+	isolateGit(t)
+	root := t.TempDir()
+	other := filepath.Join(t.TempDir(), "other")
+	for _, args := range [][]string{
+		{"init", "-q", "--template=", "-b", "feature"},
+		{"-c", "user.name=test", "-c", "user.email=test@example.org", "commit", "--allow-empty", "-qm", "base"},
+		{"worktree", "add", "-qb", "other", other},
+	} {
+		if _, err := gitText(root, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, err := lockWorktree(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lockWorktree(root); err == nil || !strings.Contains(err.Error(), "Another pr ship is running in "+root) {
+		t.Fatal(err)
+	}
+	second, err := lockWorktree(other)
+	if err != nil {
+		t.Fatal("blocked another worktree:", err)
+	}
+	second.Close()
+	first.Close()
+	again, err := lockWorktree(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again.Close()
+}
+
+func TestShipRefusesMovedMain(t *testing.T) {
+	isolateGit(t)
+	dir := t.TempDir()
+	remote, root := filepath.Join(dir, "remote.git"), filepath.Join(dir, "work")
+	run := func(args ...string) string {
+		t.Helper()
+		out, err := gitText(root, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	// Serve the GitHub URL from a local repository instead of the network.
+	t.Setenv("GIT_ALLOW_PROTOCOL", "file:ssh")
+	ssh := filepath.Join(dir, "ssh")
+	if err := os.WriteFile(ssh, []byte("#!/bin/sh\nexec git upload-pack '"+remote+"'\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	run("init", "-q", "--template=", "-b", "feature")
+	run("init", "-q", "--bare", "--template=", remote)
+	run("config", "user.name", "test")
+	run("config", "user.email", "test@example.org")
+	run("config", "core.sshCommand", "'"+ssh+"'")
+	run("commit", "--allow-empty", "-qm", "base")
+	base := run("rev-parse", "HEAD")
+	run("commit", "--allow-empty", "-qm", "merged by another run")
+	run("remote", "add", "origin", "git@github.com:example/project.git")
+	run("push", "-q", remote, "HEAD:refs/heads/main")
+	run("reset", "-q", "--hard", base)
+	run("commit", "--allow-empty", "-qm", "change")
+	run("update-ref", "refs/remotes/origin/main", base)
+
+	calls := filepath.Join(dir, "calls")
+	gh := "#!/bin/sh\necho \"$*\" >> '" + calls + "'\n"
+	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(gh), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	linked := filepath.Join(dir, "linked")
+	run("switch", "-qc", "other")
+	run("worktree", "add", "-q", linked, "feature")
+	l, err := preflight(linked, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := shipment{landing: l, base: base, repo: "example/project"}
+	lock, err := core.Lock(filepath.Join(root, ".git", "rkit-merge.lock"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if merged, err := s.mergeNow(pull{number: "1"}); merged || err != nil {
+		t.Fatal("did not yield to another merge:", merged, err)
+	}
+	lock.Close()
+	run("config", "core.hooksPath", dir)
+	hook := "#!/bin/sh\n[ \"$1\" != prepared ] || sleep 0.2\n"
+	if err := os.WriteFile(filepath.Join(dir, "reference-transaction"), []byte(hook), 0700); err != nil {
+		t.Fatal(err)
+	}
+	fetched := make(chan error, 2)
+	for range 2 {
+		go func() { fetched <- s.fetchMain() }()
+	}
+	for range 2 {
+		if err := <-fetched; err != nil {
+			t.Fatal("two runs fetched main at the same time:", err)
+		}
+	}
+	if _, err := s.mergeNow(pull{number: "1"}); err == nil || !strings.Contains(err.Error(), "Branch or base changed") {
+		t.Fatal("expected a refusal because main moved:", err)
+	}
+	if _, err := os.Stat(calls); !os.IsNotExist(err) {
+		t.Fatal("called gh after main moved")
 	}
 }
 
