@@ -3,6 +3,7 @@ package core
 import (
 	"os"
 	"os/exec"
+	"slices"
 	"syscall"
 )
 
@@ -18,9 +19,18 @@ func KillTreeOnCancel(cmd *exec.Cmd) {
 }
 
 func killTree(root int) error {
+	_ = syscall.Kill(-root, syscall.SIGSTOP)
 	tree := []int{root}
-	for i := 0; i < len(tree); i++ {
-		tree = append(tree, children(tree[i])...)
+	for grown := true; grown; {
+		grown = false
+		for i := 0; i < len(tree); i++ {
+			for _, child := range children(tree[i]) {
+				if !slices.Contains(tree, child) && syscall.Kill(child, syscall.SIGSTOP) == nil {
+					tree = append(tree, child)
+					grown = true
+				}
+			}
+		}
 	}
 	err := syscall.Kill(-root, syscall.SIGKILL)
 	for _, pid := range tree[1:] {

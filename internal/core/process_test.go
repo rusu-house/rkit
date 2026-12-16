@@ -15,7 +15,7 @@ import (
 func TestKillTreeOnCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "bash", "-c", "set -m; sleep 60 & echo $!; wait")
+	cmd := exec.CommandContext(ctx, "bash", "-c", "set -m; bash -c 'set -m; for i in {1..300}; do sleep 10 & echo $!; done; wait' & wait")
 	KillTreeOnCancel(cmd)
 	out, err := cmd.StdoutPipe()
 	if err != nil {
@@ -41,6 +41,11 @@ func TestKillTreeOnCancel(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = outsider.Process.Kill() })
+	for range 99 {
+		if _, err := reader.ReadString('\n'); err != nil {
+			t.Fatal(err)
+		}
+	}
 	cancel()
 	closed := make(chan struct{})
 	go func() {
