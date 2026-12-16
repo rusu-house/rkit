@@ -157,11 +157,8 @@ func (h workerHook) notice(kind, key, body string) error {
 func (h workerHook) lifecycle(s object) int {
 	w := core.Obj(s["worker"])
 	hook := core.Str(h.data["hook_event_name"])
-	channelKey := agent.Lookup(core.Str(w["kind"])).ChannelKey
-	if slices.Contains([]string{"SessionStart", "SessionEnd", "UserPromptSubmit"}, hook) && h.session != "" && w["assignment_id"] == h.assignment && w["pane_id"] == h.pane && channelKey != "" && core.Truth(core.Obj(w["routing"])[channelKey]) {
-		if worker.Observe(h.dir, h.assignment, h.session, hook == "SessionEnd") != nil {
-			return 0
-		}
+	if h.channelOpen(w, hook) && worker.Observe(h.dir, h.assignment, h.session, hook == "SessionEnd") != nil {
+		return 0
 	}
 	inboxCLI := shell.Quote(core.Executable()) + " inbox " + shell.Quote(core.RealPath(h.dir))
 	switch hook {
@@ -200,23 +197,31 @@ func (h workerHook) lifecycle(s object) int {
 		}
 	case "PostToolUse", "PostToolUseFailure":
 		_ = h.pulse()
-	case "PreCompact":
+	case "PreCompact", "PostCompact":
 		if h.pulse() == nil {
-			_ = h.withStatus(func(s object) error {
-				if Terminal(s["state"]) {
-					return nil
-				}
-				return event(h.dir, "context.compacting", h.actor, object{"state": s["state"], "revision": rev(s)})
-			})
-		}
-	case "PostCompact":
-		if h.pulse() == nil {
-			text := "Context was compacted. Re-read " + h.dir + "/run.json, status.json, progress.md, and the tail of events.jsonl before continuing."
-			data, _ := core.EncodeJSON(object{"systemMessage": text}, false)
-			_, _ = os.Stdout.Write(data)
+			h.compacted(hook == "PreCompact")
 		}
 	}
 	return 0
+}
+
+func (h workerHook) channelOpen(w object, hook string) bool {
+	key := agent.Lookup(core.Str(w["kind"])).ChannelKey
+	return key != "" && core.Truth(core.Obj(w["routing"])[key]) && slices.Contains([]string{"SessionStart", "SessionEnd", "UserPromptSubmit"}, hook) &&
+		h.session != "" && w["assignment_id"] == h.assignment && w["pane_id"] == h.pane
+}
+
+func (h workerHook) compacted(before bool) {
+	if before {
+		_ = h.withStatus(func(s object) error {
+			if Terminal(s["state"]) {
+				return nil
+			}
+			return event(h.dir, "context.compacting", h.actor, object{"state": s["state"], "revision": rev(s)})
+		})
+		return
+	}
+	_ = core.PrintJSON(object{"systemMessage": "Context was compacted. Re-read " + h.dir + "/run.json, status.json, progress.md, and the tail of events.jsonl before continuing."}, false)
 }
 
 func (h workerHook) question(inboxCLI string) int {

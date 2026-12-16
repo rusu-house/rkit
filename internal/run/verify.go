@@ -246,19 +246,9 @@ func runCheck(dir string, r object, key string, argv []string, resume bool) (int
 	if resume && currentPass(r, s, key, before) {
 		return 0, nil
 	}
-	kind := core.Str(core.Obj(r["proofs"])[key])
-	baseline := core.Obj(core.Obj(s["baselines"])[key])
-	if comparison(kind) && (baseline == nil || baseline["fingerprint"] != r["original"] || before == r["original"]) {
-		return 1, errors.New("Capture the original baseline and change the worktree before verification")
-	}
-	pending := object{"state": "running", "fingerprint": before}
-	if comparison(kind) {
-		pending["proof"] = kind
-		pending["original"] = r["original"]
-	}
-	previous := core.Obj(core.Obj(s["verification"])[key])
-	if resume && (previous["state"] == "failed" || previous["state"] == "running") {
-		pending["retry"] = true
+	pending, err := pendingCheck(r, s, key, before, resume)
+	if err != nil {
+		return 1, err
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	if projectCommand(r, key) {
@@ -266,7 +256,8 @@ func runCheck(dir string, r object, key string, argv []string, resume bool) (int
 	}
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	capture := newOutput()
-	if kind == "equivalent" {
+	equivalent := pending["proof"] == "equivalent"
+	if equivalent {
 		cmd.Stdout = capture
 	}
 	pending["program"] = programID(cmd)
@@ -279,33 +270,50 @@ func runCheck(dir string, r object, key string, argv []string, resume bool) (int
 	record["launched"] = cmd.ProcessState != nil
 	record["duration_ms"] = time.Since(start).Milliseconds()
 	code := cmd.ProcessState.ExitCode()
-	after, err := checkSnapshot(r)
 	record["exit_code"], record["state"] = code, "failed"
-	if err == nil && after != before {
-		err = errors.New("Worktree changed during verification. Run the check again")
-	}
-	if kind == "equivalent" {
+	if equivalent {
 		record["sha256"] = capture.sum()
 	}
-	if err == nil && runErr == nil && kind == "equivalent" && (capture.n == 0 || baseline["sha256"] != capture.sum()) {
+	after, err := checkSnapshot(r)
+	baseline := core.Obj(core.Obj(s["baselines"])[key])
+	switch {
+	case err != nil:
+	case after != before:
+		err = errors.New("Worktree changed during verification. Run the check again")
+	case runErr != nil:
+	case equivalent && (capture.n == 0 || baseline["sha256"] != capture.sum()):
 		err = errors.New("Output differs from the baseline or is empty")
-	}
-	if err == nil && runErr == nil {
+	default:
 		record["state"] = "passed"
 	}
 	if _, saveErr := recordCheck(dir, r, key, record, core.Int(record["started_revision"], -1)); saveErr != nil {
 		return 1, saveErr
 	}
-	if code > 0 {
+	switch {
+	case code > 0:
 		return code, nil
-	}
-	if err != nil {
+	case err != nil:
 		return 1, err
-	}
-	if code < 0 {
+	case code < 0:
 		return 1, runErr
 	}
 	return code, nil
+}
+
+func pendingCheck(r, s object, key, snapshot string, resume bool) (object, error) {
+	pending := object{"state": "running", "fingerprint": snapshot}
+	if kind := core.Str(core.Obj(r["proofs"])[key]); comparison(kind) {
+		baseline := core.Obj(core.Obj(s["baselines"])[key])
+		if baseline == nil || baseline["fingerprint"] != r["original"] || snapshot == r["original"] {
+			return nil, errors.New("Capture the original baseline and change the worktree before verification")
+		}
+		pending["proof"], pending["original"] = kind, r["original"]
+	}
+	previous := core.Obj(core.Obj(s["verification"])[key])
+	if resume && (previous["state"] == "failed" || previous["state"] == "running") {
+		pending["retry"] = true
+	}
+	return pending, nil
 }
 
 func recordCheck(dir string, r object, key string, record object, started int64) (object, error) {

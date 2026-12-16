@@ -77,33 +77,10 @@ func Init(dir string, o options) (bool, error) {
 }
 
 func initRecord(dir string, o options, policy object) (bool, error) {
-	trigger, err := core.DecodeJSON([]byte(o.get("--trigger-json", "{}")))
+	trigger, cwd, err := validateInit(dir, o)
 	if err != nil {
 		return false, err
 	}
-	if plan, ok := core.Obj(trigger)["assessment"]; ok {
-		if err := validatePlan(core.Obj(plan)); err != nil {
-			return false, err
-		}
-		if strings.TrimSpace(o.text("--session-id")) == "" {
-			return false, errors.New("Saving an assessment requires an owner session")
-		}
-	}
-	cwd := o.text("--cwd")
-	if o.has("--check") {
-		if cwd == "" {
-			return false, errors.New("Checks require a project directory")
-		}
-		cwd, err = filepath.Abs(cwd)
-		if err != nil {
-			return false, err
-		}
-		cwd = core.RealPath(cwd)
-		if err := validateChecks(o.all("--check"), cwd, dir); err != nil {
-			return false, err
-		}
-	}
-	id, m := o.text("--run-id"), o.get("--mode", "execution")
 	var parent, parentID any
 	if o.has("--parent-run-dir") {
 		parent = core.RealPath(core.ExpandHome(o.text("--parent-run-dir")))
@@ -119,87 +96,130 @@ func initRecord(dir string, o options, policy object) (bool, error) {
 	defer l.Close()
 	old, runErr := Spec(dir)
 	s, statusErr := Status(dir)
-	if runErr == nil && statusErr == nil && core.IsFile(filepath.Join(dir, "events.jsonl")) && core.IsFile(filepath.Join(dir, "progress.md")) {
-		if old["run_id"] != id || s["run_id"] != id {
-			return false, fmt.Errorf("Session directory %s belongs to another run_id", dir)
+	created := runErr != nil || statusErr != nil || !core.IsFile(filepath.Join(dir, "events.jsonl")) || !core.IsFile(filepath.Join(dir, "progress.md"))
+	if !created {
+		if err := sameRecord(dir, o, policy, parent, old, s); err != nil {
+			return false, err
 		}
-		if o.has("--check") {
-			existing := core.Array(old["checks"])
-			if len(existing) != len(o["--check"]) {
-				return false, errors.New("Session has different required checks")
-			}
-			for i, check := range o["--check"] {
-				if existing[i] != check || requiredCheck(policy, check) != requiredCheck(core.Obj(old["policy"]), check) {
-					return false, errors.New("Session has different required checks")
-				}
-			}
-		}
-		var oldParent any
-		if path := core.Str(old["parent_run_dir"]); path != "" {
-			oldParent = core.RealPath(path)
-		}
-		if mode(old) != m || oldParent != parent {
-			return false, fmt.Errorf("Session directory %s has a different mode or parent", dir)
-		}
+	} else {
 		if parent != nil {
-			err = ReconcileParent(dir)
+			p, err := checkParent(dir, o.get("--mode", "execution"), core.Str(parent), false)
+			if err != nil {
+				return false, err
+			}
+			parentID = p["run_id"]
 		}
-		return false, err
+		r := newSpec(o, policy, trigger, cwd)
+		r["parent_run_dir"], r["parent_run_id"] = parent, parentID
+		if err := declareProofs(r, o); err != nil {
+			return false, err
+		}
+		if err := createRecord(dir, r); err != nil {
+			return false, err
+		}
 	}
 	if parent != nil {
-		p, e := checkParent(dir, m, core.Str(parent), false)
-		if e != nil {
-			return false, e
+		err = ReconcileParent(dir)
+	}
+	return created, err
+}
+
+func validateInit(dir string, o options) (trigger any, cwd string, err error) {
+	trigger, err = core.DecodeJSON([]byte(o.get("--trigger-json", "{}")))
+	if err != nil {
+		return nil, "", err
+	}
+	if plan, ok := core.Obj(trigger)["assessment"]; ok {
+		if err := validatePlan(core.Obj(plan)); err != nil {
+			return nil, "", err
 		}
-		parentID = p["run_id"]
+		if strings.TrimSpace(o.text("--session-id")) == "" {
+			return nil, "", errors.New("Saving an assessment requires an owner session")
+		}
 	}
-	if err := core.PrivateDir(dir); err != nil {
-		return false, err
+	cwd = o.text("--cwd")
+	if !o.has("--check") {
+		return trigger, cwd, nil
 	}
-	at := core.Timestamp()
-	summary, action := "Worker not started", "start the assigned worker"
+	if cwd == "" {
+		return nil, "", errors.New("Checks require a project directory")
+	}
+	if cwd, err = filepath.Abs(cwd); err != nil {
+		return nil, "", err
+	}
+	cwd = core.RealPath(cwd)
+	return trigger, cwd, validateChecks(o.all("--check"), cwd, dir)
+}
+
+// sameRecord lets a repeated init succeed only for the same request.
+func sameRecord(dir string, o options, policy object, parent any, r, s object) error {
+	id := o.text("--run-id")
+	if r["run_id"] != id || s["run_id"] != id {
+		return fmt.Errorf("Session directory %s belongs to another run_id", dir)
+	}
 	if o.has("--check") {
-		summary, action = "Checks registered", "run rkit session verify DIR to inspect checks"
+		existing := core.Array(r["checks"])
+		if len(existing) != len(o["--check"]) {
+			return errors.New("Session has different required checks")
+		}
+		for i, check := range o["--check"] {
+			if existing[i] != check || requiredCheck(policy, check) != requiredCheck(core.Obj(r["policy"]), check) {
+				return errors.New("Session has different required checks")
+			}
+		}
 	}
-	if m == "coordination" {
-		summary, action = "No child sessions registered", "create child sessions"
+	var saved any
+	if path := core.Str(r["parent_run_dir"]); path != "" {
+		saved = core.RealPath(path)
 	}
-	r := object{"schema_version": 2, "run_id": id, "mode": m, "parent_run_dir": parent, "parent_run_id": parentID, "kind": o.text("--kind"), "objective": o.text("--objective"),
+	if mode(r) != o.get("--mode", "execution") || saved != parent {
+		return fmt.Errorf("Session directory %s has a different mode or parent", dir)
+	}
+	return nil
+}
+
+func newSpec(o options, policy object, trigger any, cwd string) object {
+	r := object{"schema_version": 2, "run_id": o.text("--run-id"), "mode": o.get("--mode", "execution"), "kind": o.text("--kind"), "objective": o.text("--objective"),
 		"acceptance_criteria": o.all("--acceptance"), "cwd": cwd, "coordinator": object{"pane_id": o.text("--coordinator-pane"), "session_id": o.text("--session-id")},
-		"retry_policy": object{"max_attempts": o.number("--max-attempts", 3)}, "trigger": trigger, "created_at": at}
+		"retry_policy": object{"max_attempts": o.number("--max-attempts", 3)}, "trigger": trigger, "created_at": core.Timestamp()}
 	if o.has("--check") {
 		r["checks"] = o.all("--check")
 		if policy != nil {
 			r["policy"] = policy
 		}
 	}
-	s = object{"schema_version": 2, "run_id": id, "state": "queued", "actor": "hook", "attempt": 0, "summary": summary, "next_action": action, "updated_at": at, "heartbeat_at": at, "lease_expires_at": nil, "lease_owner": nil, "lease_generation": 0, "revision": 0, "worker": nil, "attempts": []any{}}
-	if m == "coordination" {
-		s["children"] = object{}
+	return r
+}
+
+func createRecord(dir string, r object) error {
+	if err := core.PrivateDir(dir); err != nil {
+		return err
 	}
-	if err := declareProofs(r, o); err != nil {
-		return false, err
+	at := r["created_at"]
+	s := object{"schema_version": 2, "run_id": r["run_id"], "state": "queued", "actor": "hook", "attempt": 0, "updated_at": at, "heartbeat_at": at, "lease_expires_at": nil, "lease_owner": nil, "lease_generation": 0, "revision": 0, "worker": nil, "attempts": []any{}}
+	switch {
+	case r["mode"] == "coordination":
+		s["summary"], s["next_action"] = "No child sessions registered", "create child sessions"
+		s["children"] = object{}
+	case r["checks"] != nil:
+		s["summary"], s["next_action"] = "Checks registered", "run rkit session verify DIR to inspect checks"
+	default:
+		s["summary"], s["next_action"] = "Worker not started", "start the assigned worker"
 	}
 	if err := core.AtomicJSON(filepath.Join(dir, "run.json"), r); err != nil {
-		return false, err
+		return err
 	}
 	if err := save(dir, s); err != nil {
-		return false, err
+		return err
 	}
 	if err := core.AtomicText(filepath.Join(dir, "events.jsonl"), nil); err != nil {
-		return false, err
+		return err
 	}
-	progress := fmt.Sprintf("# Progress\n\nRevision: 0\n\n## Done\n\n- Nothing yet.\n\n## Evidence\n\n- Session created.\n\n## Now\n\n- %s.\n\n## Blockers\n\n- None.\n\n## Decision needed\n\n- None.\n", action)
+	progress := fmt.Sprintf("# Progress\n\nRevision: 0\n\n## Done\n\n- Nothing yet.\n\n## Evidence\n\n- Session created.\n\n## Now\n\n- %s.\n\n## Blockers\n\n- None.\n\n## Decision needed\n\n- None.\n", s["next_action"])
 	if err := core.AtomicText(filepath.Join(dir, "progress.md"), []byte(progress)); err != nil {
-		return false, err
+		return err
 	}
-	if err := event(dir, "run.created", "hook", object{"mode": m, "revision": 0, "state": "queued"}); err != nil {
-		return false, err
-	}
-	if parent != nil {
-		err = ReconcileParent(dir)
-	}
-	return true, err
+	return event(dir, "run.created", "hook", object{"mode": r["mode"], "revision": 0, "state": "queued"})
 }
 
 type display struct {

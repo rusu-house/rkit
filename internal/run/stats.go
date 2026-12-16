@@ -116,18 +116,65 @@ func reportFields(list []reportField) object {
 
 func (t *tally) inside(v any) bool { return t.since.IsZero() || !ParseTime(v).Before(t.since) }
 func (t *tally) count(r, s object, log []object, now time.Time) {
-	if mode(r) == "coordination" {
-		t.coordination++
-		if at := ParseTime(s["updated_at"]); !Terminal(s["state"]) && ChildrenSettled(s) && !at.IsZero() && now.Sub(at) >= 7*24*time.Hour {
-			t.unintegrated++
+	t.countOpen(r, s, now)
+	t.countQuestions(core.Array(s["inbox_messages"]))
+	seen := map[[2]string]bool{}
+	var done object
+	for i, entry := range log {
+		transition := entry["type"] == "run.transition"
+		if transition && entry["state"] != "completed" {
+			done = nil
+		} else if transition && done == nil {
+			done = entry
 		}
-	} else {
-		t.execution++
-		if at := ParseTime(s["heartbeat_at"]); s["state"] == "running" && !at.IsZero() && now.Sub(at) >= time.Hour {
-			t.silent++
+		if !t.inside(entry["at"]) {
+			continue
+		}
+		later := log[i+1:]
+		switch {
+		case transition && entry["state"] == "completed":
+			t.observe(core.Obj(entry["observation"]))
+		case transition && entry["state"] == "blocked" && strings.HasPrefix(core.Str(entry["actor"]), "worker:"):
+			t.workerStop(entry, later, cmp.Or(core.Str(core.Obj(s["worker"])["role"]), "worker"))
+		case entry["type"] == "session.check":
+			t.countCheck(core.Obj(entry["result"]))
+		case entry["type"] == "watch.stalled":
+			key := [2]string{core.Str(entry["kind"]), core.Str(entry["since"])}
+			if !seen[key] {
+				seen[key] = true
+				t.countStall(key, later)
+			}
 		}
 	}
-	inbox := core.Array(s["inbox_messages"])
+	created, completed := ParseTime(r["created_at"]), ParseTime(done["at"])
+	if s["state"] == "completed" && !created.IsZero() && !completed.IsZero() && t.inside(done["at"]) {
+		key := [2]string{mode(r), core.Str(r["kind"])}
+		if t.durations[key] == nil {
+			t.durations[key] = &elapsed{}
+		}
+		t.durations[key].add(created, completed)
+	}
+}
+
+func (t *tally) countOpen(r, s object, now time.Time) {
+	old := func(field string, limit time.Duration) bool {
+		at := ParseTime(s[field])
+		return !at.IsZero() && now.Sub(at) >= limit
+	}
+	if mode(r) == "coordination" {
+		t.coordination++
+		if !Terminal(s["state"]) && ChildrenSettled(s) && old("updated_at", 7*24*time.Hour) {
+			t.unintegrated++
+		}
+		return
+	}
+	t.execution++
+	if s["state"] == "running" && old("heartbeat_at", time.Hour) {
+		t.silent++
+	}
+}
+
+func (t *tally) countQuestions(inbox []any) {
 	for _, row := range inbox {
 		m := core.Obj(row)
 		if m["sender"] != "worker" || m["kind"] != "question" || !t.inside(m["created_at"]) {
@@ -143,67 +190,37 @@ func (t *tally) count(r, s object, log []object, now time.Time) {
 		}
 		t.questions.add(ParseTime(m["created_at"]), answer)
 	}
-	seen := map[[2]string]bool{}
-	var done object
-	for i, entry := range log {
-		if entry["type"] == "run.transition" {
-			if entry["state"] != "completed" {
-				done = nil
-			} else if done == nil {
-				done = entry
-			}
-		}
-		if !t.inside(entry["at"]) {
+}
+
+func (t *tally) countCheck(result object) {
+	state := core.Str(result["state"])
+	if state != "passed" && state != "failed" {
+		return
+	}
+	if t.checks == nil {
+		t.checks = map[string]int64{}
+	}
+	t.checks[state]++
+	t.checks["duration_ms"] += core.Int(result["duration_ms"], 0)
+}
+
+func (t *tally) countStall(key [2]string, later []object) {
+	if t.stalls[key[0]] == nil {
+		t.stalls[key[0]] = &elapsed{}
+	}
+	stall := t.stalls[key[0]]
+	stall.open++
+	for _, next := range later {
+		if next["type"] != "watch.recovered" || next["kind"] != key[0] || next["since"] != key[1] {
 			continue
 		}
-		if entry["type"] == "run.transition" && entry["state"] == "completed" {
-			t.observe(core.Obj(entry["observation"]))
-		}
-		if entry["type"] == "session.check" {
-			result := core.Obj(entry["result"])
-			if state := core.Str(result["state"]); state == "passed" || state == "failed" {
-				if t.checks == nil {
-					t.checks = map[string]int64{}
-				}
-				t.checks[state]++
-				t.checks["duration_ms"] += core.Int(result["duration_ms"], 0)
+		if m, ok := next["minutes"].(json.Number); ok {
+			if n, err := m.Float64(); err == nil {
+				stall.minutes = append(stall.minutes, n)
+				stall.open--
 			}
 		}
-		later := log[i+1:]
-		if entry["type"] == "run.transition" && entry["state"] == "blocked" && strings.HasPrefix(core.Str(entry["actor"]), "worker:") {
-			t.workerStop(entry, later, cmp.Or(core.Str(core.Obj(s["worker"])["role"]), "worker"))
-		}
-		if entry["type"] == "watch.stalled" {
-			key := [2]string{core.Str(entry["kind"]), core.Str(entry["since"])}
-			if seen[key] {
-				continue
-			}
-			seen[key] = true
-			if t.stalls[key[0]] == nil {
-				t.stalls[key[0]] = &elapsed{}
-			}
-			stall := t.stalls[key[0]]
-			stall.open++
-			for _, next := range later {
-				if next["type"] == "watch.recovered" && next["kind"] == key[0] && next["since"] == key[1] {
-					if m, ok := next["minutes"].(json.Number); ok {
-						if n, err := m.Float64(); err == nil {
-							stall.minutes = append(stall.minutes, n)
-							stall.open--
-						}
-					}
-					break
-				}
-			}
-		}
-	}
-	created, completed := ParseTime(r["created_at"]), ParseTime(done["at"])
-	if s["state"] == "completed" && !created.IsZero() && !completed.IsZero() && t.inside(done["at"]) {
-		key := [2]string{mode(r), core.Str(r["kind"])}
-		if t.durations[key] == nil {
-			t.durations[key] = &elapsed{}
-		}
-		t.durations[key].add(created, completed)
+		return
 	}
 }
 func (t *tally) workerStop(entry object, later []object, role string) {
