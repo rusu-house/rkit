@@ -3,6 +3,7 @@ package origin
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 )
@@ -23,9 +24,11 @@ func TestHerdrApproval(t *testing.T) {
 		"ps":    "echo \"$PPID 1\"",
 		"herdr": "echo \"$TEST_FAILURE\" >&2; exit 1",
 	} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+command+"\n"), 0700); err != nil {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte("#!/bin/sh\n"+command+"\n"), 0700); err != nil {
 			t.Fatal(err)
 		}
+		_ = exec.Command(path).Run()
 	}
 	const denied = `Error: Os { code: 1, kind: PermissionDenied, message: "Operation not permitted" }`
 	t.Setenv("TEST_FAILURE", denied)
