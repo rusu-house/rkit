@@ -66,11 +66,11 @@ func newSandbox(t *testing.T) sandbox {
 	if b, e := build.CombinedOutput(); e != nil {
 		t.Fatalf("build: %v\n%s", e, b)
 	}
-	git, e := exec.LookPath("git")
+	out, e := exec.Command("git", "--exec-path").Output()
 	if e != nil {
 		t.Fatal(e)
 	}
-	if err := os.Symlink(git, filepath.Join(bin, "git")); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\nexec '"+strings.ReplaceAll(strings.TrimSpace(string(out))+"/git", "'", `'\''`)+"' \"$@\"\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(bin, "herdr"), []byte(reviewTerminal), 0700); err != nil {

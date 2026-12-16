@@ -151,17 +151,14 @@ func TestPatternSources(t *testing.T) {
 func TestBoundary(t *testing.T) {
 	root := fixture(t)
 	bin := filepath.Join(os.Getenv("HOME"), "bin")
-	tool, err := exec.LookPath("git")
+	out, err := exec.Command("git", "--exec-path").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Mkdir(bin, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(tool, filepath.Join(bin, "git")); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin)
+	t.Setenv("PATH", bin+":"+strings.TrimSpace(string(out)))
 	check := func(span string, want int) string {
 		t.Helper()
 		t.Setenv("RANGE", span)

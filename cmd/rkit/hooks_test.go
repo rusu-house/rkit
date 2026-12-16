@@ -122,7 +122,7 @@ func sampleEvent(event, matcher, dir string) map[string]any {
 
 func runHook(t *testing.T, home, dir string, h pluginHook, event map[string]any, env ...string) result {
 	t.Helper()
-	git, err := exec.LookPath("git")
+	out, err := exec.Command("git", "--exec-path").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func runHook(t *testing.T, home, dir string, h pluginHook, event map[string]any,
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", h.command)
 	cmd.Dir = dir
-	cmd.Env = append([]string{"HOME=" + home, "PATH=" + filepath.Dir(git) + ":/usr/bin:/bin", "TMPDIR=" + t.TempDir(), "GIT_CONFIG_NOSYSTEM=1", "CLAUDE_PROJECT_DIR=" + dir, "CLAUDE_PLUGIN_ROOT=" + root}, env...)
+	cmd.Env = append([]string{"HOME=" + home, "PATH=" + strings.TrimSpace(string(out)) + ":/usr/bin:/bin", "TMPDIR=" + t.TempDir(), "GIT_CONFIG_NOSYSTEM=1", "CLAUDE_PROJECT_DIR=" + dir, "CLAUDE_PLUGIN_ROOT=" + root}, env...)
 	cmd.Stdin = bytes.NewReader(payload)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

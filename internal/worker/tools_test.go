@@ -110,7 +110,7 @@ func TestArchiveAndIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.Close()
-	hidden := filepath.Join(root, ".env.tar")
+	hidden := filepath.Join(root, ".hidden.tar")
 	if err := os.WriteFile(hidden, nil, 0600); err != nil {
 		t.Fatal(err)
 	}

@@ -254,23 +254,17 @@ func TestShipOpenFinding(t *testing.T) {
 func TestShipRecovery(t *testing.T) {
 	s := shipFixture(t)
 	path := filepath.Join(s.bin, "git")
-	orig, err := os.Readlink(path)
+	orig, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	wrapper := "#!/bin/sh\ncase \"$*\" in *'--no-write-fetch-head'*) exit 1;; esac\nexec \"" + orig + "\" \"$@\"\n"
-	if err = os.WriteFile(path, []byte(wrapper), 0700); err != nil {
+	failing := strings.Replace(string(orig), "\n", "\ncase \"$*\" in *'--no-write-fetch-head'*) exit 1;; esac\n", 1)
+	if err = os.WriteFile(path, []byte(failing), 0700); err != nil {
 		t.Fatal(err)
 	}
 	out, _ := s.invoke(t, 1, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
 	parent := str(obj(decode(t, out))["review_run"])
-	if err = os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	if err = os.Symlink(orig, path); err != nil {
+	if err = os.WriteFile(path, orig, 0700); err != nil {
 		t.Fatal(err)
 	}
 	result, _ := s.invoke(t, 0, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")

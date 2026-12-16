@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"rkit/internal/run"
 	"strings"
@@ -37,13 +38,17 @@ func nativeFixture(t *testing.T) func(string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	git, err := exec.Command("git", "--exec-path").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
 	dispatchFixture(t)
 	root := os.Getenv("HOME")
 	t.Setenv("RKIT_ROOT", filepath.Clean(filepath.Join(cwd, "../..")))
 	t.Setenv("CODEX_HOME", filepath.Join(root, ".codex"))
 	t.Setenv("RKIT_ROLE", "")
 	t.Setenv("RKIT_RUN_DIR", "")
-	t.Setenv("PATH", root+":/usr/bin:/bin")
+	t.Setenv("PATH", root+":"+strings.TrimSpace(string(git))+":/usr/bin:/bin")
 	t.Setenv("HERDR_ENV", "1")
 	t.Setenv("HERDR_PANE_ID", "pane")
 	t.Setenv("CODEX_THREAD_ID", "parent")

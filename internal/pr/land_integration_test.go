@@ -14,7 +14,7 @@ import (
 // A private bare repository and a stub srt exercise the whole command without
 // a credential helper, a network transport, or a real sandbox.
 func TestLand(t *testing.T) {
-	git, err := exec.LookPath("git")
+	out, err := exec.Command("git", "--exec-path").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,11 +34,8 @@ func TestLand(t *testing.T) {
 	t.Setenv("HOME", root)
 	t.Setenv("TMPDIR", root)
 	t.Setenv("RKIT_STATE_DIR", filepath.Join(root, "state"))
-	t.Setenv("PATH", root)
+	t.Setenv("PATH", root+":"+strings.TrimSpace(string(out)))
 	t.Setenv("GH_TOKEN", "fixture")
-	if err := os.Symlink(git, filepath.Join(root, "git")); err != nil {
-		t.Fatal(err)
-	}
 	run := func(dir string, args ...string) string {
 		t.Helper()
 		s, err := gitText(dir, args...)
