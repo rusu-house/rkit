@@ -39,6 +39,20 @@ func (t Topic) CheckRequired(a Args) error {
 	return nil
 }
 
+// CheckOnce rejects repeated options and empty values.
+func (t Topic) CheckOnce(a Args) error {
+	valued := strings.Fields(t.Values)
+	for k, v := range a.Values {
+		if len(v) > 1 {
+			return fmt.Errorf("Specify %s only once", k)
+		}
+		if strings.TrimSpace(v[0]) == "" && slices.Contains(valued, k) {
+			return fmt.Errorf("Missing value for %s", k)
+		}
+	}
+	return nil
+}
+
 // Help follows only the command path. A positional argument on a group
 // precedes its action (inbox DIR [options] ACTION).
 func (t Topic) Help(argv []string) string {

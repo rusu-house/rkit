@@ -88,10 +88,8 @@ func parse(argv []string) (args.Args, error) {
 	if len(a.Pos) > 0 {
 		return a, errors.New("Unexpected positional arguments")
 	}
-	for k, vs := range a.Values {
-		if len(vs) != 1 || slices.Contains(strings.Fields(topic.Values), k) && strings.TrimSpace(vs[0]) == "" {
-			return a, fmt.Errorf("Specify %s once with a value", k)
-		}
+	if err := topic.CheckOnce(a); err != nil {
+		return a, err
 	}
 	return a, topic.CheckRequired(a)
 }

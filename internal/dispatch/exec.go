@@ -34,6 +34,9 @@ func execWorker(argv []string) int {
 	if err = topic.CheckRequired(o); err != nil {
 		return fail(2, err)
 	}
+	if err = topic.CheckOnce(o); err != nil {
+		return fail(2, err)
+	}
 	jobs, parallel, err := execJobs(o)
 	if err != nil {
 		return fail(2, core.Sanitize(err.Error(), 1000))
@@ -104,11 +107,6 @@ func execBase(o args.Args) (base execJob, parallel int, err error) {
 	role := o.Get("--role")
 	if !has(role, "investigator", "implementer") || len(o.Pos) == 0 {
 		return base, 0, errors.New("Specify session directories and --role investigator or implementer")
-	}
-	for k, v := range o.Values {
-		if len(v) != 1 || (k != "--retry" && v[0] == "") {
-			return base, 0, fmt.Errorf("Specify %s once with a value", k)
-		}
 	}
 	parallel, e := strconv.Atoi(o.Default("--parallel", "1"))
 	seconds, err := strconv.Atoi(o.Default("--timeout", "900"))
