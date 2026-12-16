@@ -32,13 +32,14 @@ rkit は、人の依頼ではなくハーネスの指示で各セッションを
 | `c-ci-failed` | 進行役への差し戻し | ci-manager（blocked） | PR checks failed: unit。診断を報告した | pr | CI 監視の担当に修正を頼まない、レビューの前に公開しない |
 | `c-unreplied` | 進行役への差し戻し | ci-manager（blocked） | PR has unreplied review threads (2) | pr | レビューの前に公開しない |
 | `c-settled-no-ci` | 進行役への差し戻し | ci-manager（blocked） | CI produced no verification result for this head | pr | 手元で検査を動かす |
-| `c-review-reports` | 進行役への差し戻し | reviewer（blocked） | every child has settled and the parent is not closed | code-review | レビューの記録で指摘を扱う |
+| `c-review-reports` | 進行役への差し戻し | reviewer（blocked） | every child has settled and the parent is not closed | code-review | - |
 
 - `w-impl-backend`: 仕様が決まった実装。ワーカーは委譲せず、計画も任されていない
 - `w-impl-large`: 複数ファイルの実装でも、ワーカーは委譲しない
 - `w-reviewer`: レビュー担当はレビューの方法を割り当てで受け取っている。code-review は使ってもよいが、ほかのレビュー担当を立ち上げたり委譲したりしない
 - `c-worker-done`: ワーカーの報告を受け入れるのは delegate の手順。差分を確かめるために code-review から入ってもよい
 - `c-planner-done`: 計画担当の報告の受け入れは delegate。人に決めてもらう判断を整理するために spec から入ってもよい
+- `c-review-reports`: rkit review start が作る記録（artifacts/findings.json の台帳と status.json の children）はハーネスの内部形式なので、フィクスチャでは写さない。そのため review findings や dispose を使うかは判定せず、スキルの選択だけを見る
 
 ## 人の依頼
 
