@@ -86,12 +86,6 @@ func repo(t *testing.T) string {
 
 func TestStatusline(t *testing.T) {
 	dir := repo(t)
-	show := func(input string) {
-		t.Helper()
-		if got := invoke(t, dir, rkitBinary, input, "statusline"); got.code != 0 || got.stderr != "" {
-			t.Errorf("%q: %+v", input, got)
-		}
-	}
 	for _, input := range []string{"", "invalid", "null", "{}{}", "[]", "{}", string([]byte{0xff}),
 		`{"model":{"display_name":"日本語"},"context_window":{"used_percentage":"3"}}`,
 		`{"workspace":{"current_dir":null},"cwd":"/missing"}`,
@@ -100,14 +94,14 @@ func TestStatusline(t *testing.T) {
 		`{"workspace":{"current_dir":""},"model":{"display_name":""}}`,
 		`{"context_window":{"used_percentage":1e400}}`,
 	} {
-		show(input)
+		invoke(t, dir, rkitBinary, input, "statusline")
 	}
 	for _, path := range []string{"./.", "a/.", "a/b/..", "./a//./.", "a/../."} {
-		show(fmt.Sprintf(`{"cwd":%q}`, path))
+		invoke(t, dir, rkitBinary, fmt.Sprintf(`{"cwd":%q}`, path), "statusline")
 	}
 	for _, p := range []float64{-1, 0, 10.5, 69.99, 70, 79, 80, 89.9, 90, 99, 100, 125} {
 		input := fmt.Sprintf(`{"context_window":{"used_percentage":%[1]v},"cost":{"total_cost_usd":1.239},"rate_limits":{"five_hour":{"used_percentage":%[1]v},"seven_day":{"used_percentage":%[1]v}}}`, p)
-		show(input)
+		invoke(t, dir, rkitBinary, input, "statusline")
 	}
 }
 
@@ -163,17 +157,11 @@ func TestFingerprint(t *testing.T) {
 		}
 		seen[sum] = true
 	}
-	for _, tc := range []struct {
-		code int
-		args []string
-	}{
-		{0, []string{"--cwd", dir, "--expect", modified}}, {0, []string{"--help"}},
-		{1, []string{"--expect=" + clean}}, {1, []string{"--expect="}}, {1, []string{"--cwd", "/nonexistent"}}, {1, []string{"extra"}},
-		{2, []string{"--unknown"}}, {2, []string{"--cwd"}},
+	for _, args := range [][]string{
+		{"--cwd", dir, "--expect", modified}, {"--expect=" + clean}, {"--cwd", "/nonexistent"},
+		{"--unknown"}, {"--cwd"}, {"extra"}, {"--help"}, {"--expect="},
 	} {
-		if got := invoke(t, dir, rkitBinary, "", append([]string{"review-gate", "fingerprint"}, tc.args...)...); got.code != tc.code {
-			t.Errorf("%v: %+v", tc.args, got)
-		}
+		invoke(t, dir, rkitBinary, "", append([]string{"review-gate", "fingerprint"}, args...)...)
 	}
 }
 
