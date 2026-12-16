@@ -163,17 +163,16 @@ func TestShipLocal(t *testing.T) {
 		out, stderr := s.invoke(t, code, "", nil, append([]string{"rkit", "pr", "ship"}, flags...)...)
 		return out + stderr
 	}
-	if out := ship(1, "--check", "git status"); !strings.Contains(out, "required command") {
+	ship(1, "--merge")
+	if out := ship(1, "--check", "git not-a-command"); !strings.Contains(out, "Check: git diff --check (.rkit/verification.json on origin/main)") || !strings.Contains(out, "Check failed (1): git not-a-command") {
 		t.Fatal(out)
 	}
-	ship(1, "--merge")
-	ship(1, "--check", "git diff --check", "--check", "git not-a-command")
 	if _, e := os.Stat(filepath.Join(s.root, "claude-count")); !os.IsNotExist(e) {
 		t.Fatal("review before checks")
 	}
 	write(t, filepath.Join(s.root, "transient"), "once")
 	for i := 0; i < 2; i++ {
-		out := ship(0, "--check", "git diff --check")
+		out := ship(0)
 		if i == 0 && !strings.Contains(out, `"retried": true`) {
 			t.Fatal(out)
 		}
@@ -222,6 +221,9 @@ func TestShipOpenFinding(t *testing.T) {
 	t.Parallel()
 	s := shipFixture(t)
 	path := filepath.Join(s.bin, "claude")
+	if _, msg := s.invoke(t, 1, "", nil, "rkit", "pr", "ship"); !strings.Contains(msg, "No checks configured") {
+		t.Fatal(msg)
+	}
 	failed := strings.Replace(fakeReviewCLI, "判定: 合格 — 対象 %s", `判定: 要修正 — 対象 %s\\n**R1 / 普段の操作 / 必ず直す / sample.txt:1**\\nincorrect result`, 1)
 	testkit.Command(t, path, failed)
 	s.invoke(t, 1, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")

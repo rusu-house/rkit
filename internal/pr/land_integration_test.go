@@ -76,6 +76,8 @@ func TestLand(t *testing.T) {
 			t.Fatal(paths, err)
 		}
 	}
+	land("No checks configured", base)
+	run(tree, "config", "rkit.check", "broken")
 	land("Review incomplete", base)
 	ledger := review.Ledger("example/demo")
 	dir := filepath.Join(ledger, "review-1")
@@ -93,13 +95,13 @@ func TestLand(t *testing.T) {
 test "$1" = --settings && test -f "$2" && test "$3" = -c || exit 2
 test -z "$GH_TOKEN" && test "$TMPDIR" = "$CLAUDE_CODE_TMPDIR" || exit 3
 echo "$4"
-test "$4" = "make check"
+test "$4" = "make 'two words'" || test "$4" = "make lint"
 `
 	testkit.Command(t, filepath.Join(root, "srt"), stub)
-	run(tree, "config", "rkit.landCheck", "broken")
-	land("Sandbox check failed", base)
-	run(tree, "config", "--unset", "rkit.landCheck")
-	land("", base, "--dry-run")
+	land("Sandbox check failed: broken", base)
+	land("Sandbox check failed: false", base, "--check", "make lint", "--check", "false")
+	land("", base, "--dry-run", "--check", `make "two words"`, "--check", "make lint")
+	run(tree, "config", "rkit.check", "make lint")
 	land("", head)
 	land("already on main", head)
 	files, err := filepath.Glob(filepath.Join(ledger, "land", "*", "land.json"))
@@ -107,7 +109,22 @@ test "$4" = "make check"
 		t.Fatal(files, err)
 	}
 	record, err := core.Object(files[len(files)-1])
-	if err != nil || record["state"] != "landed" || record["landed"] != head || record["review_run"] != dir || record["reviewed_base"] != base {
+	if err != nil || record["state"] != "landed" || record["landed"] != head || record["review_run"] != dir || core.Compact(record["checks"]) != `[{"command":"make lint","source":"git config rkit.check"}]` || record["reviewed_base"] != base {
 		t.Fatal(record, err)
 	}
+
+	run(tree, "switch", "-q", "-c", "policy")
+	if err := os.Mkdir(filepath.Join(tree, ".rkit"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	write(filepath.Join(tree, ".rkit/verification.json"), `{"mode":"enforce","checks":["make lint"],"inputs":["README.md"]}`)
+	write(filepath.Join(tree, "README.md"), "before\n")
+	run(tree, "add", ".rkit/verification.json", "README.md")
+	run(tree, "commit", "-q", "-m", "policy")
+	run(tree, "push", "-q", "origin", "policy:main")
+	policy := run(tree, "rev-parse", "HEAD")
+	run(tree, "switch", "-q", "-c", "docs")
+	write(filepath.Join(tree, "README.md"), "after\n")
+	run(tree, "commit", "-q", "-am", "docs")
+	land("Verification input differs in the index: README.md", policy)
 }

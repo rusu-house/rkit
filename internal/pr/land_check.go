@@ -8,9 +8,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"rkit/internal/core"
+	"rkit/internal/run"
+	"rkit/internal/shell"
 	"rkit/internal/worker"
 )
 
@@ -111,7 +114,7 @@ func checkEnv(tmp string) []string {
 	return env
 }
 
-func (w workspace) check(command string) error {
+func (w workspace) check(checks []run.DeliveryCheck) error {
 	if _, err := exec.LookPath("srt"); err != nil {
 		return errors.New("Missing srt. Run npm install -g @anthropic-ai/sandbox-runtime before landing.")
 	}
@@ -125,11 +128,22 @@ func (w workspace) check(command string) error {
 		return err
 	}
 	defer log.Close()
-	cmd := exec.Command("srt", "--settings", settings, "-c", command)
-	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = w.tree, env, log, log
-	err = cmd.Run()
-	if _, failed := err.(*exec.ExitError); failed {
-		return fmt.Errorf("Sandbox check failed: %s. Log: %s", command, log.Name())
+	for _, check := range checks {
+		check.Announce()
+		// srt runs a shell. Pass the same words that ship runs without one.
+		words, _ := shell.Words(check.Command)
+		for i, word := range words {
+			words[i] = shell.Quote(word)
+		}
+		cmd := exec.Command("srt", "--settings", settings, "-c", strings.Join(words, " "))
+		cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = w.tree, env, log, log
+		err := cmd.Run()
+		if _, failed := err.(*exec.ExitError); failed {
+			return fmt.Errorf("Sandbox check failed: %s. Log: %s", check.Command, log.Name())
+		}
+		if err != nil {
+			return err
+		}
 	}
-	return err
+	return nil
 }
