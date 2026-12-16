@@ -198,27 +198,11 @@ func normalize(data object) (object, error) {
 			return nil, err
 		}
 	}
-	if v, ok := data["read_mcp_servers"]; ok {
-		bad := errors.New("Set read_mcp_servers to an array of MCP server names or \"*\" for all")
-		if core.Array(v) == nil {
-			return nil, bad
-		}
-		for _, item := range core.Array(v) {
-			if strings.TrimSpace(core.Str(item)) == "" || strings.IndexFunc(core.Str(item), unicode.IsControl) >= 0 {
-				return nil, bad
-			}
-		}
+	if v, ok := data["read_mcp_servers"]; ok && !list(v, mcpServer) {
+		return nil, errors.New("Set read_mcp_servers to an array of MCP server names or \"*\" for all")
 	}
-	if v, ok := data["package_hosts"]; ok {
-		bad := errors.New("package_hosts must list hostnames such as registry.npmjs.org or *.example.com. Exclude github.com.")
-		if core.Array(v) == nil {
-			return nil, bad
-		}
-		for _, item := range core.Array(v) {
-			if !packageHost(core.Str(item)) {
-				return nil, bad
-			}
-		}
+	if v, ok := data["package_hosts"]; ok && !list(v, packageHost) {
+		return nil, errors.New("package_hosts must list hostnames such as registry.npmjs.org or *.example.com. Exclude github.com.")
 	}
 	if v, ok := data["orchestrator"]; ok {
 		choice, err := selection(v, "orchestrator")
@@ -229,56 +213,15 @@ func normalize(data object) (object, error) {
 	}
 	workers := object{}
 	if v, ok := data["workers"]; ok {
-		roles := core.Obj(v)
-		unknown := errors.New("Unknown role in workers")
-		if roles == nil {
-			return nil, unknown
-		}
-		_, singular := roles["reviewer"]
-		if _, plural := roles["reviewers"]; singular && plural {
-			return nil, errors.New("Set either workers.reviewer or workers.reviewers")
-		}
-		for _, role := range core.SortedKeys(roles) {
-			name := role
-			if role == "reviewers" {
-				name = "reviewer"
-			}
-			if profiles[name] == "" {
-				return nil, unknown
-			}
-			choices, ok := roles[role].([]any)
-			if !ok {
-				if role == "reviewers" {
-					return nil, errors.New("workers.reviewers must be a nonempty array")
-				}
-				choices = []any{roles[role]}
-			}
-			if len(choices) == 0 || (len(choices) != 1 && name != "reviewer" && name != "advisor") {
-				return nil, fmt.Errorf("workers.%s requires one agent. Only reviewer and advisor allow multiple agents.", role)
-			}
-			for i, item := range choices {
-				seat, err := selection(item, "workers."+role)
-				if err != nil {
-					return nil, err
-				}
-				choices[i] = seat
-			}
-			workers[name] = choices
+		var err error
+		if workers, err = workerSeats(core.Obj(v)); err != nil {
+			return nil, err
 		}
 	}
 	data["workers"] = workers
 	if v, ok := data["review_selection"]; ok {
-		if v != "all" && v != "one-or-all" {
-			return nil, errors.New("review_selection must be all or one-or-all")
-		}
-		if v == "one-or-all" {
-			seen := map[string]bool{}
-			for _, seat := range core.Array(workers["reviewer"]) {
-				seen[core.Str(core.Obj(seat)["agent"])] = true
-			}
-			if len(seen) == 0 || len(seen) != len(core.Array(workers["reviewer"])) {
-				return nil, errors.New("one-or-all requires workers.reviewers with one entry per agent")
-			}
+		if err := validateReviewSelection(v, core.Array(workers["reviewer"])); err != nil {
+			return nil, err
 		}
 	}
 	if v, ok := data["measured_routes"]; ok {
@@ -287,6 +230,71 @@ func normalize(data object) (object, error) {
 		}
 	}
 	return data, nil
+}
+
+func list(v any, valid func(string) bool) bool {
+	return core.Array(v) != nil && !slices.ContainsFunc(core.Array(v), func(item any) bool { return !valid(core.Str(item)) })
+}
+
+func mcpServer(name string) bool {
+	return strings.TrimSpace(name) != "" && strings.IndexFunc(name, unicode.IsControl) < 0
+}
+
+func workerSeats(roles object) (object, error) {
+	unknown := errors.New("Unknown role in workers")
+	if roles == nil {
+		return nil, unknown
+	}
+	_, singular := roles["reviewer"]
+	if _, plural := roles["reviewers"]; singular && plural {
+		return nil, errors.New("Set either workers.reviewer or workers.reviewers")
+	}
+	workers := object{}
+	for _, role := range core.SortedKeys(roles) {
+		name := role
+		if role == "reviewers" {
+			name = "reviewer"
+		}
+		if profiles[name] == "" {
+			return nil, unknown
+		}
+		choices, ok := roles[role].([]any)
+		if !ok {
+			if role == "reviewers" {
+				return nil, errors.New("workers.reviewers must be a nonempty array")
+			}
+			choices = []any{roles[role]}
+		}
+		if len(choices) == 0 || (len(choices) != 1 && name != "reviewer" && name != "advisor") {
+			return nil, fmt.Errorf("workers.%s requires one agent. Only reviewer and advisor allow multiple agents.", role)
+		}
+		for i, item := range choices {
+			seat, err := selection(item, "workers."+role)
+			if err != nil {
+				return nil, err
+			}
+			choices[i] = seat
+		}
+		workers[name] = choices
+	}
+	return workers, nil
+}
+
+func validateReviewSelection(v any, reviewers []any) error {
+	if v != "all" && v != "one-or-all" {
+		return errors.New("review_selection must be all or one-or-all")
+	}
+	if v == "all" {
+		return nil
+	}
+	seen := map[string]bool{}
+	for _, seat := range reviewers {
+		seen[core.Str(core.Obj(seat)["agent"])] = true
+	}
+	if len(seen) == 0 || len(seen) != len(reviewers) {
+		return errors.New("one-or-all requires workers.reviewers with one entry per agent")
+	}
+	return nil
 }
 
 var labelPattern = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9-]*$")
