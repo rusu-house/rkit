@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -47,18 +48,12 @@ func TestList(t *testing.T) {
 	if code := Run(t.TempDir(), []string{"check", "--list"}, &out, &out); code != 0 {
 		t.Fatal(out.String())
 	}
-	names := map[string]bool{}
+	var names []string
 	for _, row := range lines(out.String()) {
-		name := strings.Fields(row)[0]
-		if names[name] {
-			t.Fatal("duplicate", name)
-		}
-		names[name] = true
+		names = append(names, strings.Fields(row)[0])
 	}
-	for _, name := range strings.Fields("shellcheck json workflows fmt vet tree-shape imports tests hooks-sync bin-paths catalog-roles catalog gitignore agent-names env-names check-public issue-refs skill-links skill-shape doc-refs gitleaks internal-refs") {
-		if !names[name] {
-			t.Errorf("missing %s", name)
-		}
+	if want := strings.Fields("shellcheck json workflows fmt vet tree-shape imports tests python-tests hooks-sync bin-paths catalog-roles catalog gitignore agent-names env-names check-public issue-refs skill-links skill-shape doc-refs gitleaks internal-refs"); !slices.Equal(names, want) {
+		t.Errorf("%q", names)
 	}
 }
 
