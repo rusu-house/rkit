@@ -98,10 +98,7 @@ func (s *shipment) findBase(fetch bool) error {
 	if err != nil || s.base == s.head || core.Git(s.cwd, "merge-base", s.base, s.head) != s.base {
 		return errors.New("Update the feature branch with origin/main first")
 	}
-	if ref := core.Git(s.cwd, "symbolic-ref", "-q", "refs/remotes/origin/HEAD"); ref != "" && ref != "refs/remotes/origin/main" {
-		return errors.New("pr ship requires main as the default branch")
-	}
-	return nil
+	return mainIsDefault(s.cwd)
 }
 
 func (s *shipment) checkAndReview(a args.Args) (object, error) {

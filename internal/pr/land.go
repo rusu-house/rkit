@@ -90,6 +90,14 @@ func (l landing) run(flags []string) error {
 	return fmt.Errorf("main advanced during all %d push attempts. Retry later.", attempts)
 }
 
+// Required checks come from the default branch, and delivery goes to main.
+func mainIsDefault(cwd string) error {
+	if ref := core.Git(cwd, "symbolic-ref", "-q", "refs/remotes/origin/HEAD"); ref != "" && ref != "refs/remotes/origin/main" {
+		return errors.New("Delivery requires main as the default branch. If it was renamed, run git remote set-head origin --auto")
+	}
+	return nil
+}
+
 func (l landing) reviews(base string) ([]review.Review, error) {
 	if review.DocumentsOnly(l.cwd, base, l.head) {
 		return nil, nil
@@ -110,6 +118,9 @@ func (l landing) reviews(base string) ([]review.Review, error) {
 
 func (l landing) attempt(n int, flags []string) (bool, error) {
 	if _, err := landGit(l.cwd, "fetch", "--quiet", "origin", "main"); err != nil {
+		return false, err
+	}
+	if err := mainIsDefault(l.cwd); err != nil {
 		return false, err
 	}
 	base, err := landGit(l.cwd, "rev-parse", "origin/main")
@@ -201,10 +212,11 @@ func (l landing) verify(w workspace, base string, reviews []review.Review, check
 		}
 		entry["review_run"], entry["reviewed_base"] = chosen.Dir, chosen.Base
 	}
-	if err := run.RequiredInputs(w.tree); err != nil {
+	unchanged, err := run.RequiredInputs(w.tree)
+	if err != nil {
 		return "", err
 	}
-	return sha, w.check(checks)
+	return sha, w.check(checks, unchanged)
 }
 
 func (l landing) match(tree, base, sha string, reviews []review.Review) (review.Review, error) {

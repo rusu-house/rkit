@@ -95,6 +95,7 @@ func TestLand(t *testing.T) {
 test "$1" = --settings && test -f "$2" && test "$3" = -c || exit 2
 test -z "$GH_TOKEN" && test "$TMPDIR" = "$CLAUDE_CODE_TMPDIR" || exit 3
 echo "$4"
+if test "$4" = generate; then echo generated > README.md; rm .git; exit; fi
 test "$4" = "make 'two words'" || test "$4" = "make lint"
 `
 	testkit.Command(t, filepath.Join(root, "srt"), stub)
@@ -127,4 +128,15 @@ test "$4" = "make 'two words'" || test "$4" = "make lint"
 	write(filepath.Join(tree, "README.md"), "after\n")
 	run(tree, "commit", "-q", "-am", "docs")
 	land("Verification input differs in the index: README.md", policy)
+
+	run(tree, "switch", "-q", "-c", "notes", "policy")
+	if err := os.Mkdir(filepath.Join(tree, "docs"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	write(filepath.Join(tree, "docs/notes.md"), "note\n")
+	run(tree, "add", "docs/notes.md")
+	run(tree, "commit", "-q", "-m", "notes")
+	land("A check changed verification input README.md", policy, "--check", "generate", "--check", "make lint")
+	run(tree, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/old")
+	land("requires main as the default branch", policy)
 }

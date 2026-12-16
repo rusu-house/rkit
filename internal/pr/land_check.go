@@ -114,7 +114,7 @@ func checkEnv(tmp string) []string {
 	return env
 }
 
-func (w workspace) check(checks []run.DeliveryCheck) error {
+func (w workspace) check(checks []run.DeliveryCheck, unchanged func() error) error {
 	if _, err := exec.LookPath("srt"); err != nil {
 		return errors.New("Missing srt. Run npm install -g @anthropic-ai/sandbox-runtime before landing.")
 	}
@@ -140,6 +140,9 @@ func (w workspace) check(checks []run.DeliveryCheck) error {
 		err := cmd.Run()
 		if _, failed := err.(*exec.ExitError); failed {
 			return fmt.Errorf("Sandbox check failed: %s. Log: %s", check.Command, log.Name())
+		}
+		if err == nil {
+			err = unchanged()
 		}
 		if err != nil {
 			return err

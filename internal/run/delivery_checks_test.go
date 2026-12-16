@@ -2,8 +2,10 @@ package run
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"rkit/internal/core"
+	"rkit/internal/testkit"
 	"strings"
 	"testing"
 )
@@ -54,7 +56,8 @@ func TestDeliveryChecks(t *testing.T) {
 
 func TestDeliveryChecksIgnoreTaskBranch(t *testing.T) {
 	work := stopChecksRepo(t, `{"mode":"enforce","checks":["make lint"],"inputs":[".rkit/verification.json"]}`)
-	if err := RequiredInputs(work); err != nil {
+	unchanged, err := RequiredInputs(work)
+	if err != nil || unchanged() != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(work, verificationFile), []byte(`{"mode":"off"}`), 0600); err != nil {
@@ -64,7 +67,28 @@ func TestDeliveryChecksIgnoreTaskBranch(t *testing.T) {
 	if err != nil || len(checks) != 2 || checks[0].Command != "make lint" {
 		t.Fatal(checks, err)
 	}
-	if err := RequiredInputs(work); err == nil || !strings.Contains(err.Error(), verificationFile) {
+	if err := unchanged(); err == nil || !strings.Contains(err.Error(), verificationFile) {
 		t.Fatal(err)
+	}
+	if _, err := RequiredInputs(work); err == nil || !strings.Contains(err.Error(), verificationFile) {
+		t.Fatal(err)
+	}
+}
+
+func TestDeliveryChecksUnreadableConfig(t *testing.T) {
+	work := stopChecksRepo(t, `{"mode":"enforce","checks":["make lint"]}`)
+	config := filepath.Join(t.TempDir(), "config")
+	if err := os.WriteFile(config, []byte("[rkit\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	testkit.Command(t, filepath.Join(bin, "git"), "#!/bin/sh\ncase \"$*\" in *\" config \"*) export GIT_CONFIG_GLOBAL='"+config+"' ;; esac\nexec '"+git+"' \"$@\"\n")
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	if checks, err := DeliveryChecks(work, nil); err == nil || !strings.Contains(err.Error(), "Cannot read Git configuration") {
+		t.Fatal(checks, err)
 	}
 }

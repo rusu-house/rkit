@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"rkit/internal/core"
 	"rkit/internal/shell"
 	"strings"
@@ -39,8 +40,14 @@ func DeliveryChecks(cwd string, flags []string) ([]DeliveryCheck, error) {
 	own, source := flags, "--check"
 	if len(own) == 0 {
 		source = "git config rkit.check"
-		if out, err := core.GitOutput(cwd, "config", "-z", "--get-all", "rkit.check"); err == nil && len(out) > 0 {
-			own = strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
+		out, err := core.GitOutput(cwd, "config", "-z", "--list")
+		if err != nil {
+			return nil, fmt.Errorf("Cannot read Git configuration: %w", err)
+		}
+		for _, entry := range strings.Split(string(out), "\x00") {
+			if key, command, _ := strings.Cut(entry, "\n"); key == "rkit.check" {
+				own = append(own, command)
+			}
 		}
 	}
 	if _, err := validateCommands(own); err != nil {
@@ -57,13 +64,46 @@ func DeliveryChecks(cwd string, flags []string) ([]DeliveryCheck, error) {
 	return checks, nil
 }
 
-// RequiredInputs refuses a worktree that changes a file the required checks depend on.
-func RequiredInputs(cwd string) error {
+// RequiredInputs refuses a worktree that changes a file the required checks
+// depend on. The returned function repeats the comparison after a check has
+// run. It avoids Git because a check can also replace the worktree's .git.
+func RequiredInputs(cwd string) (func() error, error) {
 	policy, p, err := projectPolicy(cwd)
-	if err != nil || p.mode != "enforce" {
-		return err
+	if err != nil {
+		return nil, err
 	}
-	return policyIssue(object{"policy": policy, "cwd": cwd})
+	before := map[string]string{}
+	if p.mode == "enforce" {
+		if err := policyIssue(object{"policy": policy, "cwd": cwd}); err != nil {
+			return nil, err
+		}
+		for _, path := range p.inputs {
+			if before[path], err = inputContent(core.Str(policy["root"]), path); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return func() error {
+		for path, want := range before {
+			if got, err := inputContent(core.Str(policy["root"]), path); err != nil || got != want {
+				return fmt.Errorf("A check changed verification input %s", path)
+			}
+		}
+		return nil
+	}, nil
+}
+
+func inputContent(root, path string) (string, error) {
+	file := filepath.Join(root, path)
+	info, err := os.Lstat(file)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() || core.RealPath(file) != file {
+		return "", fmt.Errorf("Verification input is not a regular file: %s", path)
+	}
+	data, err := os.ReadFile(file)
+	return info.Mode().String() + string(data), err
 }
 
 func VerifyShip(head string, checks []DeliveryCheck) (string, error) {
