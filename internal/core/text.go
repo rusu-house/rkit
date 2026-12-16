@@ -20,7 +20,7 @@ const (
 	envKeys    = `(?-i:[A-Z0-9]_(?:PASS(?:PHRASE)?|KEY|PAT))`
 )
 
-var keys = []*regexp.Regexp{keyRule(spaceChars), keyRule(gapChars)}
+var keys = []*regexp.Regexp{keyRule(spaceChars), keyRule(spaceChars + `\x00-\x1f`), keyRule(gapChars)}
 
 func keyRule(delims string) *regexp.Regexp {
 	space := `[` + delims + `]`
