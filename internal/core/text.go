@@ -11,7 +11,9 @@ import (
 // Rust's regex engine uses Unicode White_Space for \s. Go's \s only
 // covers ASCII. Use the same delimiters here and in the value scan. A control
 // character may separate a key from its value or belong to the value, so the
-// key rule runs once for each reading.
+// key rule runs once for each reading: White_Space only, with C0 added, and
+// with every control character. A C0 separator may precede a value that holds
+// DEL or C1.
 const (
 	spaceChars = `\p{Z}\t-\r\x{85}`
 	gapChars   = `\p{Z}\p{Cc}`
