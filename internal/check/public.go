@@ -81,7 +81,7 @@ func (r *runner) checkPublic() (outcome, error) {
 		rows := textLines(string(data))
 		for i, line := range rows {
 			for _, rule := range rules {
-				if !rule.matches(line) {
+				if !rule.MatchString(line) {
 					continue
 				}
 				count++
