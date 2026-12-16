@@ -2,8 +2,6 @@ package pr
 
 import (
 	"bytes"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -13,21 +11,14 @@ func TestCheckEnv(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("GH_TOKEN", "fixture")
 	t.Setenv("CODEX_HOME", "/old")
-	env, err := checkEnv(tmp)
-	if err != nil {
-		t.Fatal(err)
-	}
-	home := filepath.Join(tmp, "codex-home")
-	for _, pair := range []string{"TMPDIR=" + tmp, "CLAUDE_CODE_TMPDIR=" + tmp, "CODEX_HOME=" + home, "CARGO_NET_OFFLINE=true", "GIT_TERMINAL_PROMPT=0"} {
+	env := checkEnv(tmp)
+	for _, pair := range []string{"TMPDIR=" + tmp, "CLAUDE_CODE_TMPDIR=" + tmp, "CARGO_NET_OFFLINE=true", "GIT_TERMINAL_PROMPT=0"} {
 		if !slices.Contains(env, pair) {
 			t.Errorf("missing %s", pair)
 		}
 	}
-	if stat, err := os.Stat(home); err != nil || !stat.IsDir() {
-		t.Errorf("missing isolated home: %v", err)
-	}
 	for _, pair := range env {
-		if strings.HasPrefix(pair, "GH_TOKEN=") || pair == "CODEX_HOME=/old" {
+		if strings.HasPrefix(pair, "GH_TOKEN=") || strings.HasPrefix(pair, "CODEX_HOME=") {
 			t.Error("inherited secret or agent state")
 		}
 	}

@@ -95,14 +95,10 @@ func (w workspace) settings() object {
 	}
 }
 
-func checkEnv(tmp string) ([]string, error) {
-	home := filepath.Join(tmp, "codex-home")
-	if err := os.MkdirAll(home, 0777); err != nil {
-		return nil, err
-	}
+func checkEnv(tmp string) []string {
 	env := []string{
 		"CARGO_NET_OFFLINE=true", "GIT_TERMINAL_PROMPT=0", "TMPDIR=" + tmp,
-		"CLAUDE_CODE_TMPDIR=" + tmp, "CODEX_HOME=" + home,
+		"CLAUDE_CODE_TMPDIR=" + tmp,
 	}
 	for _, key := range []string{
 		"PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE",
@@ -112,17 +108,14 @@ func checkEnv(tmp string) ([]string, error) {
 			env = append(env, key+"="+value)
 		}
 	}
-	return env, nil
+	return env
 }
 
 func (w workspace) check(command string) error {
 	if _, err := exec.LookPath("srt"); err != nil {
 		return errors.New("Missing srt. Run npm install -g @anthropic-ai/sandbox-runtime before landing.")
 	}
-	env, err := checkEnv(w.tmp)
-	if err != nil {
-		return err
-	}
+	env := checkEnv(w.tmp)
 	settings := filepath.Join(w.dir, "srt-settings.json")
 	if err := core.AtomicJSON(settings, w.settings()); err != nil {
 		return err

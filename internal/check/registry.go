@@ -49,9 +49,8 @@ func (r *runner) steps(span string) []step {
 		code("skill-links", "boundary", "Installed skill links", r.skillLinks),
 		code("skill-shape", "lint", "Skill structure and cross-references", r.skillShape),
 		code("doc-refs", "inventory", "Document links, headings, paths, and commands", r.docRefs),
-		code("install-dry-run", "environment", "Preview install changes", program("./install.sh", "--dry-run")),
-		task("internal-refs", "boundary", "boundary", "Private references in RANGE and the worktree", func() (outcome, error) { return r.internalRefs(span) }),
 		task("gitleaks", "boundary", "boundary", "Secrets in RANGE", func() (outcome, error) { return r.gitleaks(span) }),
+		task("internal-refs", "boundary", "boundary", "Private references in RANGE and the worktree", func() (outcome, error) { return r.internalRefs(span) }),
 	}
 }
 

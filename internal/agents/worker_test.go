@@ -83,11 +83,11 @@ func TestWorkerReviewIsolation(t *testing.T) {
 	if again, err := WorkerArgs(role, run, repo, worker); err != nil || !slices.Equal(again, args) {
 		t.Fatalf("relaunch changed the review environment: %v", err)
 	}
-	dirs, err := filepath.Glob(filepath.Join(scratch, "rkit-review-*"))
-	if err != nil || len(dirs) != 1 {
+	dirs, err := os.ReadDir(scratch)
+	if err != nil || len(dirs) != 1 || !strings.HasPrefix(dirs[0].Name(), "rkit-review-") {
 		t.Fatal(dirs, err)
 	}
-	if err := os.Chmod(dirs[0], 0755); err != nil {
+	if err := os.Chmod(filepath.Join(scratch, dirs[0].Name()), 0755); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := WorkerArgs(role, run, repo, worker); err == nil {

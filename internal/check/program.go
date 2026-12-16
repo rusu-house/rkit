@@ -25,9 +25,6 @@ func (r *runner) commands() ([]string, error) {
 func (r *runner) program(args ...string) (outcome, error) {
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Dir, cmd.Stdout, cmd.Stderr = r.root, r.out, r.stderr
-	if args[0] == "./install.sh" {
-		cmd.Env = append(os.Environ(), "RKIT_BIN="+filepath.Join(r.root, binaryPath))
-	}
 	if err := cmd.Run(); err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
 			return fail, fmt.Errorf("%s not found. Install it and retry.", args[0])

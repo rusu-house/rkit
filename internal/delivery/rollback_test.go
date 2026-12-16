@@ -249,12 +249,17 @@ func TestShellEntryPoints(t *testing.T) {
 	}
 	shell := func(name string, args ...string) string {
 		t.Helper()
-		script, err := os.ReadFile(filepath.Join("..", "..", name))
+		source := filepath.Join("..", "..", name)
+		script, err := os.ReadFile(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(source)
 		if err != nil {
 			t.Fatal(err)
 		}
 		path := filepath.Join(checkout, name)
-		if err := os.WriteFile(path, script, 0700); err != nil {
+		if err := os.WriteFile(path, script, info.Mode().Perm()); err != nil {
 			t.Fatal(err)
 		}
 		cmd := exec.Command(path, args...)

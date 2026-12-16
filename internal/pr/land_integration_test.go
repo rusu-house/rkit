@@ -106,7 +106,7 @@ func TestLand(t *testing.T) {
 	land("Missing srt", base)
 	const stub = `#!/bin/sh
 test "$1" = --settings && test -f "$2" && test "$3" = -c || exit 2
-test -z "$GH_TOKEN" && test "$TMPDIR" = "$CLAUDE_CODE_TMPDIR" && test -d "$CODEX_HOME" || exit 3
+test -z "$GH_TOKEN" && test "$TMPDIR" = "$CLAUDE_CODE_TMPDIR" || exit 3
 echo "$4"
 test "$4" = "make check"
 `
