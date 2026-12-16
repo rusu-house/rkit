@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"regexp"
 	"rkit/internal/core"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -145,4 +147,23 @@ func record(data object, table, key string, fields object) error {
 	fields[stamp] = core.Timestamp()
 	data[table] = append(rows, fields)
 	return nil
+}
+
+func lock(path string, wait time.Duration) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0600)
+	if err != nil {
+		return nil, err
+	}
+	end := time.Now().Add(wait)
+	for {
+		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			return f, nil
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) || time.Now().After(end) {
+			f.Close()
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 }

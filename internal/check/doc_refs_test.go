@@ -55,7 +55,7 @@ func TestSkillDocuments(t *testing.T) {
 }
 
 func TestPublicDiagnostics(t *testing.T) {
-	if !publicFile("internal/check/doc_test.go") {
+	if !publicFile("internal/check/doc_refs_test.go") {
 		t.Fatal("Go tests must be checked for public content")
 	}
 	root := fixture(t)

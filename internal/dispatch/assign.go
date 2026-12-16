@@ -1,11 +1,13 @@
 package dispatch
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base32"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"rkit/internal/agent"
 	"rkit/internal/core"
@@ -13,6 +15,7 @@ import (
 	"rkit/internal/run"
 	"rkit/internal/worker"
 	"strings"
+	"time"
 )
 
 func presence(kind, id string) string {
@@ -296,4 +299,21 @@ func reviewDir(dir string) (string, error) {
 		}
 	}
 	return "", os.ErrExist
+}
+
+func command(ctx context.Context, cmd *exec.Cmd) (string, error) {
+	cmd.WaitDelay = time.Second
+	data, err := cmd.Output()
+	if ctx.Err() != nil {
+		return "", fmt.Errorf("%s timed out", cmd.Args[0])
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		for _, s := range [][]byte{exit.Stderr, data} {
+			if msg := strings.TrimSpace(string(s)); msg != "" {
+				return "", errors.New(msg)
+			}
+		}
+	}
+	return string(data), err
 }

@@ -1,6 +1,7 @@
 package pr
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 
 	"rkit/internal/args"
 	"rkit/internal/core"
+	"rkit/internal/origin"
 	"rkit/internal/run"
 )
 
@@ -263,4 +265,61 @@ func followPush(dir string) error {
 			return err
 		}
 	}
+}
+
+func callWorker(args ...string) (object, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	b, err := exec.Command(exe, append([]string{"worker"}, args...)...).Output()
+	if err != nil {
+		if failure, ok := err.(*exec.ExitError); ok {
+			return nil, errors.New(cmp.Or(strings.TrimSpace(string(failure.Stderr)), strings.TrimSpace(string(b))))
+		}
+		return nil, err
+	}
+	value, err := core.DecodeJSON(b)
+	if err != nil {
+		return nil, fmt.Errorf("rkit worker: %w", err)
+	}
+	return core.Obj(value), nil
+}
+
+func launchWorker(dir, pr, pane string, revision int64) (object, error) {
+	if pane == "" {
+		return nil, errors.New("Cannot verify the originating terminal. Automatic dispatch skipped.")
+	}
+	argv := []string{"start", dir, "--role", "ci-manager", "--name-prefix", "ci_pr_" + pr}
+	if revision >= 0 {
+		argv = append(argv, "--expected-revision", fmt.Sprint(revision))
+	}
+	record, err := run.Spec(dir)
+	if err != nil {
+		return nil, err
+	}
+	session := core.Str(core.At(record, "coordinator", "session_id"))
+	routed, known := core.At(record, "trigger", "session_origin").(bool)
+	if !known {
+		routed = session != "" && origin.SessionIsRegistered(session)
+	}
+	if routed {
+		argv = append(argv, "--run-coordinator")
+	} else {
+		argv = append(argv, "--coordinator-pane", pane)
+	}
+	return callWorker(argv...)
+}
+
+func startMonitor(dir, pane, verb string) string {
+	if err := spawn("pr-monitor", "supervise", dir, pane); err != nil {
+		current, _ := run.Status(dir)
+		opts := options{"--state": {"blocked"}, "--actor": {"hook"}, "--summary": {"CI monitor launch failed: " + core.Clip(err.Error(), 300)}, "--next-action": {"inspect the run and retry"}}
+		if core.Int(current["attempt"], 0) == 0 {
+			opts["--increment-attempt"] = []string{""}
+		}
+		_, _ = run.Update(dir, opts)
+		return "CI monitor launch failed; durable details: " + filepath.Join(dir, "status.json")
+	}
+	return fmt.Sprintf("CI monitor %s. Durable state: %s. The session that opened the PR owns it until it is ready to merge; when the monitor reports, follow the pr skill.", verb, dir)
 }

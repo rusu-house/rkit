@@ -144,7 +144,7 @@ func start(a args.Args) error {
 	if req.focus != nil || !self {
 		selectors := a.Values["--reviewer"]
 		if !a.Has("--reviewer") && !a.Has("--full") && req.focus == nil && req.native {
-			req.team, err = deliveryTeam(req.diff, req.human)
+			req.team, err = selectTeam(req.diff, req.human)
 		} else {
 			req.team, err = config.ReviewTeam(selectors, req.human["required"] == false)
 		}

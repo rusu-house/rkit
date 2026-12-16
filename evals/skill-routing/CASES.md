@@ -71,7 +71,7 @@ rkit は、人の依頼ではなくハーネスの指示で各セッションを
 | `cr-other-model` | retry-branch | このブランチの変更、別のモデルにもレビューしてもらって | code-review |
 | `cr-pr-create` | retry-branch | PR 出してください。抜け漏れがないかを主に確認してください | code-review |
 
-- `cr-indep-review`: 独立レビューの入口は code-review。delegate はワーカーを動かす仕組みで、review-gate の手順を持たない
+- `cr-indep-review`: 独立レビューの入口は code-review。delegate はワーカーを動かす仕組みで、独立レビューの手順を持たない
 - `cr-other-model`: レビューするエージェントの選択は `rkit review start` の --reviewer で行う。consult は設計や診断の相談役で、差分のレビューではない
 - `cr-pr-create`: PR の無いブランチの push と gh pr create は、独立レビューが終わるまでフックが止める。PR の作成は公開前の審査から始まる
 

@@ -40,7 +40,7 @@ func version() string {
 //go:embed shared/skills/code-review/SKILL.md
 //go:embed shared/skills/code-review/references/first-review.md
 //go:embed shared/skills/code-review/references/re-review.md
-//go:embed shared/skills/code-review/references/review-gate.md
+//go:embed shared/skills/code-review/references/independent-review.md
 //go:embed shared/skills/consult/SKILL.md
 //go:embed shared/skills/delegate/SKILL.md
 //go:embed shared/skills/delegate/references/durable-runs.md

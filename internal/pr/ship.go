@@ -72,14 +72,14 @@ func ship(a args.Args) error {
 		return err
 	}
 	s.human = risk["required"] == true && risk["enforced"] == true
-	s.verification, err = run.VerifyDelivery(s.head, a.Values["--check"])
+	s.verification, err = run.VerifyShip(s.head, a.Values["--check"])
 	if err != nil {
 		return err
 	}
 	if err = s.current(); err != nil {
 		return err
 	}
-	s.approval, err = review.Delivery(l.cwd, l.branch, s.base, s.head, s.repo, a.Get("--context"), risk)
+	s.approval, err = review.ForShip(l.cwd, l.branch, s.base, s.head, s.repo, a.Get("--context"), risk)
 	if err != nil {
 		return err
 	}
@@ -123,11 +123,11 @@ func (s shipment) current() error {
 	if err = s.origin(); err != nil {
 		return err
 	}
-	if err = run.CheckDelivery(s.verification); err != nil {
+	if err = run.CheckShip(s.verification); err != nil {
 		return err
 	}
 	if s.approval != "" {
-		return review.CheckDelivery(s.approval, s.cwd, s.branch, s.base, s.head, s.repo)
+		return review.CheckShip(s.approval, s.cwd, s.branch, s.base, s.head, s.repo)
 	}
 	return nil
 }

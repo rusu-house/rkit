@@ -1,3 +1,4 @@
+// Package dispatch assigns durable runs to verified Herdr terminals.
 package dispatch
 
 import (
@@ -11,8 +12,14 @@ import (
 	"rkit/internal/core"
 	"rkit/internal/origin"
 	"rkit/internal/run"
+	"slices"
 	"strconv"
+	"strings"
 )
+
+type object = map[string]any
+type options = map[string][]string
+type bindings = map[string]string
 
 const dispatchOptions = "--role --coordinator-pane --variant --task-class --kind --model --effort --cwd --brief --settings --worktree --worktree-branch --worktree-base --split-pane --split-direction --split-ratio --expected-revision --name-prefix --reserve-summary"
 
@@ -318,4 +325,40 @@ func (r request) route(spec, status object) (object, error) {
 		chosen["hooks_required"] = agent.Lookup(kind).Ready != "" && (pinned || core.Truth(local["workers"]) || core.Truth(local["orchestrator"]))
 	}
 	return chosen, nil
+}
+
+func fallback(v any, d string) string {
+	if s := core.Str(v); s != "" {
+		return s
+	}
+	return d
+}
+
+func has(s string, values ...string) bool { return slices.Contains(values, s) }
+
+func emit(v any, pretty bool) int {
+	data, err := core.EncodeJSON(v, pretty)
+	if err != nil {
+		return fail(2, err)
+	}
+	os.Stdout.Write(data)
+	return 0
+}
+
+func fail(code int, reason any) int { fmt.Fprintln(os.Stderr, reason); return code }
+
+func minutes(name string, fallback, high int) int {
+	n, err := strconv.Atoi(strings.TrimSpace(os.Getenv(name)))
+	if err != nil {
+		return fallback
+	}
+	return min(high, max(0, n))
+}
+
+func count(name string, d, floor int) int {
+	n, err := strconv.Atoi(os.Getenv(name))
+	if err != nil {
+		return d
+	}
+	return max(n, floor)
 }

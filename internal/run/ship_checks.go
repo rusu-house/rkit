@@ -9,7 +9,7 @@ import (
 
 // Never execute a command supplied only by a repository policy. The caller
 // explicitly authorizes each command, and the target policy can require more.
-func VerifyDelivery(head string, checks []string) (string, error) {
+func VerifyShip(head string, checks []string) (string, error) {
 	if len(checks) == 0 {
 		checks = []string{"make check"}
 	}
@@ -46,7 +46,7 @@ func VerifyDelivery(head string, checks []string) (string, error) {
 	return dir, err
 }
 
-func CheckDelivery(dir string) error {
+func CheckShip(dir string) error {
 	r, err := Spec(dir)
 	if err != nil {
 		return err

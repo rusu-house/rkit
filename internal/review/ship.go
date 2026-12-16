@@ -1,7 +1,6 @@
 package review
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -10,59 +9,8 @@ import (
 	"rkit/internal/config"
 	"rkit/internal/core"
 	"rkit/internal/origin"
-	"strconv"
 	"strings"
 )
-
-// Only small, explicitly routine changes qualify for the configured single seat.
-// Missing statistics, binaries and unfamiliar output keep the whole team.
-func smallDiff(stats []byte) bool {
-	rows := bytes.Split(bytes.TrimSuffix(stats, []byte{0}), []byte{0})
-	if len(rows) > 8 {
-		return false
-	}
-	remaining := 200
-	for _, row := range rows {
-		fields := bytes.SplitN(row, []byte{'\t'}, 3)
-		if len(fields) != 3 || len(fields[2]) == 0 {
-			return false
-		}
-		for _, v := range fields[:2] {
-			n, err := strconv.Atoi(string(v))
-			if err != nil || n < 0 || n > remaining {
-				return false
-			}
-			remaining -= n
-		}
-	}
-	return true
-}
-
-func singleSeat(d diff, human object) bool {
-	if human["required"] == false {
-		stats, err := git(d.cwd, "diff", "--numstat", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", d.fork, d.head, "--")
-		return err == nil && smallDiff(stats)
-	}
-	return false
-}
-
-func deliveryTeam(d diff, human object) ([]object, error) {
-	return config.DefaultReviewTeam(singleSeat(d, human))
-}
-
-// Advice never relaxes project checks, review or publication permissions.
-func recommendations(human object, single bool) object {
-	risk, plan, models, team := "standard", "as_needed", "as_needed", "configured"
-	if human["required"] == false && single {
-		risk, plan, models = "minor", "skip", "configured"
-		if seats, err := config.DefaultReviewTeam(true); err == nil && len(seats) == 1 {
-			team, models = "single", "skip"
-		}
-	} else if human["required"] != false {
-		risk, plan, models = "high", "recommended", "recommended_if_available"
-	}
-	return object{"risk": risk, "detailed_plan": plan, "multiple_models": models, "delivery_review": team, "parallel": "estimate_with_worker_plan"}
-}
 
 func (q request) matches(r reviewRun) bool {
 	if r.spec["cwd"] != q.cwd || r.trigger["native"] != true || r.trigger["base_sha"] != q.fork || r.trigger["target"] != q.target {
@@ -108,8 +56,8 @@ func (r reviewRun) approved(head string) error {
 	return nil
 }
 
-// Delivery requires independent reports even for a documentation-only PR.
-func Delivery(cwd, branch, base, head, repo, context string, human object) (string, error) {
+// ForShip requires independent reports even for a documentation-only PR.
+func ForShip(cwd, branch, base, head, repo, context string, human object) (string, error) {
 	if err := nativeCoordinator(); err != nil {
 		return "", err
 	}
@@ -122,7 +70,7 @@ func Delivery(cwd, branch, base, head, repo, context string, human object) (stri
 		}
 	}
 	q.human = human
-	q.team, err = deliveryTeam(q.diff, q.human)
+	q.team, err = selectTeam(q.diff, q.human)
 	if err != nil {
 		return "", err
 	}
@@ -180,10 +128,10 @@ func Delivery(cwd, branch, base, head, repo, context string, human object) (stri
 			}
 		}
 		if growing {
-			if _, err = q.completeDelivery(r, repo); err != nil {
+			if _, err = q.completeShip(r, repo); err != nil {
 				return "", err
 			}
-			return Delivery(cwd, branch, base, head, repo, context, human)
+			return ForShip(cwd, branch, base, head, repo, context, human)
 		}
 	} else if exact && q.matches(r) {
 		fmt.Fprintln(os.Stderr, "Reusing review:", r.dir)
@@ -200,10 +148,10 @@ func Delivery(cwd, branch, base, head, repo, context string, human object) (stri
 		}
 		r = load(filepath.Join(q.root, id))
 	}
-	return q.completeDelivery(r, repo)
+	return q.completeShip(r, repo)
 }
 
-func (q request) completeDelivery(r reviewRun, repo string) (string, error) {
+func (q request) completeShip(r reviewRun, repo string) (string, error) {
 	cwd, branch, base, head := q.cwd, q.branch, q.fork, q.head
 	if err := r.checkForks(q.root, cwd, base, head); err != nil {
 		return "", err
@@ -220,10 +168,10 @@ func (q request) completeDelivery(r reviewRun, repo string) (string, error) {
 			return "", err
 		}
 	}
-	return r.dir, CheckDelivery(r.dir, cwd, branch, base, head, repo)
+	return r.dir, CheckShip(r.dir, cwd, branch, base, head, repo)
 }
 
-func CheckDelivery(dir, cwd, branch, base, head, repo string) error {
+func CheckShip(dir, cwd, branch, base, head, repo string) error {
 	r := load(dir)
 	if err := r.checkForks(Ledger(repo), cwd, base, head); err != nil {
 		return err

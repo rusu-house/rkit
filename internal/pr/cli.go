@@ -10,6 +10,8 @@ import (
 	"slices"
 )
 
+type object = map[string]any
+
 var PR = args.Topic{Name: "pr", Summary: "Verify, publish and monitor pull requests",
 	Notes:   "Requires an authenticated GitHub CLI (gh). Use the full pull request URL.",
 	Example: `rkit pr threads "$url" --unreplied`,

@@ -22,7 +22,7 @@ func agentSource(path string) bool {
 		}
 	}
 	switch path {
-	case "internal/hooks/agent_commands.go", "internal/worker/channel.go", "internal/hooks/codex_event.go", "internal/hooks/ready.go":
+	case "internal/hooks/agent_commands.go", "internal/worker/channel.go", "internal/hooks/codex_event.go", "internal/hooks/codex_ready.go":
 		return false
 	}
 	return true
