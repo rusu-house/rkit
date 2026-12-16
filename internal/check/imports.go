@@ -19,7 +19,7 @@ var dependencies = map[string]string{
 	"internal/config":      "agent core",
 	"internal/core":        "agent",
 	"internal/dispatch":    ". agent args config core origin run shell worker",
-	"internal/hooks":       ". advisor agent config core memory origin shell worker",
+	"internal/hooks":       ". advisor agent args config core memory origin shell worker",
 	"internal/install":     ". agent args config core shell",
 	"internal/launch":      "agent args config core origin shell",
 	"internal/memory":      "agent args core",
