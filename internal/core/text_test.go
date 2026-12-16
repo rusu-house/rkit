@@ -6,24 +6,31 @@ import (
 	"unicode"
 )
 
-func TestRedactUnicodeWhitespace(t *testing.T) {
+func TestRedactSeparators(t *testing.T) {
 	for ch := rune(0); ch <= unicode.MaxRune; ch++ {
-		if !unicode.IsSpace(ch) {
+		if !unicode.IsSpace(ch) && !unicode.IsControl(ch) {
 			continue
 		}
 		sep := string(ch)
 		for _, ex := range []string{
-			"password~=~HIDDEN~ok",
-			"Authorization~:~Basic~HIDDEN~ok",
-			"Bearer~HIDDEN~ok",
-			"cmd~--token~HIDDEN~ok",
-			"APP_KEY~:~HIDDEN~ok",
-			`"secret"~:~"HIDDEN"~ok`,
+			"password~=~HIDDEN ok",
+			"Authorization~:~Basic~HIDDEN ok",
+			"Bearer~HIDDEN ok",
+			"cmd~--token~HIDDEN ok",
+			"APP_KEY~:~HIDDEN ok",
+			`"secret"~:~"HIDDEN" ok`,
 		} {
 			input := strings.ReplaceAll(ex, "~", sep)
 			if got, want := Redact(input), strings.Replace(input, "HIDDEN", "[REDACTED]", 1); got != want {
 				t.Errorf("U+%04X: got %q, want %q", ch, got, want)
 			}
+		}
+		input, want := "password=HID"+sep+"DEN ok", "password=[REDACTED]"+sep+"DEN ok"
+		if !unicode.IsSpace(ch) {
+			want = "password=[REDACTED] ok"
+		}
+		if got := Redact(input); got != want {
+			t.Errorf("U+%04X: got %q, want %q", ch, got, want)
 		}
 	}
 }
@@ -39,9 +46,14 @@ func TestSanitizeSummary(t *testing.T) {
 		t.Fatalf("line breaks or values changed: %q", got)
 	}
 	for input, want := range map[string]string{
-		"password=abc\x7fHIDDEN ok\x7f":     "password=[REDACTED] ok ",
-		"password=abc\u009bHIDDEN ok\u009b": "password=[REDACTED] ok ",
-		"password\x01=\x01HIDDEN ok\t\n":    "password = [REDACTED] ok\t\n",
+		"password=abc\x7fHIDDEN ok\x7f":                 "password=[REDACTED] ok ",
+		"password=abc\u009bHIDDEN ok\u009b":             "password=[REDACTED] ok ",
+		"password\x01=\x01HIDDEN ok\t\n":                "password = [REDACTED] ok\t\n",
+		"token: DB_PASS:\u009b HIDDEN ok":               "token: [REDACTED] [REDACTED] ok",
+		`"password"` + "\x7f" + `:"password":"HIDDEN"`:  `"password" :"[REDACTED]":"[REDACTED]"`,
+		`{"token"` + "\u0080" + `:"a"secret":"HIDDEN"}`: `{"token" :"[REDACTED]"secret":"[REDACTED]"}`,
+		"password\x00=Bearer\u009b0m ok":                "password =[REDACTED] ok",
+		"--password\x00Bearer\u009b0m ok":               "--password [REDACTED] ok",
 	} {
 		if got := Sanitize(input, -1); got != want {
 			t.Errorf("Sanitize(%q) = %q, want %q", input, got, want)
@@ -64,6 +76,11 @@ func TestRedactChainedKeys(t *testing.T) {
 		"Bearer トークンで認証する":                     "Bearer トークンで認証する",
 		`--token "secret": "HIDDEN" ok`:        `--token [REDACTED] "[REDACTED]" ok`,
 		"password=DB_PASS=HIDDEN ok":           "password=[REDACTED] ok",
+		`"secret":"password":"HIDDEN" ok`:      `"secret":"[REDACTED]":"[REDACTED]" ok`,
+		"password=Bearer\x1b[0m ok":            "password=[REDACTED] ok",
+		"token: Bearer\x01HIDDEN ok":           "token: [REDACTED] ok",
+		"secret = \x1bbearer\nHIDDEN ok":       "secret = [REDACTED]\n[REDACTED] ok",
+		"DB_PASS=bearer\x00\tHIDDEN ok":        "DB_PASS=[REDACTED]\t[REDACTED] ok",
 	} {
 		if got := Redact(input); got != want {
 			t.Errorf("Redact(%q) = %q, want %q", input, got, want)
