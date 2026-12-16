@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"rkit/internal/core"
+	"rkit/internal/testkit"
 	"slices"
 	"strings"
 	"sync"
@@ -149,5 +150,27 @@ func TestPullRequestHead(t *testing.T) {
 		if got := sites(cmd, "/"); len(got) != 1 || got[0].refusal != unreadableHead {
 			t.Errorf("%q: %+v", cmd, got)
 		}
+	}
+}
+
+func TestChangesOmitSignatures(t *testing.T) {
+	root := t.TempDir()
+	run := func(args ...string) string {
+		t.Helper()
+		out, err := git(root, append([]string{"-c", "user.name=test", "-c", "user.email=test@example.org"}, args...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out)
+	}
+	run("init", "-q", "--template=", "-b", "main")
+	run("commit", "-q", "--allow-empty", "-m", "base")
+	base := strings.TrimSpace(run("rev-parse", "HEAD"))
+	testkit.SignCommits(t, root)
+	write(t, filepath.Join(root, "file.txt"), "text\n")
+	run("add", "file.txt")
+	run("commit", "-q", "-m", "change")
+	if out := run(changes(base, base, "HEAD")...); strings.Contains(out, "SIG_CREATED") || !strings.HasPrefix(strings.TrimSpace(out), "diff --git a/file.txt") {
+		t.Fatal(out)
 	}
 }

@@ -220,3 +220,22 @@ func TestShipReviews(t *testing.T) {
 		}
 	}
 }
+
+func TestSubjectOfSignedCommit(t *testing.T) {
+	root := t.TempDir()
+	for _, args := range [][]string{{"init", "-q", "--template="}, {"config", "user.name", "test"}, {"config", "user.email", "test@example.org"}} {
+		if _, err := gitText(root, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	testkit.SignCommits(t, root)
+	if _, err := gitText(root, "commit", "-q", "--allow-empty", "-m", "Fix the parser"); err != nil {
+		t.Fatal(err)
+	}
+	if got := core.Git(root, "log", "-1", "--format=%s"); got == "Fix the parser" {
+		t.Fatal("the fixture prints no signature")
+	}
+	if got := subject(root, "HEAD"); got != "Fix the parser" {
+		t.Fatalf("%q", got)
+	}
+}

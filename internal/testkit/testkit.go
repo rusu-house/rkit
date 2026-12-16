@@ -106,3 +106,19 @@ func Environ(t testing.TB) []string {
 	}
 	return env
 }
+
+// SignCommits makes Git sign commits in root with a fake program and print the
+// signature in every log.
+func SignCommits(t testing.TB, root string) {
+	t.Helper()
+	gpg := filepath.Join(t.TempDir(), "gpg")
+	Command(t, gpg, `#!/bin/sh
+echo "[GNUPG:] SIG_CREATED " >&2
+case "$*" in *--verify*) echo "signature details" >&2 ;; *) echo "-----BEGIN PGP SIGNATURE-----" ;; esac
+`)
+	for _, pair := range [][2]string{{"gpg.program", gpg}, {"commit.gpgSign", "true"}, {"log.showSignature", "true"}} {
+		if out, err := exec.Command("git", "-C", root, "config", pair[0], pair[1]).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+}

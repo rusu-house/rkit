@@ -201,8 +201,12 @@ func (s shipment) pushBranch() error {
 	return err
 }
 
+func subject(cwd, commit string) string {
+	return core.Git(cwd, "log", "-1", "--no-show-signature", "--format=%s", commit)
+}
+
 func (s shipment) publish(a args.Args) (pull, error) {
-	title := a.Default("--title", core.Git(s.cwd, "log", "-1", "--format=%s", s.head))
+	title := a.Default("--title", subject(s.cwd, s.head))
 	body := "Local checks and independent review passed for " + s.head + "."
 	if a.Has("--body-file") {
 		data, err := os.ReadFile(a.Get("--body-file"))

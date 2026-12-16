@@ -101,7 +101,7 @@ func (w workspace) settings() object {
 func checkEnv(tmp string) []string {
 	env := []string{
 		"CARGO_NET_OFFLINE=true", "GIT_TERMINAL_PROMPT=0", "TMPDIR=" + tmp,
-		"CLAUDE_CODE_TMPDIR=" + tmp,
+		"CLAUDE_CODE_TMPDIR=" + tmp, "GOCACHE=" + filepath.Join(tmp, "go-build"),
 	}
 	for _, key := range []string{
 		"PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE",
