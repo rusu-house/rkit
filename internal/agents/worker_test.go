@@ -57,6 +57,8 @@ func TestWorkerReviewIsolation(t *testing.T) {
 	dir := resolved(t.TempDir())
 	t.Setenv("HOME", dir)
 	t.Setenv("CODEX_HOME", filepath.Join(dir, "codex"))
+	scratch := resolved(t.TempDir())
+	t.Setenv("TMPDIR", scratch)
 	repo := filepath.Join(dir, "source")
 	run := filepath.Join(dir, "run")
 	worker := object{"cwd": filepath.Join(run, "review-test", "checkout"), "private_review_copy": true}
@@ -74,7 +76,7 @@ func TestWorkerReviewIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(args, "permissions.rkit-review-copy.network.enabled=false") || !slices.Contains(args, `shell_environment_policy.inherit="none"`) || strings.Contains(strings.Join(args, " "), repo) {
+	if !slices.Contains(args, "permissions.rkit-review-copy.network.enabled=false") || !slices.Contains(args, `shell_environment_policy.inherit="none"`) || strings.Contains(strings.Join(args, " "), repo) || !strings.Contains(strings.Join(args, " "), `TMPDIR = "`+scratch+"/rkit-review-") {
 		t.Fatal(args)
 	}
 	worker["cwd"] = repo

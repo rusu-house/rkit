@@ -177,11 +177,15 @@ func (l launch) codexReview(args []string) ([]string, error) {
 	tree := l.roots[0]
 	git := filepath.Join(tree, ".git")
 	home := filepath.Join(filepath.Dir(tree), "home")
-	tmp := filepath.Join(filepath.Dir(tree), "tmp")
-	for _, dir := range []string{home, tmp} {
-		if err := os.MkdirAll(dir, 0777); err != nil {
-			return nil, err
-		}
+	if err := os.MkdirAll(home, 0777); err != nil {
+		return nil, err
+	}
+	tmp, err := os.MkdirTemp("", "rkit-review-")
+	if err != nil {
+		return nil, err
+	}
+	if tmp, err = absolute(tmp); err != nil {
+		return nil, err
 	}
 	if err := l.summary(object{"write": []string{tree, tmp}, "guarded": []string{git}, "network": "closed", "publish": "refused", "secrets": "readable"}); err != nil {
 		return nil, err
