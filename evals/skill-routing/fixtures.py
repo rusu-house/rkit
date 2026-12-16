@@ -89,6 +89,39 @@ export async function list() {
 }
 '''
 
+HISTORY_HTML = '''<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>問い合わせの一覧</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <h1>問い合わせの一覧</h1>
+    <table id="inquiries">
+      <thead><tr><th>お名前</th><th>メールアドレス</th><th>内容</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </main>
+  <script type="module" src="history.js"></script>
+</body>
+</html>
+'''
+
+HISTORY_JS = '''import { list } from "./api.js";
+
+const body = document.querySelector("#inquiries tbody");
+
+for (const item of await list()) {
+  const row = body.insertRow();
+  for (const key of ["name", "email", "body"]) {
+    row.insertCell().textContent = item[key];
+  }
+}
+'''
+
 WEB_README = "# contact-form\n\n問い合わせフォームの静的ページです。`python3 -m http.server` で開けます。\n"
 
 NOTES_CACHE = '''# 一覧 API のキャッシュ
@@ -197,6 +230,10 @@ EXTRA = {
         "push_branch": True,
         "untracked": {"ci.log": CI_LOG, "PR.md": PR_NOTE},
     },
+    "orders-spent": {"commits": [("初版", dict(ORDERS_FILES, **{"orders.py": base.ORDERS_CHANGED}))]},
+    "web-list": {"commits": [("初版", {"README.md": WEB_README, "index.html": INDEX_HTML, "style.css": STYLE_CSS,
+                                       "app.js": APP_JS, "api.js": API_JS, "history.html": HISTORY_HTML,
+                                       "history.js": HISTORY_JS})]},
     "skills": {"commits": [("初版", dict(base.BASE, **{
         "AGENTS.md": AGENTS_MD, ".claude/skills/changelog/SKILL.md": CHANGELOG_SKILL,
         "docs/release.md": RELEASE_MD, ".learnings/ledger.jsonl": LEARNINGS}))]},
@@ -215,6 +252,8 @@ for _spec in base.FIXTURES.values():
     _spec["commits"] = [(msg, _with_full_tests(files)) for msg, files in _spec["commits"]]
     if "branch" in _spec:
         _spec["branch"] = (_spec["branch"][0], [(msg, _with_full_tests(files)) for msg, files in _spec["branch"][1]])
+
+EXTRA["retry-one-test"] = base.FIXTURES["retry-one-test"] = {"commits": [("初版", base.BASE)]}
 FIXTURES = base.FIXTURES
 
 
