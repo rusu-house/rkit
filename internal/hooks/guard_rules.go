@@ -22,8 +22,14 @@ var guardRules = []guardRule{
 }
 
 // The code must be a whole literal argument. A substitution could put the download itself in it.
-var responseReader = regexp.MustCompile("\\|\\s*python3?\\s+(?:-m\\s+json\\.tool|-c\\s*(?:'[^']*'|\"(?:[^\"\\\\$`]|\\\\.)*\"))(\\s|[;&|)]|$)")
-var runsCode = regexp.MustCompile(`(?i)exec|eval|system|popen|spawn|subprocess|runpy|pickle|marshal|__import__`)
+var responseReader = regexp.MustCompile("\\|\\s*python3?\\s+(?:-m\\s+json\\.tool|-c\\s*(?:'[^']*'|\"(?:[^\"\\\\$`]|\\\\.)*\"))(\\s|[;&|)<>]|$)")
+
+// Only modules that cannot run their input are dropped, so runsCode finds any other import.
+const readerModule = `(?:base64|collections|csv|datetime|html|itertools|json|math|operator|pprint|re|statistics|string|sys|textwrap|time)`
+const readerName = readerModule + `(?:\s+as\s+\w+)?`
+
+var readerImport = regexp.MustCompile(`\b(?:from\s+` + readerModule + `\s+import\b|import\s+` + readerName + `(?:\s*,\s*` + readerName + `)*\s*(?:[;\n'"]|$))`)
+var runsCode = regexp.MustCompile(`\bimport\b|\b(?:exec|eval|breakpoint|__import__)\s*\(`)
 
 // The beginning of a command includes shell keywords, assignments, redirections,
 // wrappers and command strings passed to an interpreter.

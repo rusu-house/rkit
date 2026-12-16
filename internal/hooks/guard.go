@@ -64,8 +64,9 @@ func guard(event object, args []string) int {
 // withoutResponseReaders drops pipes into Python code that only reads its input,
 // so the rule against running a download does not match them.
 func withoutResponseReaders(cmd string) string {
+	cmd = strings.ReplaceAll(cmd, "\\\n", " ")
 	return responseReader.ReplaceAllStringFunc(cmd, func(pipe string) string {
-		if runsCode.MatchString(pipe) {
+		if runsCode.MatchString(readerImport.ReplaceAllString(pipe, " ")) {
 			return pipe
 		}
 		return " " + responseReader.FindStringSubmatch(pipe)[1]
