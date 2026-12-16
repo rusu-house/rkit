@@ -104,7 +104,7 @@ def category(case):
 def actions(events):
     """メインのエージェントの操作を、コマンド、EDIT <パス>、SKILL <名前>、MCP <道具> の列にする。
 
-    Bash は &&、||、;、|、改行で区切った 1 つずつを操作とし、--help や -h を付けたものは数えない。
+    Bash は引用符の外の &&、||、;、|、改行で区切った 1 つずつを操作とし、# 以降のコメントと、--help や -h を付けたものは数えない。
     """
     out = []
     for ev in events:
