@@ -66,6 +66,13 @@ func TestCIDiagnosisHandoff(t *testing.T) {
 	if err != nil || s["state"] != "blocked" || s["summary"] != "CI failure diagnosis returned to coordinator" || !core.IsFile(filepath.Join(dir, "report.md")) {
 		t.Fatalf("stop lost the diagnosis: %v %v", s, err)
 	}
+	notices := core.Array(s["inbox_messages"])
+	if len(notices) != 1 || core.Obj(notices[0])["kind"] != "report" || !strings.Contains(core.Str(core.Obj(notices[0])["body"]), "report.md") {
+		t.Fatalf("coordinator got no report notice: %v", notices)
+	}
+	if report := readFile(t, filepath.Join(dir, "report.md")); !strings.Contains(report, "The build failed. Awaiting the coordinator.") {
+		t.Fatalf("report lost the diagnosis: %q", report)
+	}
 	calls := readFile(t, filepath.Join(root, "calls"))
 	if strings.Count(calls, "agent start") != 1 || strings.Count(calls, "agent prompt") != 1 {
 		t.Fatal(calls)

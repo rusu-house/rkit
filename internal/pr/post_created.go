@@ -75,11 +75,11 @@ func post() error {
 func (h *hook) route() error {
 	matches := pullInOutput.FindAllStringSubmatch(h.output, -1)
 	if len(matches) > 0 {
-		command := self("worker start") + " <run-dir> --role ci-manager"
+		watch := "Watch each PR yourself with \x60" + self("pr watch") + " <pr-url>\x60."
 		if shell.CreatesPR(h.command) {
 			for _, m := range matches[1:] {
 				if m[0] != matches[0][0] {
-					h.add("CI monitoring did not start: the output names more than one PR, so which one this command opened is unknown. Start it with \x60" + command + "\x60.")
+					h.add("CI monitoring did not start: the output names more than one PR, so which one this command opened is unknown. " + watch)
 					return nil
 				}
 			}
@@ -87,7 +87,7 @@ func (h *hook) route() error {
 				return err
 			}
 		} else if strings.Contains(strings.Join(strings.Fields(h.command), " "), "gh pr create") {
-			h.add("CI monitoring did not start: no command here starts with \x60gh pr create\x60 (wrapped in \x60bash -c\x60, a loop, or an \x60if\x60). Start it with \x60" + command + "\x60, or watch the checks yourself.")
+			h.add("CI monitoring did not start: no command here starts with \x60gh pr create\x60 (wrapped in \x60bash -c\x60, a loop, or an \x60if\x60). " + watch)
 		}
 	}
 	if shell.Foreground(h.command) == nil {

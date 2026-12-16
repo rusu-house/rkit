@@ -50,6 +50,25 @@ type sandbox struct {
 	env                    []string
 }
 
+var builtRkit string
+
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "rkit-review-test-")
+	if err != nil {
+		panic(err)
+	}
+	builtRkit = filepath.Join(dir, "rkit")
+	cmd := exec.Command("go", "build", "-o", builtRkit, "../../cmd/rkit")
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	code := 1
+	if cmd.Run() == nil {
+		_ = exec.Command(builtRkit, "--version").Run()
+		code = m.Run()
+	}
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
+
 func newSandbox(t *testing.T) sandbox {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -62,9 +81,8 @@ func newSandbox(t *testing.T) sandbox {
 			t.Fatal(err)
 		}
 	}
-	build := exec.Command("go", "build", "-o", filepath.Join(bin, "rkit"), "../../cmd/rkit")
-	if b, e := build.CombinedOutput(); e != nil {
-		t.Fatalf("build: %v\n%s", e, b)
+	if err := os.Link(builtRkit, filepath.Join(bin, "rkit")); err != nil {
+		t.Fatal(err)
 	}
 	out, e := exec.Command("git", "--exec-path").Output()
 	if e != nil {
