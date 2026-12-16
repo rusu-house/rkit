@@ -22,7 +22,7 @@ func terminalFixture(t *testing.T) string {
 		"HOME": dir, "PATH": dir, "CODEX_HOME": dir, "RKIT_STATE_DIR": dir,
 		"HERDR_ENV": "1", "HERDR_PANE_ID": "retired", "HERDR_WORKSPACE_ID": "old",
 		"RKIT_POLL_SCALE": "0.001", "CLI": candidate, "OWNER": "new",
-		"CODEX_THREAD_ID": "", "CLAUDE_CODE_SESSION_ID": "", "OLD": "", "TERM_ID": "",
+		"CODEX_THREAD_ID": "", "CLAUDE_CODE_SESSION_ID": "", "OLD": "", "TERM_ID": "", "LAUNCH_ONLY": "", "RKIT_PROBE_DIR": "",
 	} {
 		t.Setenv(k, v)
 	}
