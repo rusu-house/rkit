@@ -112,7 +112,7 @@ func (r reviewRun) covers(head string) bool {
 	if !ancestor(cwd, done, head) {
 		return false
 	}
-	added, err := git(cwd, changes(done, r.mergedBase(done, head), head)...)
+	added, err := git(cwd, append(changes(done, r.mergedBase(done, head), head), plainDiff...)...)
 	return err == nil && len(added) == 0
 }
 

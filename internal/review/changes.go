@@ -5,6 +5,9 @@ import (
 	"strings"
 )
 
+// plainDiff ignores the diff tools that the user configured.
+var plainDiff = []string{"--no-ext-diff", "--no-textconv", "--no-color"}
+
 // changes returns the git command that shows what the branch added after a
 // reviewed commit. Commits that came from the base are left out, and a merge
 // shows only how its conflicts were resolved.
