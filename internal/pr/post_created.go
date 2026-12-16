@@ -2,7 +2,6 @@ package pr
 
 import (
 	"cmp"
-	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -13,7 +12,6 @@ import (
 	"rkit/internal/shell"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -134,14 +132,6 @@ func (h *hook) open(found []string) (bool, error) {
 		"--coordinator-pane": {pane}, "--session-id": {h.session}, "--trigger-json": {core.Compact(trigger)}, "--max-attempts": {"3"},
 	})
 	if err != nil {
-		// MkdirAll reports ENOTDIR when the final path is a file. The
-		// original hook reported mkdir's EEXIST for that same collision.
-		var path *os.PathError
-		if errors.As(err, &path) && path.Op == "mkdir" && errors.Is(err, syscall.ENOTDIR) {
-			if info, statErr := os.Stat(path.Path); statErr == nil && !info.IsDir() {
-				return false, errors.New("File exists (os error 17)")
-			}
-		}
 		return false, err
 	}
 	if !created {

@@ -105,14 +105,14 @@ func installRelease(repository, version, agents, config string) error {
 var validRepo = regexp.MustCompile("^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$")
 
 func update(args []string) error {
-	checkOnly := slices.Equal(args, []string{Update.Switches})
-	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-		fmt.Print(Update.Help(args))
-		return nil
+	parsed, err := Update.Parse(args)
+	if err != nil {
+		return err
 	}
-	if len(args) > 0 && !checkOnly {
+	if len(parsed.Pos) > 0 {
 		return errors.New("Usage: rkit update [--check]")
 	}
+	checkOnly := parsed.Has("--check")
 	if core.BrewBin() != "" {
 		fmt.Println("Managed by Homebrew. Run brew upgrade rkit, then rkit setup to refresh integrations.")
 		return nil
@@ -147,7 +147,7 @@ func update(args []string) error {
 	if err != nil {
 		return errors.New("No update targets registered. " + first)
 	}
-	names, err := stringList(saved["agents"])
+	names, err := stringList(saved, "agents")
 	if err != nil {
 		return err
 	}

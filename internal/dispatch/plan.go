@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"rkit/internal/args"
 	"rkit/internal/core"
 	"rkit/internal/run"
 	"slices"
@@ -28,13 +29,17 @@ type batchEstimate struct {
 	Tasks   []workload `json:"tasks"`
 }
 
-func workerPlan(args []string) int {
-	if len(args) != 1 {
+func workerPlan(argv []string) int {
+	parsed, err := args.Parse(argv, "", "")
+	if err != nil {
+		return fail(2, err)
+	}
+	if len(parsed.Pos) != 1 {
 		return fail(2, "Specify one plan file or - for stdin")
 	}
 	src := os.Stdin
-	if args[0] != "-" {
-		f, e := os.Open(args[0])
+	if parsed.Pos[0] != "-" {
+		f, e := os.Open(parsed.Pos[0])
 		if e != nil {
 			return fail(2, e)
 		}

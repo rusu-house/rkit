@@ -6,10 +6,7 @@ import (
 	"os"
 	"rkit/internal/args"
 	"rkit/internal/core"
-	"slices"
 	"strings"
-	"syscall"
-	"unicode/utf8"
 )
 
 var usage = strings.TrimSpace(ReviewCLI.Help(nil))
@@ -18,32 +15,13 @@ type refusal string
 
 func (e refusal) Error() string                 { return string(e) }
 func refuse(format string, values ...any) error { return refusal(fmt.Sprintf(format, values...)) }
-func readText(path string) (string, error) {
-	b, e := os.ReadFile(path)
-	if os.IsNotExist(e) {
-		return "", errors.New("No such file or directory (os error 2)")
-	}
-	if errors.Is(e, syscall.EISDIR) {
-		return "", errors.New("Is a directory (os error 21)")
-	}
-	if os.IsPermission(e) {
-		return "", errors.New("Permission denied (os error 13)")
-	}
-	if e != nil {
-		return "", e
-	}
-	if !utf8.Valid(b) {
-		return "", errors.New("stream did not contain valid UTF-8")
-	}
-	return string(b), nil
-}
 
 func parse(command string, argv []string) (args.Args, error) {
 	topic, ok := ReviewCLI.Child(command)
 	if !ok {
 		return args.Args{}, errors.New(usage)
 	}
-	a, e := topic.Parse(argv, args.Argparse)
+	a, e := topic.Parse(argv)
 	if e != nil {
 		return a, e
 	}
@@ -82,7 +60,7 @@ func Run(name string, argv []string) int {
 		}
 		return hook()
 	}
-	if len(argv) == 0 || slices.Contains(argv, "--help") || slices.Contains(argv, "-h") {
+	if len(argv) == 0 {
 		fmt.Print(ReviewCLI.Help(argv))
 		return 0
 	}
@@ -133,7 +111,7 @@ func execute(cmd string, a args.Args) error {
 		return stats(a)
 	case "findings":
 		if a.Has("--report") {
-			text, e := readText(a.Get("--report"))
+			text, e := core.ReadText(a.Get("--report"))
 			if e != nil {
 				return e
 			}

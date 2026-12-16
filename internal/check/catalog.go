@@ -111,9 +111,9 @@ func (r *runner) catalogRoles() (outcome, error) {
 }
 
 func catalogText(path string) (string, error) {
-	text, reason := readText(path)
-	if reason != "" {
-		return "", fmt.Errorf("%s: %s", path, reason)
+	text, err := core.ReadText(path)
+	if err != nil {
+		return "", err
 	}
 	return strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(text), nil
 }

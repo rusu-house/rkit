@@ -22,12 +22,15 @@ const layoutUsage = "rkit layout task <open|close|check|list>\nrkit layout sessi
 var taskID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,26}$`)
 
 func layout(argv []string) int {
-	if has("--help", argv...) || has("-h", argv...) {
-		fmt.Print(Layout.Help(argv))
-		return 0
-	}
-	if len(argv) == 3 && argv[0] == "session" && argv[1] == "bind" {
-		id, err := origin.Bind(argv[2])
+	if len(argv) >= 2 && argv[0] == "session" && argv[1] == "bind" {
+		parsed, err := args.Parse(argv[2:], "", "")
+		if err != nil {
+			return fail(2, err)
+		}
+		if len(parsed.Pos) != 1 {
+			return fail(2, layoutUsage)
+		}
+		id, err := origin.Bind(parsed.Pos[0])
 		if err != nil {
 			return fail(2, err)
 		}
@@ -40,7 +43,7 @@ func layout(argv []string) int {
 		values = append(values, action.Values)
 		switches = append(switches, action.Switches)
 	}
-	parsed, err := args.Parse(argv, strings.Join(values, " "), strings.Join(switches, " "), args.Lenient)
+	parsed, err := args.Parse(argv, strings.Join(values, " "), strings.Join(switches, " "))
 	if err != nil {
 		return fail(2, err)
 	}

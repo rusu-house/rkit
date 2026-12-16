@@ -64,7 +64,7 @@ func ForShip(cwd, branch, base, head, repo, context string, human object) (strin
 	q := request{diff: diff{cwd: cwd, branch: branch, base: "origin/main", fork: base, target: base, head: head}, root: Ledger(repo), native: true, external: true, session: origin.CallerSession(), human: human}
 	var err error
 	if context != "" {
-		q.context, err = readText(context)
+		q.context, err = core.ReadText(context)
 		if err != nil {
 			return "", err
 		}

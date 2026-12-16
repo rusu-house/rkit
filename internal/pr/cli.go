@@ -7,7 +7,6 @@ import (
 	"os"
 	"rkit/internal/args"
 	"rkit/internal/core"
-	"slices"
 )
 
 type object = map[string]any
@@ -86,7 +85,7 @@ func monitor(argv []string) (int, error) {
 }
 
 func pullRequest(argv []string) (int, error) {
-	if len(argv) == 0 || slices.Contains(argv, "-h") || slices.Contains(argv, "--help") {
+	if len(argv) == 0 {
 		fmt.Print(PR.Help(argv))
 		return 0, nil
 	}
@@ -94,7 +93,7 @@ func pullRequest(argv []string) (int, error) {
 	if !ok {
 		return 2, errors.New("rkit pr watch URL\nrkit pr threads URL [--unreplied]")
 	}
-	opts, err := topic.Parse(argv[1:], args.Argparse)
+	opts, err := topic.Parse(argv[1:])
 	if err == nil && argv[0] == "threads" {
 		err = opts.Exclusive("--all", "--unreplied")
 	}

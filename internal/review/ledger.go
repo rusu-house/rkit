@@ -141,7 +141,7 @@ func rounds(child string) []string {
 			if status["state"] != "completed" || header == "" || seen[header] {
 				return
 			}
-			text, err := readText(filepath.Join(child, path))
+			text, err := core.ReadText(filepath.Join(child, path))
 			if err != nil || !strings.HasPrefix(text, "# "+header+"\n") {
 				return
 			}
@@ -211,7 +211,7 @@ func (r reviewRun) buildFor(include func(dir string, round int) bool) *ledger {
 			if include != nil && !include(rv.dir, j+1) {
 				continue
 			}
-			text, _ := readText(filepath.Join(rv.dir, path))
+			text, _ := core.ReadText(filepath.Join(rv.dir, path))
 			rec := parseReport(text, rv.ID, j+1)
 			rv.Rounds = append(rv.Rounds, round{path, j + 1, rec.Target, rec.Verdict})
 			l.Notes = append(l.Notes, rec.Notes...)

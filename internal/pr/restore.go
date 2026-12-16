@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"rkit/internal/args"
 	"rkit/internal/core"
 	"rkit/internal/dispatch"
 	"rkit/internal/origin"
@@ -25,23 +26,22 @@ type recovery struct {
 	failed        int
 }
 
-func sessions(args []string) (int, error) {
-	if len(args) == 0 {
-		return resume([]string{"--list"}, true)
+func sessions(argv []string) (int, error) {
+	action := "list"
+	if len(argv) > 0 {
+		action, argv = argv[0], argv[1:]
 	}
-	if len(args) == 2 && (args[1] == "--help" || args[1] == "-h") {
-		fmt.Print(run.Session.Help(args))
-		return 0, nil
+	a, err := args.Parse(argv, "", "")
+	if err != nil {
+		return 2, err
 	}
-	if len(args) == 1 {
-		switch args[0] {
-		case "list":
-			return resume([]string{"--list"}, true)
-		case "restore":
-			return resume(nil, false)
-		}
+	if len(a.Pos) > 0 || action != "list" && action != "restore" {
+		return 2, errors.New("Usage: rkit session [list|restore]")
 	}
-	return 2, errors.New("Usage: rkit session [list|restore]")
+	if action == "restore" {
+		return resume(nil, false)
+	}
+	return resume([]string{"--list"}, true)
 }
 
 func resume(argv []string, interactive bool) (int, error) {

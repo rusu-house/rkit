@@ -1,9 +1,11 @@
 package run
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	argparser "rkit/internal/args"
 	"rkit/internal/core"
 	"rkit/internal/shell"
 	"slices"
@@ -18,7 +20,6 @@ const turnEnding = `手番の終え方: ツールを呼ばないメッセージ�
   3. どれも残りの作業を止めていないのに、決めてほしいことを並べる。
   4. 手番が長くなった、区切りがついた、という理由で報告に切り替える。
 途中経過や、決まっていない点への勧めは書いてよい。ただし次のツール呼び出しと同じメッセージに書き、返事に依存しない作業を続ける。進め方を変えるよう促す文や、待つと申し出る文を書きかけたら、消して次の作業をする。選んだやり方で行き詰まったら、%s。止まってよいのは、進行役の返事がないと何も進められないときと、止めているものが意図して守られているとき（権限やサンドボックスによる拒否など）だけ。危険な操作や取り消せない操作の確認は、この指示より優先する。`
-const guideUsage = "Usage: rkit worker guide DIR"
 
 func env(key, fallback string) string {
 	if v, ok := os.LookupEnv(key); ok {
@@ -29,10 +30,14 @@ func env(key, fallback string) string {
 
 func Guide(args []string) int {
 	dir := os.Getenv("RKIT_RUN_DIR")
-	if len(args) == 1 && !strings.HasPrefix(args[0], "-") {
-		dir = args[0]
-	} else if len(args) > 0 || dir == "" {
-		fmt.Fprintln(os.Stderr, guideUsage)
+	parsed, err := argparser.Parse(args, "", "")
+	if len(parsed.Pos) == 1 {
+		dir = parsed.Pos[0]
+	} else if err == nil && (len(parsed.Pos) > 1 || dir == "") {
+		err = errors.New("Usage: rkit worker guide DIR")
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		return 2
 	}
 	s, err := Status(dir)

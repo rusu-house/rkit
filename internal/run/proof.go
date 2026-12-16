@@ -291,11 +291,16 @@ func sameProbe(r, s object, check string, argv []string, id string) bool {
 
 // The oracle is supplied at audit time, not by the task being graded.
 func auditSession(args []string) int {
-	if len(args) < 3 || args[1] != "--" {
-		fmt.Fprintln(os.Stderr, "Usage: rkit session audit DIR -- COMMAND ...")
+	spec, _ := Session.Child("audit")
+	dir, argv, err := parseCommand(args, spec)
+	if err == nil && len(argv) == 0 {
+		err = errors.New("Usage: rkit session audit DIR -- COMMAND ...")
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		return 2
 	}
-	if err := auditTask(args[0], args[2:]); err != nil {
+	if err := auditTask(dir, argv); err != nil {
 		fmt.Fprintln(os.Stderr, clean(err.Error()))
 		if errors.Is(err, errIncorrect) {
 			return 1

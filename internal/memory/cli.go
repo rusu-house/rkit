@@ -49,7 +49,12 @@ func Run(_ string, argv []string) int {
 		fmt.Print(Topic.Help(nil))
 		return 0
 	}
-	if err := execute(argv, os.Stdout, approve); err != nil {
+	a, err := parse(argv)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
+	if err := execute(argv[0], a, os.Stdout, approve); err != nil {
 		fmt.Fprintln(os.Stderr, "Memory operation refused. Check repository, evidence, task ID, local approval and memory --help.")
 		return 1
 	}
@@ -71,21 +76,27 @@ func approve(summary string) bool {
 	return err == nil && strings.TrimSpace(s) == "approve"
 }
 
-func execute(argv []string, out io.Writer, confirm func(string) bool) error {
-	op := argv[0]
-	topic, ok := Topic.Child(op)
+func parse(argv []string) (args.Args, error) {
+	topic, ok := Topic.Child(argv[0])
 	if !ok {
-		return invalid
+		return args.Args{}, fmt.Errorf("Unknown subcommand: %s", argv[0])
 	}
-	a, err := topic.Parse(argv[1:], args.Strict)
-	if err != nil || len(a.Pos) != 0 || topic.CheckRequired(a) != nil {
-		return invalid
+	a, err := topic.Parse(argv[1:])
+	if err != nil {
+		return a, err
+	}
+	if len(a.Pos) > 0 {
+		return a, errors.New("Unexpected positional arguments")
 	}
 	for k, vs := range a.Values {
-		if len(vs) != 1 || k != "--personal" && k != "--agent" && strings.TrimSpace(vs[0]) == "" {
-			return invalid
+		if len(vs) != 1 || slices.Contains(strings.Fields(topic.Values), k) && strings.TrimSpace(vs[0]) == "" {
+			return a, fmt.Errorf("Specify %s once with a value", k)
 		}
 	}
+	return a, topic.CheckRequired(a)
+}
+
+func execute(op string, a args.Args, out io.Writer, confirm func(string) bool) error {
 	emit := json.NewEncoder(out).Encode
 	if op == "catalog" {
 		if !a.Has("--issue") {

@@ -155,7 +155,7 @@ func group(expr string, leading, fold bool) (string, int, bool, bool, string) {
 		return "", 0, false, false, verbose
 	}
 	if strings.ContainsAny(flags, "UR") || strings.Contains(off, "u") {
-		return "", 0, false, false, rustFlag
+		return "", 0, false, false, engineFlag
 	}
 	if strings.Contains(on, "i") {
 		fold = true

@@ -49,7 +49,7 @@ func (r reviewRun) importExternal(a args.Args) error {
 	if !a.Has("--file") || s["state"] != "waiting" || w["external"] != true || core.Str(w["report_header"]) == "" {
 		return refuse("Use --file with a pending external review")
 	}
-	text, err := readText(a.Get("--file"))
+	text, err := core.ReadText(a.Get("--file"))
 	if err != nil {
 		return err
 	}

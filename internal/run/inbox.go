@@ -24,6 +24,11 @@ func inbox(args []string) (any, error) {
 	seenDir := false
 	for pos < len(args) {
 		a := args[pos]
+		if a == "--" && !seenDir {
+			seenDir = true
+			pos += 2
+			continue
+		}
 		if a == "--side" || a == "--session-id" {
 			pos += 2
 			continue

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"rkit/internal/agent"
 	"rkit/internal/args"
 	"rkit/internal/shell"
@@ -68,8 +67,12 @@ func Run(name string, argv []string) int {
 }
 
 func show(argv []string) error {
-	only := slices.Equal(argv, []string{"orchestrator"})
-	if len(argv) > 0 && !only {
+	a, err := Config.Parse(argv)
+	if err != nil {
+		return err
+	}
+	only := slices.Equal(a.Pos, []string{"orchestrator"})
+	if len(a.Pos) > 0 && !only {
 		return errors.New("Usage: rkit config [orchestrator]")
 	}
 	settings, err := config.Load()
@@ -207,15 +210,11 @@ func launch(args []string) (int, error) {
 	if code, err := checkReady(agent.Lookup(core.Str(selected["agent"])).Ready); code != 0 || err != nil {
 		return code, err
 	}
-	exe, err := findProgram(argv[0])
+	exe, err := exec.LookPath(argv[0])
 	if err != nil {
 		return 2, err
 	}
-	err = syscall.Exec(exe, argv, env)
-	if err == syscall.ENOENT {
-		return 2, errors.New("No such file or directory (os error 2)")
-	}
-	return 2, err
+	return 2, fmt.Errorf("%s: %w", exe, syscall.Exec(exe, argv, env))
 }
 
 func (l launcher) selected() (object, error) {
@@ -294,17 +293,4 @@ func checkReady(check string) (int, error) {
 		return exit.ExitCode(), nil
 	}
 	return 2, nil
-}
-
-func findProgram(name string) (string, error) {
-	path, err := exec.LookPath(name)
-	if err == nil {
-		return path, nil
-	}
-	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
-		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
-			return "", errors.New("Permission denied (os error 13)")
-		}
-	}
-	return "", fmt.Errorf("%s not found on PATH", name)
 }

@@ -33,7 +33,7 @@ func (o options) number(k string, def int64) int64 {
 func (o options) all(k string) []string { return append([]string{}, o[k]...) }
 
 func parse(args []string, s argparser.Topic, needDir bool) (string, options, error) {
-	parsed, err := s.Parse(args, argparser.Strict)
+	parsed, err := s.Parse(args)
 	if err != nil {
 		return "", nil, err
 	}
@@ -60,7 +60,24 @@ func parse(args []string, s argparser.Topic, needDir bool) (string, options, err
 	return dir, o, nil
 }
 
-func help(args []string) bool { return argparser.WantsHelp(args) }
+// parseCommand splits "DIR -- COMMAND ...". A leading "--" only marks a
+// directory whose name starts with "-".
+func parseCommand(args []string, spec argparser.Topic) (string, []string, error) {
+	start := 0
+	if len(args) > 0 && args[0] == "--" {
+		start = 1
+	}
+	var command []string
+	if i := slices.Index(args[start:], "--"); i >= 0 {
+		args, command = args[:start+i], args[start+i+1:]
+		if len(command) == 0 {
+			return "", nil, errors.New("Missing command after --")
+		}
+	}
+	dir, _, err := parse(args, spec, true)
+	return dir, command, err
+}
+
 func Run(name string, args []string) int {
 	var v any
 	var err error
@@ -70,7 +87,7 @@ func Run(name string, args []string) int {
 	case "stop-run-guard", "run-lifecycle":
 		return readHook(name)
 	case "inbox":
-		if len(args) == 0 || help(args) {
+		if len(args) == 0 {
 			fmt.Print(Inbox.Help(args))
 			return 0
 		}
@@ -80,10 +97,6 @@ func Run(name string, args []string) int {
 			return 2
 		}
 	case "session":
-		if help(args) {
-			fmt.Print(Session.Help(args))
-			return 0
-		}
 		cmd := ""
 		if len(args) > 0 {
 			cmd, args = args[0], args[1:]
@@ -94,7 +107,7 @@ func Run(name string, args []string) int {
 		case "audit":
 			return auditSession(args)
 		case "baseline", "verify":
-			return verifySession(args, cmd == "baseline")
+			return verifySession(cmd, args)
 		case "done", "cancel":
 			return finishSession(cmd, args)
 		}
@@ -182,7 +195,7 @@ func execute(cmd, dir string, o options) (v any, code int, err error) {
 func finishSession(action string, args []string) int {
 	spec, _ := Session.Child(action)
 	usage := "Usage: rkit session " + action + " DIR TEXT [--expected-revision N]"
-	parsed, err := spec.Parse(args, argparser.Strict)
+	parsed, err := spec.Parse(args)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 2
@@ -210,7 +223,7 @@ func finishSession(action string, args []string) int {
 func newSession(args []string) int {
 	spec, _ := Session.Child("new")
 	const usage = `Usage: rkit session new "GOAL" [--acceptance TEXT] [--check COMMAND]`
-	parsed, err := spec.Parse(args, argparser.Strict)
+	parsed, err := spec.Parse(args)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 2

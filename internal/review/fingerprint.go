@@ -3,7 +3,6 @@ package review
 import (
 	"fmt"
 	"os"
-	"rkit/internal/args"
 	"rkit/internal/core"
 )
 
@@ -12,7 +11,7 @@ func Fingerprint(root string) (string, error)        { return core.WorktreeFinge
 
 func fingerprint(argv []string) int {
 	topic, _ := ReviewCLI.Child("fingerprint")
-	a, err := topic.Parse(argv, args.Argparse)
+	a, err := topic.Parse(argv)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 2

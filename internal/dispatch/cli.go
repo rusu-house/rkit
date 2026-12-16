@@ -39,7 +39,7 @@ func Run(name string, argv []string) int {
 	if name == "layout" {
 		return layout(argv)
 	}
-	if len(argv) == 0 || has("--help", argv...) || has("-h", argv...) {
+	if len(argv) == 0 {
 		fmt.Print(Worker.Help(argv))
 		return 0
 	}
@@ -87,7 +87,7 @@ func execute(action string, argv []string) (any, int, error) {
 	if !ok {
 		return nil, 2, fmt.Errorf("Unknown subcommand: %s", action)
 	}
-	o, err := topic.Parse(argv, args.Lenient)
+	o, err := topic.Parse(argv)
 	if err != nil {
 		return nil, 2, err
 	}

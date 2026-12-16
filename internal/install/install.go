@@ -75,7 +75,7 @@ func Run(name string, args []string) int {
 	case "setup", "install", "uninstall":
 		opts := options{agent: "configured", remove: name == "uninstall"}
 		err = opts.parse(args)
-		if err == nil && !opts.help {
+		if err == nil {
 			if opts.instructions != "" {
 				status = 1
 				err = opts.place()
@@ -96,7 +96,7 @@ func Run(name string, args []string) int {
 type options struct {
 	agent, instructions, skills, mode, components string
 	targets                                       []string
-	dry, list, plugin, herdr, remove, help        bool
+	dry, list, plugin, herdr, remove              bool
 }
 
 func (o *options) parse(args []string) error {
@@ -116,14 +116,6 @@ func (o *options) parse(args []string) error {
 			}
 			o.herdr = o.herdr || a == herdrFlag
 			o.plugin = o.plugin || a == pluginFlag
-		case "-h", "--help":
-			topic := Setup
-			if o.remove {
-				topic = Uninstall
-			}
-			fmt.Print(topic.Help(nil))
-			o.help = true
-			return nil
 		case agentFlag, configFlag, instructionsFlag, skillsFlag, componentsFlag, targetFlag, modeFlag:
 			if a == modeFlag && provided[a] {
 				return errors.New("Specify --mode only once")
@@ -357,33 +349,17 @@ type installation struct {
 	retired                  []string
 }
 
-func invalidType(value any, want string) error {
-	kind := "number"
-	switch v := value.(type) {
-	case nil:
-		kind = "null"
-	case bool:
-		kind = fmt.Sprintf("boolean `%t`", v)
-	case string:
-		kind = fmt.Sprintf("string %q", v)
-	case object:
-		kind = "map"
-	case []any:
-		kind = "sequence"
-	}
-	return fmt.Errorf("invalid type: %s, expected a %s", kind, want)
-}
-
-func stringList(v any) ([]string, error) {
-	values := core.Array(v)
-	if values == nil {
-		return nil, invalidType(v, "sequence")
+func stringList(data object, key string) ([]string, error) {
+	invalid := fmt.Errorf("Invalid installation profile: %s must be a list of strings", key)
+	values, ok := data[key].([]any)
+	if !ok {
+		return nil, invalid
 	}
 	out := make([]string, 0, len(values))
 	for _, value := range values {
 		s, ok := value.(string)
 		if !ok {
-			return nil, invalidType(value, "string")
+			return nil, invalid
 		}
 		out = append(out, s)
 	}
@@ -499,8 +475,8 @@ func readProfile(share string) (profile, error) {
 	if err != nil {
 		return saved, err
 	}
-	if v, ok := data["agents"]; ok {
-		names, err := stringList(v)
+	if _, ok := data["agents"]; ok {
+		names, err := stringList(data, "agents")
 		if err != nil {
 			return saved, err
 		}
@@ -509,7 +485,7 @@ func readProfile(share string) (profile, error) {
 		}
 	}
 	if data["assets"] != nil {
-		if saved.assets, err = stringList(data["assets"]); err != nil {
+		if saved.assets, err = stringList(data, "assets"); err != nil {
 			return saved, err
 		}
 	}

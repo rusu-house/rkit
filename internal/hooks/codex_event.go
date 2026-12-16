@@ -3,7 +3,6 @@ package hooks
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -13,21 +12,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 )
 
 var embeddedExit = regexp.MustCompile(`(?m)^Process exited with code\s+(-?\d+)\s*$`)
 var numericExit = regexp.MustCompile(`^-?\d+$`)
 var patchPath = regexp.MustCompile(`(?m)^\*\*\* (Add File|Update File|Delete File|Move to): (.+)$`)
-
-func osReason(err error) string {
-	var code syscall.Errno
-	if !errors.As(err, &code) {
-		return err.Error()
-	}
-	reason := code.Error()
-	return fmt.Sprintf("%s%s (os error %d)", strings.ToUpper(reason[:1]), reason[1:], code)
-}
 
 func normalize(event object) error {
 	if event == nil {

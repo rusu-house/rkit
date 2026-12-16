@@ -27,7 +27,7 @@ type execJob struct {
 
 func execWorker(argv []string) int {
 	topic, _ := Worker.Child("exec")
-	o, err := topic.Parse(argv, args.Strict)
+	o, err := topic.Parse(argv)
 	if err != nil {
 		return fail(2, err)
 	}

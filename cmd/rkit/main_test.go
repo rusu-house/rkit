@@ -8,7 +8,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"rkit/internal/args"
 	"rkit/internal/review"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -23,10 +25,10 @@ var rkitBinary string
 
 func TestMain(m *testing.M) {
 	// A test invoked from a Git hook must never stage changes in the caller's index,
-	// and tests must not read the caller's Git configuration or rkit state.
+	// and tests must not read the caller's Git configuration, rkit state or Herdr terminal.
 	for _, kv := range os.Environ() {
 		key, _, _ := strings.Cut(kv, "=")
-		if strings.HasPrefix(key, "GIT_") || strings.HasPrefix(key, "RKIT_") || key == "XDG_CONFIG_HOME" || key == "XDG_STATE_HOME" {
+		if strings.HasPrefix(key, "GIT_") || strings.HasPrefix(key, "RKIT_") || strings.HasPrefix(key, "HERDR_") || key == "XDG_CONFIG_HOME" || key == "XDG_STATE_HOME" {
 			os.Unsetenv(key)
 		}
 	}
@@ -274,6 +276,8 @@ func TestCLIDiagnostics(t *testing.T) {
 		{"launch --resume", "--resume requires a session ID"},
 		{"worker unknown", "Unknown subcommand: unknown"},
 		{"pr-monitor unknown", "Usage: rkit pr-monitor supervise DIR PANE | follow-push DIR"},
+		{"doctor --model -x", "Usage: rkit doctor [--model MODEL]"},
+		{"memory catalog --issue=a --issue=b", "Specify --issue once with a value"},
 		{"review fingerprint --bad", "Unknown option: --bad"},
 		{"review-gate fingerprint", "review-gate is a hook and takes no arguments. Use rkit review."},
 		{"signals-reclassify --days nope", "--days requires an integer, got nope"},
@@ -281,6 +285,49 @@ func TestCLIDiagnostics(t *testing.T) {
 		got := invoke(t, dir, rkitBinary, "", strings.Fields(tc.args)...)
 		if got.code != 2 || got.stdout != "" || got.stderr != tc.want+"\n" {
 			t.Errorf("%s: %+v", tc.args, got)
+		}
+	}
+}
+
+// Every public command parses its own arguments the same way. launch and resume
+// are the exceptions because they pass unknown options to the agent.
+func TestUnknownOptions(t *testing.T) {
+	dir := t.TempDir()
+	var check func(path []string, topic args.Topic)
+	check = func(path []string, topic args.Topic) {
+		path = append(slices.Clone(path), topic.Name)
+		if len(topic.Children) == 0 {
+			got := invoke(t, dir, rkitBinary, "", append(path, "-x")...)
+			if got.code != 2 || !strings.Contains(got.stdout+got.stderr, "Unknown option: -x") {
+				t.Errorf("%v: %+v", path, got)
+			}
+		}
+		if topic.Pos != "" {
+			path = append(path, dir)
+		}
+		for _, child := range topic.Children {
+			check(path, child)
+		}
+	}
+	for _, c := range commands {
+		if c.topic != nil && c.name != "launch" && c.name != "resume" {
+			check(nil, *c.topic)
+		}
+	}
+}
+
+func TestDashDirectory(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"-x", "-h", "--help"} {
+		for _, input := range []string{
+			"session show -- DIR", "session verify -- DIR", "session verify -- DIR -- true",
+			"session baseline -- DIR -- true", "inbox -- DIR list", "worker guide -- DIR",
+			"worker plan -- DIR", "land --dry-run -- DIR",
+		} {
+			got := invoke(t, dir, rkitBinary, "", strings.Fields(strings.ReplaceAll(input, "DIR", name))...)
+			if got.code == 0 || strings.Contains(got.stdout, "Usage:") || !strings.Contains(got.stderr, name) {
+				t.Errorf("%s %s: %+v", input, name, got)
+			}
 		}
 	}
 }

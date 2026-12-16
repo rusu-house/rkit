@@ -26,8 +26,8 @@ func (t Topic) Child(name string) (Topic, bool) {
 	return Topic{}, false
 }
 
-func (t Topic) Parse(argv []string, style Style) (Args, error) {
-	return Parse(argv, t.Values, t.Switches, style)
+func (t Topic) Parse(argv []string) (Args, error) {
+	return Parse(argv, t.Values, t.Switches)
 }
 
 func (t Topic) CheckRequired(a Args) error {

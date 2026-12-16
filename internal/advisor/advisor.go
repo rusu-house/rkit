@@ -80,10 +80,6 @@ func Run(name string, argv []string) int {
 		}
 		session = core.Str(event["session_id"])
 	} else {
-		if len(argv) > 0 && (argv[0] == "-h" || argv[0] == "--help") {
-			fmt.Print(Advisor.Help(argv))
-			return 0
-		}
 		if len(argv) == 0 || argv[0] != "ask" {
 			fmt.Fprintln(os.Stderr, "usage:", usage)
 			return 2
@@ -134,17 +130,10 @@ func question(a args.Args, cwd string, relay bool) (string, error) {
 		if !filepath.IsAbs(path) {
 			path = filepath.Join(cwd, path)
 		}
-		b, e := os.ReadFile(path)
-		if errors.Is(e, os.ErrNotExist) {
-			return "", fmt.Errorf("%s: No such file or directory (os error 2)", path)
+		var err error
+		if text, err = core.ReadText(path); err != nil {
+			return "", err
 		}
-		if e != nil {
-			return "", e
-		}
-		if !utf8.Valid(b) {
-			return "", fmt.Errorf("%s: stream did not contain valid UTF-8", path)
-		}
-		text = string(b)
 	}
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -160,7 +149,7 @@ func ask(argv []string, cwd, session string, relay bool) (string, error) {
 		return "", errors.New("Advisors cannot consult other advisors")
 	}
 	topic, _ := Advisor.Child("ask")
-	a, e := topic.Parse(argv, args.Lenient)
+	a, e := topic.Parse(argv)
 	if e != nil {
 		return "", fmt.Errorf("%w\nusage: %s", e, usage)
 	}

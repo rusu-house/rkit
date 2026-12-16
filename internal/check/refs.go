@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"rkit/internal/config"
+	"rkit/internal/core"
 )
 
 type scanner struct {
@@ -124,9 +125,9 @@ func loadRules(path string) ([]pattern, error) {
 	if path == "" {
 		return nil, nil
 	}
-	text, reason := readText(path)
-	if reason != "" {
-		return nil, fmt.Errorf("%s: %s", path, reason)
+	text, err := core.ReadText(path)
+	if err != nil {
+		return nil, err
 	}
 	var rules []pattern
 	for i, row := range lines(text) {
@@ -137,7 +138,7 @@ func loadRules(path string) ([]pattern, error) {
 		expr, label, _ := strings.Cut(row, "\t")
 		rule, reason := compile(strip(expr))
 		if reason != "" {
-			return nil, fmt.Errorf("%s:%d: pattern differs from Python re (%s)", path, i+1, reason)
+			return nil, fmt.Errorf("%s:%d: unsupported regular expression (%s)", path, i+1, reason)
 		}
 		if rule.re == nil {
 			return nil, fmt.Errorf("%s:%d: invalid regular expression", path, i+1)

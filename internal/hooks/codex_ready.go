@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"rkit/internal/agent"
+	"rkit/internal/args"
 	"rkit/internal/config"
 	"rkit/internal/core"
 	"rkit/internal/shell"
@@ -17,12 +18,24 @@ import (
 )
 
 const reinstall = "Check /hooks or run rkit setup --agent codex."
-const DoctorSummary = "Test Codex hooks with a live model request"
 
-func Doctor(_ string, args []string) int {
-	model := ""
-	switch {
-	case len(args) == 0:
+var Doctor = args.Topic{
+	Name: "doctor", Summary: "Test Codex hooks with a live model request", Values: "--model",
+	Notes:   "Runs a live check in a temporary directory. This uses model tokens. Normal launch checks local settings only.",
+	Example: "rkit doctor",
+}
+
+func RunDoctor(_ string, argv []string) int {
+	a, err := Doctor.Parse(argv)
+	model := a.Get("--model")
+	if err == nil && (len(a.Pos) > 0 || a.Has("--model") && model == "" || strings.HasPrefix(model, "-")) {
+		err = errors.New("Usage: rkit doctor [--model MODEL]")
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
+	if model == "" {
 		local, err := config.Load()
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -31,11 +44,6 @@ func Doctor(_ string, args []string) int {
 		if selected := config.Orchestrator(local); selected["agent"] == "codex" {
 			model = core.Str(selected["model"])
 		}
-	case len(args) == 2 && args[0] == "--model" && args[1] != "" && !strings.HasPrefix(args[1], "-"):
-		model = args[1]
-	default:
-		fmt.Fprintln(os.Stderr, "Usage: rkit doctor [--model MODEL]")
-		return 2
 	}
 	if code := checkHooks(true, model); code != 0 {
 		return code
