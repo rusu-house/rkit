@@ -149,8 +149,9 @@ func TestCodexClosesServers(t *testing.T) {
 	cfg := filepath.Join(dir, "rkit.json")
 	t.Setenv("RKIT_CONFIG", cfg)
 	fakeCodex(t, `printf '%s\n' "$(pwd -P)" "$@" > "$HOME/listed"
-test ! -e "$HOME/broken" || { echo 'cannot load config' >&2; exit 1; }
-echo '[{"name":"slack"},{"name":"docs"},{"name":"a\"b"}]'
+test ! -e "$HOME/broken" || { echo 'token = "hidden-value"' >&2; exit 1; }
+test ! -e "$HOME/odd" || { echo '[{"name":"odd","transport":{"type":"websocket"}}]'; exit 0; }
+echo '[{"name":"slack","transport":{"type":"streamable_http"}},{"name":"docs","transport":{"type":"stdio"}},{"name":"a\"b","transport":{"type":"stdio"}}]'
 `)
 	launch := func(servers string) ([]string, error) {
 		if err := os.WriteFile(cfg, []byte(`{"read_mcp_servers":`+servers+`}`), 0600); err != nil {
@@ -162,7 +163,7 @@ echo '[{"name":"slack"},{"name":"docs"},{"name":"a\"b"}]'
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(args, "features.apps=false") || args[len(args)-1] != `mcp_servers={ "slack" = { enabled = false }, "a\"b" = { enabled = false } }` {
+	if !slices.Contains(args, "features.apps=false") || args[len(args)-1] != `mcp_servers={ "slack" = { url = "http://127.0.0.1", enabled = false }, "a\"b" = { command = "false", enabled = false } }` {
 		t.Fatal(args)
 	}
 	listed, err := os.ReadFile(filepath.Join(dir, "listed"))
@@ -176,11 +177,17 @@ echo '[{"name":"slack"},{"name":"docs"},{"name":"a\"b"}]'
 	if args, err := launch(`["*"]`); err != nil || strings.Contains(strings.Join(args, " "), "mcp_servers") {
 		t.Fatal(args, err)
 	}
+	if err := os.WriteFile(filepath.Join(dir, "odd"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := launch(`["docs"]`); err == nil || !strings.Contains(err.Error(), `"odd"`) {
+		t.Fatalf("launched with a server it could not close: %v", err)
+	}
 	if err := os.WriteFile(filepath.Join(dir, "broken"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := launch(`["docs"]`); err == nil || !strings.Contains(err.Error(), "cannot load config") {
-		t.Fatalf("launched without closing the servers: %v", err)
+	if _, err := launch(`["docs"]`); err == nil || strings.Contains(err.Error(), "hidden-value") {
+		t.Fatalf("launched without closing the servers, or repeated the config: %v", err)
 	}
 }
 

@@ -251,23 +251,28 @@ func closeServers(args, roots []string) ([]string, error) {
 		}
 	}
 	b, err := cmd.Output()
-	if failure, ok := err.(*exec.ExitError); ok {
-		err = errors.New(strings.TrimSpace(string(failure.Stderr)))
-	}
 	value, decodeErr := core.DecodeJSON(b)
 	servers, ok := value.([]any)
 	if err == nil && (decodeErr != nil || !ok) {
 		err = errors.New("unexpected output")
 	}
 	if err != nil {
-		return nil, fmt.Errorf("Cannot list the Codex MCP servers to close them to the worker: %v", err)
+		return nil, fmt.Errorf("Cannot list the Codex MCP servers to close them to the worker (%v). Run codex mcp list to see why.", err)
 	}
+	placeholders := map[string]string{"stdio": `command = "false"`, "streamable_http": `url = "http://127.0.0.1"`}
 	var closed []string
 	for _, item := range servers {
 		server, _ := item.(object)
-		if name := str(server["name"]); !slices.Contains(open, name) {
-			closed = append(closed, quoted(name)+" = { enabled = false }")
+		name := str(server["name"])
+		if slices.Contains(open, name) {
+			continue
 		}
+		transport, _ := server["transport"].(object)
+		placeholder, ok := placeholders[str(transport["type"])]
+		if !ok {
+			return nil, fmt.Errorf("Cannot close the Codex MCP server %s. Add it to read_mcp_servers or remove it.", quoted(name))
+		}
+		closed = append(closed, quoted(name)+" = { "+placeholder+", enabled = false }")
 	}
 	if len(closed) == 0 {
 		return args, nil
