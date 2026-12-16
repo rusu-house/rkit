@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"rkit/internal/core"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 )
@@ -180,9 +182,16 @@ func (l launch) codexReview(args []string) ([]string, error) {
 	if err := os.MkdirAll(home, 0777); err != nil {
 		return nil, err
 	}
-	tmp, err := os.MkdirTemp("", "rkit-review-")
+	tmp := filepath.Join(os.TempDir(), "rkit-review-"+fmt.Sprintf("%x", sha256.Sum256([]byte(tree)))[:16])
+	if err := os.Mkdir(tmp, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+		return nil, err
+	}
+	info, err := os.Lstat(tmp)
 	if err != nil {
 		return nil, err
+	}
+	if st, ok := info.Sys().(*syscall.Stat_t); !ok || !info.IsDir() || info.Mode().Perm()&0077 != 0 || int(st.Uid) != os.Getuid() {
+		return nil, fmt.Errorf("Temporary directory %s is not private", tmp)
 	}
 	if tmp, err = absolute(tmp); err != nil {
 		return nil, err

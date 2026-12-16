@@ -76,8 +76,22 @@ func TestWorkerReviewIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(args, "permissions.rkit-review-copy.network.enabled=false") || !slices.Contains(args, `shell_environment_policy.inherit="none"`) || strings.Contains(strings.Join(args, " "), repo) || !strings.Contains(strings.Join(args, " "), `TMPDIR = "`+scratch+"/rkit-review-") {
+	joined := strings.Join(args, " ")
+	if !slices.Contains(args, "permissions.rkit-review-copy.network.enabled=false") || !slices.Contains(args, `shell_environment_policy.inherit="none"`) || strings.Contains(joined, repo) || !strings.Contains(joined, `TMPDIR = "`+scratch+"/rkit-review-") {
 		t.Fatal(args)
+	}
+	if again, err := WorkerArgs(role, run, repo, worker); err != nil || !slices.Equal(again, args) {
+		t.Fatalf("relaunch changed the review environment: %v", err)
+	}
+	dirs, err := filepath.Glob(filepath.Join(scratch, "rkit-review-*"))
+	if err != nil || len(dirs) != 1 {
+		t.Fatal(dirs, err)
+	}
+	if err := os.Chmod(dirs[0], 0755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := WorkerArgs(role, run, repo, worker); err == nil {
+		t.Fatal("accepted a shared temporary directory")
 	}
 	worker["cwd"] = repo
 	if _, err := WorkerArgs(role, run, repo, worker); err == nil {
