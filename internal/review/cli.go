@@ -8,7 +8,6 @@ import (
 	"rkit/internal/core"
 	"slices"
 	"strings"
-	"syscall"
 	"unicode/utf8"
 )
 
@@ -20,20 +19,11 @@ func (e refusal) Error() string                 { return string(e) }
 func refuse(format string, values ...any) error { return refusal(fmt.Sprintf(format, values...)) }
 func readText(path string) (string, error) {
 	b, e := os.ReadFile(path)
-	if os.IsNotExist(e) {
-		return "", errors.New("No such file or directory (os error 2)")
-	}
-	if errors.Is(e, syscall.EISDIR) {
-		return "", errors.New("Is a directory (os error 21)")
-	}
-	if os.IsPermission(e) {
-		return "", errors.New("Permission denied (os error 13)")
-	}
 	if e != nil {
 		return "", e
 	}
 	if !utf8.Valid(b) {
-		return "", errors.New("stream did not contain valid UTF-8")
+		return "", fmt.Errorf("%s: invalid UTF-8", path)
 	}
 	return string(b), nil
 }

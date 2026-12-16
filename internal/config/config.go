@@ -13,7 +13,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"unicode"
 )
 
@@ -54,7 +53,7 @@ func explicitPath(path string) (string, error) {
 			root, err = filepath.EvalSymlinks(root)
 		}
 		if err != nil {
-			return "", readError(path, err)
+			return "", fmt.Errorf("Cannot read configuration: %w", err)
 		}
 	}
 	return root, nil
@@ -103,19 +102,11 @@ func Path() (string, error) {
 	}
 	return path, nil
 }
-func readError(path string, err error) error {
-	var errno syscall.Errno
-	if errors.As(err, &errno) {
-		s := errno.Error()
-		err = fmt.Errorf("%s: %s%s (os error %d)", path, strings.ToUpper(s[:1]), s[1:], errno)
-	}
-	return fmt.Errorf("Cannot read configuration: %w", err)
-}
 
 func Read(path string) (any, error) {
 	value, err := core.ReadJSON(path)
 	if err != nil {
-		return nil, readError(path, err)
+		return nil, fmt.Errorf("Cannot read configuration: %w", err)
 	}
 	return value, nil
 }

@@ -258,7 +258,7 @@ func eventError(data []byte, err error) error {
 }
 func codex(args []string) int {
 	broken := func(err error) int {
-		fmt.Fprintln(os.Stderr, "Codex hook failed:", osReason(err))
+		fmt.Fprintln(os.Stderr, "Codex hook failed:", err)
 		return 2
 	}
 	exe, err := os.Executable()

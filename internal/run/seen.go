@@ -2,13 +2,10 @@ package run
 
 import (
 	"encoding/json"
-	"errors"
-	"fmt"
 	"reflect"
 	"rkit/internal/core"
 	"strconv"
 	"strings"
-	"syscall"
 )
 
 const NoticeLimit = 10
@@ -65,11 +62,6 @@ func Inspect(s object) Notices {
 func ReadStatus(dir string) (object, error) {
 	guard, err := lock(dir)
 	if err != nil {
-		var code syscall.Errno
-		if errors.As(err, &code) {
-			reason := code.Error()
-			return nil, fmt.Errorf("%s%s (os error %d)", strings.ToUpper(reason[:1]), reason[1:], code)
-		}
 		return nil, err
 	}
 	defer guard.Close()

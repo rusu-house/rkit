@@ -310,7 +310,7 @@ func archive(dir string, s object, at string) (object, error) {
 			return nil, err
 		}
 		if !utf8.Valid(data) {
-			return nil, errors.New("stream did not contain valid UTF-8")
+			return nil, fmt.Errorf("%s: invalid UTF-8", path)
 		}
 		if err := core.AtomicText(filepath.Join(dest, "progress.md"), data); err != nil {
 			return nil, err

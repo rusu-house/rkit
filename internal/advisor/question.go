@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"rkit/internal/agent"
 	"rkit/internal/core"
@@ -60,11 +59,7 @@ func (q Question) invoke(argv []string, input string) ([]byte, error) {
 		return nil, fmt.Errorf("%s: timed out", q.Kind)
 	}
 	if cmd.ProcessState == nil {
-		reason := err.Error()
-		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) {
-			reason = "No such file or directory (os error 2)"
-		}
-		return nil, fmt.Errorf("%s: %s (check workers.advisor in rkit.local.json)", q.Kind, reason)
+		return nil, fmt.Errorf("%s: %w (check workers.advisor in rkit.local.json)", q.Kind, err)
 	}
 	reason := strings.TrimSpace(stderr.String())
 	if reason == "" {

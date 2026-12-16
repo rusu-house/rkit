@@ -44,7 +44,7 @@ func readSources(root string, paths []string, include func(string) bool) ([]sour
 			return nil, err
 		}
 		if !utf8.Valid(data) {
-			return nil, fmt.Errorf("%s: stream did not contain valid UTF-8", path)
+			return nil, fmt.Errorf("%s: invalid UTF-8", path)
 		}
 		rows := strings.Split(string(data), "\n")
 		files = append(files, source{path, rows})

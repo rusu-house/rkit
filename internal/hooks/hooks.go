@@ -43,7 +43,7 @@ func Run(name string, args []string) int {
 		switch name {
 		case "capture-correction", "capture-failure":
 			if err := capture(name, event); err != nil {
-				fmt.Fprintln(os.Stderr, "Cannot record signal:", osReason(err))
+				fmt.Fprintln(os.Stderr, "Cannot record signal:", err)
 			}
 		case "memory-failure":
 			emitMemory("PostToolUseFailure", failureMemory(event))

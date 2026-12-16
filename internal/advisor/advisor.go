@@ -135,14 +135,11 @@ func question(a args.Args, cwd string, relay bool) (string, error) {
 			path = filepath.Join(cwd, path)
 		}
 		b, e := os.ReadFile(path)
-		if errors.Is(e, os.ErrNotExist) {
-			return "", fmt.Errorf("%s: No such file or directory (os error 2)", path)
-		}
 		if e != nil {
 			return "", e
 		}
 		if !utf8.Valid(b) {
-			return "", fmt.Errorf("%s: stream did not contain valid UTF-8", path)
+			return "", fmt.Errorf("%s: invalid UTF-8", path)
 		}
 		text = string(b)
 	}

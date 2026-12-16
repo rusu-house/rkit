@@ -124,7 +124,7 @@ func (o offer) serve(input io.Reader, output io.Writer) error {
 			return err
 		}
 		if !utf8.Valid(data) {
-			return errors.New("stream did not contain valid UTF-8")
+			return errors.New("invalid UTF-8")
 		}
 		if v, e := core.DecodeJSON(data); e == nil {
 			if response := o.answer(core.Obj(v)); response != nil {
