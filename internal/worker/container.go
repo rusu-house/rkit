@@ -73,7 +73,7 @@ func packed(root, path string) (*os.File, error) {
 const label = "rkit.container-run=1"
 
 func (o offer) create(r request, id string) []string {
-	args := []string{"create", "--rm", "--pull=never", "--network=none", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--user=65534:65534", "--pids-limit=1024", "--memory=4g", "--workdir=/", "--env=HOME=/work/home", "--env=GOCACHE=/work/cache/go-build", "--env=GOFLAGS=-buildvcs=false", "--label=" + label}
+	args := []string{"create", "--rm", "--init", "--pull=never", "--network=none", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--user=65534:65534", "--pids-limit=1024", "--memory=4g", "--workdir=/", "--env=HOME=/work/home", "--env=GOCACHE=/work/cache/go-build", "--env=GOFLAGS=-buildvcs=false", "--label=" + label}
 	for _, proxy := range []string{"HTTP_PROXY", "HTTPS_PROXY", "FTP_PROXY", "ALL_PROXY", "NO_PROXY"} {
 		args = append(args, "--env="+proxy+"=", "--env="+strings.ToLower(proxy)+"=")
 	}
