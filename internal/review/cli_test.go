@@ -46,8 +46,8 @@ esac
 `
 
 type sandbox struct {
-	root, repo, bin string
-	env             []string
+	root, repo, bin, tools string
+	env                    []string
 }
 
 func newSandbox(t *testing.T) sandbox {
@@ -70,9 +70,7 @@ func newSandbox(t *testing.T) sandbox {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\nexec '"+strings.ReplaceAll(strings.TrimSpace(string(out))+"/git", "'", `'\''`)+"' \"$@\"\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	tools := strings.TrimSpace(string(out))
 	if err := os.WriteFile(filepath.Join(bin, "herdr"), []byte(reviewTerminal), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -82,8 +80,8 @@ func newSandbox(t *testing.T) sandbox {
    "models":{"claude":"fixture"}
  }`)
 	write(t, filepath.Join(root, "shared/agents/code-reviewer.md"), "Review the test change.")
-	return sandbox{root, repo, bin, []string{
-		"HOME=" + root, "PATH=" + bin, "RKIT_ROOT=" + root, "RKIT_STATE_DIR=" + filepath.Join(root, "state"),
+	return sandbox{root, repo, bin, tools, []string{
+		"HOME=" + root, "PATH=" + bin + ":" + tools, "RKIT_ROOT=" + root, "RKIT_STATE_DIR=" + filepath.Join(root, "state"),
 		"RKIT_LAYOUT=column", "RKIT_RECEIPT_SECONDS=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL=file", "TMPDIR=" + root,
 	}}
 }
@@ -92,7 +90,11 @@ func (s sandbox) invoke(t *testing.T, code int, input string, extra []string, ar
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, filepath.Join(s.bin, argv[0]), argv[1:]...)
+	name := filepath.Join(s.bin, argv[0])
+	if _, err := os.Stat(name); err != nil {
+		name = filepath.Join(s.tools, argv[0])
+	}
+	cmd := exec.CommandContext(ctx, name, argv[1:]...)
 	cmd.Env = append(s.env, extra...)
 	cmd.Dir = s.repo
 	cmd.Stdin = strings.NewReader(input)

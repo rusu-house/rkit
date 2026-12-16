@@ -254,17 +254,13 @@ func TestShipOpenFinding(t *testing.T) {
 func TestShipRecovery(t *testing.T) {
 	s := shipFixture(t)
 	path := filepath.Join(s.bin, "git")
-	orig, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	failing := strings.Replace(string(orig), "\n", "\ncase \"$*\" in *'--no-write-fetch-head'*) exit 1;; esac\n", 1)
-	if err = os.WriteFile(path, []byte(failing), 0700); err != nil {
+	failing := "#!/bin/sh\ncase \"$*\" in *'--no-write-fetch-head'*) exit 1;; esac\nexec '" + strings.ReplaceAll(filepath.Join(s.tools, "git"), "'", `'\''`) + "' \"$@\"\n"
+	if err := os.WriteFile(path, []byte(failing), 0700); err != nil {
 		t.Fatal(err)
 	}
 	out, _ := s.invoke(t, 1, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
 	parent := str(obj(decode(t, out))["review_run"])
-	if err = os.WriteFile(path, orig, 0700); err != nil {
+	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
 	result, _ := s.invoke(t, 0, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
