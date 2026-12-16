@@ -2,7 +2,7 @@
 export RANGE ?= HEAD
 
 # 検査の一覧は go run ./cmd/check check --list で確認できる。
-.PHONY: help build check check-code check-boundary check-public release-check parity release-check-go
+.PHONY: help build check check-code check-boundary check-public release-check
 
 help:  ## この一覧
 	@grep -hE '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-15s %s\n", $$1, $$2}'
@@ -24,8 +24,3 @@ check-boundary:  ## RANGE で指定したコミットに非公開の名称や機
 
 release-check:  ## 4 環境向けにビルドし、配布ファイルをオフラインで検証する
 	bash scripts/release-check.sh
-
-parity:  ## 旧 Rust 版との互換性をテストする。FILTER で対象を指定可能
-	bash scripts/parity.sh
-
-release-check-go: release-check
