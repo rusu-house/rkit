@@ -88,6 +88,10 @@ func parse(command string, argv []string) (args.Args, error) {
 
 func Run(name string, argv []string) int {
 	if name == "review-gate" {
+		if len(argv) > 0 {
+			fmt.Fprintln(os.Stderr, "review-gate is a hook and takes no arguments. Use rkit review.")
+			return 2
+		}
 		return hook()
 	}
 	if len(argv) == 0 || slices.Contains(argv, "--help") || slices.Contains(argv, "-h") {
