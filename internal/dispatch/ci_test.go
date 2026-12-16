@@ -51,7 +51,7 @@ func TestCIDiagnosisHandoff(t *testing.T) {
 	storeRecord(t, root, "ci.json", object{"permissions": object{"allow": []string{"Read"}}})
 	route := object{"role": "ci-manager", "kind": "claude", "settings": filepath.Join(root, "ci.json"), "cwd_kind": "run-dir", "brief": "Diagnose CI", "write": false}
 	trigger := object{"pr_url": url, "worker_routing": route}
-	invoke(0, nil, "run-state", "init", dir, "--run-id", "ci", "--kind", "github-ci", "--objective", "diagnose checks", "--cwd", root, "--trigger-json", compact(trigger))
+	invoke(0, nil, "session", "init", dir, "--run-id", "ci", "--kind", "github-ci", "--objective", "diagnose checks", "--cwd", root, "--trigger-json", compact(trigger))
 	invoke(0, nil, "worker", "start", dir, "--role", "ci-manager", "--coordinator-pane", "owner", "--split-pane", "owner")
 	s, err := status(dir)
 	if err != nil || obj(s["worker_session"])["session_id"] != "bound" {

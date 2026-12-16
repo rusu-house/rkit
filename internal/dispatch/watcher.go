@@ -21,7 +21,7 @@ func reapInterval() time.Duration {
 	return time.Duration(min(3600, max(1, n))) * time.Second
 }
 
-var watchArgs = []string{"dispatch-worker", "reap", "--watch"}
+var watchArgs = []string{"worker", "reap", "--watch"}
 
 func SpawnReaper() {
 	if config.WorkerReap.Mode() == "off" || os.Getenv("HERDR_ENV") != "1" {

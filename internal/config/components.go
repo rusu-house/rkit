@@ -10,7 +10,6 @@ type Component string
 
 const (
 	ReviewGate      Component = "review-gate"
-	PRExplain       Component = "pr-explain-nudge"
 	CoordinatorStop Component = "coordinator-stop"
 	WorkerReap      Component = "worker-reap"
 	BashGuard       Component = "bash-guard"
@@ -44,8 +43,6 @@ func (c Component) Mode() string {
 	switch c {
 	case ReviewGate:
 		off = os.Getenv("RKIT_REVIEW_GATE") == "0"
-	case PRExplain:
-		off = os.Getenv("RKIT_PR_EXPLAIN") == "0"
 	case CoordinatorStop:
 		off = os.Getenv("RKIT_COORDINATOR_STOP") == "off"
 	case WorkerReap:
@@ -73,9 +70,9 @@ func validateComponents(v any) error {
 	}
 	for _, id := range keys(m) {
 		switch Component(id) {
-		case ReviewGate, PRExplain, CoordinatorStop, WorkerReap, BashGuard, StopChecks:
+		case ReviewGate, CoordinatorStop, WorkerReap, BashGuard, StopChecks:
 		default:
-			return fmt.Errorf("components.%s cannot be configured. Choose review-gate, pr-explain-nudge, coordinator-stop, worker-reap, bash-guard, or stop-checks.", id)
+			return fmt.Errorf("Unknown setting components.%s. Remove it. Use review-gate, coordinator-stop, worker-reap, bash-guard, or stop-checks.", id)
 		}
 		switch m[id] {
 		case "on", "off":

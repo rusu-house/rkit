@@ -139,9 +139,9 @@ func (s sandbox) commit(t *testing.T, text string) string {
 	s.git(t, "-c", "user.email=test@example.org", "-c", "user.name=Test", "commit", "-qm", text)
 	return s.git(t, "rev-parse", "HEAD")
 }
-func (s sandbox) gate(t *testing.T, code int, argv ...string) string {
+func (s sandbox) review(t *testing.T, code int, argv ...string) string {
 	t.Helper()
-	out, err := s.invoke(t, code, "", nil, append([]string{"rkit", "review-gate"}, argv...)...)
+	out, err := s.invoke(t, code, "", nil, append([]string{"rkit", "review"}, argv...)...)
 	if code != 0 {
 		return out + "\n" + err
 	}
@@ -164,10 +164,10 @@ const quotedEvidence = "```markdown\n> ```sh\n> echo test\n> ```\n```\n" +
 
 func (s sandbox) verifySecondFinding(t *testing.T, parent string) {
 	t.Helper()
-	if msg := s.gate(t, 1, "finish", parent, "--summary", "one finding left"); !strings.Contains(msg, "open-must-fix") || !strings.Contains(msg, "claude-R2") {
+	if msg := s.review(t, 1, "finish", parent, "--summary", "one finding left"); !strings.Contains(msg, "open-must-fix") || !strings.Contains(msg, "claude-R2") {
 		t.Fatal(msg)
 	}
-	s.gate(t, 0, "dispose", parent, "claude-R2", "--deferred", "fixture: disposition recorded")
+	s.review(t, 0, "dispose", parent, "claude-R2", "--deferred", "fixture: disposition recorded")
 }
 
 func TestReviewCLI(t *testing.T) {
@@ -183,24 +183,24 @@ func TestReviewCLI(t *testing.T) {
 	s.git(t, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 	s.git(t, "switch", "-qc", "feature")
 	first := s.commit(t, "change")
-	if msg := s.gate(t, 1, "assess"); !strings.Contains(msg, "unclassified") {
+	if msg := s.review(t, 1, "assess"); !strings.Contains(msg, "unclassified") {
 		t.Fatal(msg)
 	}
-	if msg := s.gate(t, 1, "start", "--focus", "write"); !strings.Contains(msg, "--focus") {
+	if msg := s.review(t, 1, "start", "--focus", "write"); !strings.Contains(msg, "--focus") {
 		t.Fatal(msg)
 	}
-	if msg := s.gate(t, 1, "start", "--reviewer", ""); !strings.Contains(msg, "review_selection") {
+	if msg := s.review(t, 1, "start", "--reviewer", ""); !strings.Contains(msg, "review_selection") {
 		t.Fatal(msg)
 	}
 	for _, args := range [][]string{
 		{"start", "--reviewer", "auto", "--reviewer", "auto"},
 		{"start", "--full", "--reviewer", "auto"},
 	} {
-		if msg := s.gate(t, 1, args...); !strings.Contains(msg, "--reviewer") {
+		if msg := s.review(t, 1, args...); !strings.Contains(msg, "--reviewer") {
 			t.Fatal(msg)
 		}
 	}
-	started := obj(decode(t, s.gate(t, 0, "start", "--coordinator-pane", "author", "--focus", "run")))
+	started := obj(decode(t, s.review(t, 0, "start", "--coordinator-pane", "author", "--focus", "run")))
 	parent := str(started["review_run"])
 	if parent == "" || started["head"] != first || len(array(started["reviewers"])) != 1 {
 		t.Fatal(started)
@@ -214,7 +214,7 @@ func TestReviewCLI(t *testing.T) {
 	}
 	finish := func(code int, extra ...string) string {
 		t.Helper()
-		return s.gate(t, code, append([]string{"finish", parent, "--summary", "integrated"}, extra...)...)
+		return s.review(t, code, append([]string{"finish", parent, "--summary", "integrated"}, extra...)...)
 	}
 	if early := finish(1); !strings.Contains(early, "report.md") {
 		t.Fatal(early)
@@ -226,26 +226,26 @@ func TestReviewCLI(t *testing.T) {
 	}
 	env := []string{"RKIT_RUN_DIR=" + child, "RKIT_ROLE=reviewer", "RKIT_WORKER_ID=" + str(rv["name"]), "RKIT_ASSIGNMENT_ID=" + str(worker["assignment_id"]), "HERDR_PANE_ID=reviewer"}
 	s.invoke(t, 0, string(event), env, "rkit", "stop-run-guard")
-	s.gate(t, 0, "finish", child, "--summary", "reviewed")
+	s.review(t, 0, "finish", child, "--summary", "reviewed")
 	if msg := finish(1, "--unverified", "unavailable"); !strings.Contains(msg, "open-must-fix") {
 		t.Fatal(msg)
 	}
-	if msg := s.gate(t, 1, "rereview", parent); !strings.Contains(msg, "dispose") {
+	if msg := s.review(t, 1, "rereview", parent); !strings.Contains(msg, "dispose") {
 		t.Fatal(msg)
 	}
-	if msg := s.gate(t, 1, "dispose", parent, "claude-R1", "missing", "--fixed", "1234567"); !strings.Contains(msg, "missing") || regular(filepath.Join(parent, ledgerFile)) {
+	if msg := s.review(t, 1, "dispose", parent, "claude-R1", "missing", "--fixed", "1234567"); !strings.Contains(msg, "missing") || regular(filepath.Join(parent, ledgerFile)) {
 		t.Fatal(msg)
 	}
-	if msg := s.gate(t, 0, "findings", parent, "--markdown"); !strings.Contains(msg, "claude-R1") {
+	if msg := s.review(t, 0, "findings", parent, "--markdown"); !strings.Contains(msg, "claude-R1") {
 		t.Fatal(msg)
 	}
 	fixed := s.commit(t, "fixed")
-	s.gate(t, 0, "dispose", parent, "claude-R1", "--fixed", fixed[:7])
+	s.review(t, 0, "dispose", parent, "claude-R1", "--fixed", fixed[:7])
 	s.verifySecondFinding(t, parent)
 	if msg := finish(1); !strings.Contains(msg, "unconfirmed-fix") {
 		t.Fatal(msg)
 	}
-	sent := obj(decode(t, s.gate(t, 0, "rereview", parent)))
+	sent := obj(decode(t, s.review(t, 0, "rereview", parent)))
 	if sent["head"] != fixed || len(array(sent["reviewers"])) != 1 {
 		t.Fatal(sent)
 	}
@@ -256,12 +256,12 @@ func TestReviewCLI(t *testing.T) {
 	if s.git(t, "-C", copy, "rev-parse", "HEAD") != fixed {
 		t.Fatal("private checkout did not advance")
 	}
-	if msg := s.gate(t, 1, "rereview", parent); !strings.Contains(msg, "Reviewer busy") {
+	if msg := s.review(t, 1, "rereview", parent); !strings.Contains(msg, "Reviewer busy") {
 		t.Fatal(msg)
 	}
 	inbox := func(session string, code int, argv ...string) string {
 		t.Helper()
-		out, _ := s.invoke(t, code, "", env, append([]string{"rkit", "run-inbox", child, "--session-id", session}, argv...)...)
+		out, _ := s.invoke(t, code, "", env, append([]string{"rkit", "inbox", child, "--session-id", session}, argv...)...)
 		return out
 	}
 	inbox("other", 2, "pull")
@@ -273,7 +273,7 @@ func TestReviewCLI(t *testing.T) {
 	inbox("session", 0, "ack", "--message", str(message["id"]), "--token", str(message["receipt_token"]))
 	answer := filepath.Join(s.root, "answer.md")
 	write(t, answer, "判定: 合格 — 対象 "+fixed[:7]+"\n| R1 | 閉じた |\n")
-	s.gate(t, 0, "finish", child, "--summary", "verified", "--file", answer)
+	s.review(t, 0, "finish", child, "--summary", "verified", "--file", answer)
 	if read(parent, requestsFile)["finished"] != nil {
 		t.Fatal("head recorded before parent finished")
 	}
@@ -281,7 +281,7 @@ func TestReviewCLI(t *testing.T) {
 	if final["reviewed_head"] != fixed || obj(read(parent, requestsFile)["finished"])["head"] != fixed || len(array(obj(final["findings"])["would_stop"])) != 0 {
 		t.Fatal(final)
 	}
-	if stats := obj(decode(t, s.gate(t, 0, "stats"))); number(obj(stats["must_fix"])["fixed_confirmed"]) != 1 || number(stats["max_rounds"]) != 2 {
+	if stats := obj(decode(t, s.review(t, 0, "stats"))); number(obj(stats["must_fix"])["fixed_confirmed"]) != 1 || number(stats["max_rounds"]) != 2 {
 		t.Fatal(stats)
 	}
 	log, _ := os.ReadFile(filepath.Join(s.root, "calls"))
@@ -358,11 +358,11 @@ func TestExternalReview(t *testing.T) {
 	s.git(t, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 	s.git(t, "switch", "-qc", "feature")
 	first := s.commit(t, "change")
-	started := obj(decode(t, s.gate(t, 0, "start", "--external", "--full")))
+	started := obj(decode(t, s.review(t, 0, "start", "--external", "--full")))
 	parent := str(started["review_run"])
 	entry := obj(array(started["reviewers"])[0])
 	child := str(entry["run_dir"])
-	pending := func() []any { return array(obj(decode(t, s.gate(t, 0, "pending", parent)))["reviewers"]) }
+	pending := func() []any { return array(obj(decode(t, s.review(t, 0, "pending", parent)))["reviewers"]) }
 	header := str(entry["report_header"])
 	if obj(pending()[0])["report_header"] != header {
 		t.Fatal("pending changed request")
@@ -374,9 +374,9 @@ func TestExternalReview(t *testing.T) {
 	submit := func(code int, text string) {
 		t.Helper()
 		write(t, file, text)
-		s.gate(t, code, "finish", child, "--file", file, "--summary", "reviewed")
+		s.review(t, code, "finish", child, "--file", file, "--summary", "reviewed")
 	}
-	s.gate(t, 1, "finish", parent, "--summary", "early")
+	s.review(t, 1, "finish", parent, "--summary", "early")
 	submit(1, "判定: 合格 — 対象 "+first)
 	submit(1, header+"\n判定: 合格 — 対象 "+base)
 	submit(1, header+"\n判定: 要修正 — 対象 "+first)
@@ -391,9 +391,9 @@ func TestExternalReview(t *testing.T) {
 	s.git(t, "-C", str(entry["checkout"]), "add", "sample.txt")
 	submit(0, header+"\n判定: 要修正 — 対象 "+first+"\n**R1 / 境界 / 必ず直す / `sample.txt:1`**\n失敗します。\n"+quotedEvidence)
 	submit(1, header+"\n判定: 合格 — 対象 "+first)
-	s.gate(t, 1, "finish", parent, "--summary", "unresolved")
+	s.review(t, 1, "finish", parent, "--summary", "unresolved")
 	next := s.commit(t, "fixed")
-	s.gate(t, 0, "dispose", parent, "claude-R1", "--fixed", next)
+	s.review(t, 0, "dispose", parent, "claude-R1", "--fixed", next)
 	s.verifySecondFinding(t, parent)
 	// Simulate an interrupted archive: the previous answer is in both places.
 	archive := filepath.Join(child, "followups", "interrupted")
@@ -407,7 +407,7 @@ func TestExternalReview(t *testing.T) {
 	if n := len(rounds(child)); n != 1 {
 		t.Fatalf("duplicate report: %d", n)
 	}
-	asked := obj(decode(t, s.gate(t, 0, "rereview", parent)))
+	asked := obj(decode(t, s.review(t, 0, "rereview", parent)))
 	again := obj(array(asked["reviewers"])[0])
 	if obj(pending()[0])["report_header"] != again["report_header"] || again["report_header"] == header || !regular(str(again["brief"])) {
 		t.Fatal(again)
@@ -421,7 +421,7 @@ func TestExternalReview(t *testing.T) {
 	if n := len(rounds(child)); n != 1 {
 		t.Fatalf("stale report: %d", n)
 	}
-	s.gate(t, 1, "finish", parent, "--summary", "not yet")
+	s.review(t, 1, "finish", parent, "--summary", "not yet")
 	submit(1, header+"\n判定: 合格 — 対象 "+next)
 	submit(1, str(again["report_header"])+"\n"+header+"\n判定: 合格 — 対象 "+next)
 	submit(1, str(again["report_header"])+"\n判定: 要修正 — 対象 "+next+"\n| R1 | 閉じた |\n**R2.1 / 境界 / 必ず直す / sample.txt:1**")
@@ -429,7 +429,7 @@ func TestExternalReview(t *testing.T) {
 		t.Fatal("missing coverage for pending request")
 	}
 	submit(0, str(again["report_header"])+"\n判定: 合格 — 対象 "+next+"\n| R1 | 閉じた | 確認した |\n")
-	if result := obj(decode(t, s.gate(t, 0, "finish", parent, "--summary", "verified"))); result["reviewed_head"] != next {
+	if result := obj(decode(t, s.review(t, 0, "finish", parent, "--summary", "verified"))); result["reviewed_head"] != next {
 		t.Fatal(result)
 	}
 	if len(pending()) != 0 {

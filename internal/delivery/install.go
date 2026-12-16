@@ -104,8 +104,6 @@ func Run(name string, args []string) int {
 			fmt.Fprintln(os.Stderr, "Usage: rkit config [orchestrator]")
 			return 2
 		}
-		fallthrough
-	case "rkit-config":
 		var cfg object
 		cfg, err = config.Load()
 		if err == nil {

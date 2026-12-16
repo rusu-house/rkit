@@ -113,19 +113,16 @@ func reclassify(v object) string {
 	}
 	return ""
 }
-func counts(m map[string]int, sep string, limit int) string {
+func counts(m map[string]int) string {
 	keys := make([]string, 0, len(m))
 	for k := range m {
 		keys = append(keys, k)
 	}
 	sort.Slice(keys, func(i, j int) bool { a, b := keys[i], keys[j]; return m[a] > m[b] || m[a] == m[b] && a < b })
-	if limit > 0 && len(keys) > limit {
-		keys = keys[:limit]
-	}
 	for i, k := range keys {
 		keys[i] = fmt.Sprintf("%s %d", k, m[k])
 	}
-	return strings.Join(keys, sep)
+	return strings.Join(keys, ", ")
 }
 func reclassifyFile(args []string) (int, error) {
 	if slices.Contains(args, "--help") || slices.Contains(args, "-h") {
@@ -198,9 +195,9 @@ func reclassifyFile(args []string) (int, error) {
 	if days > 0 {
 		scope = fmt.Sprintf("直近 %d 日", days)
 	}
-	fmt.Printf("対象: %s（%s、読み取りのみ）\n記録済み %d 件のうち、現在のルールで検出するものは %d 件（除外 %d 件）\n記録時の内訳: %s\n", path, scope, total, kept, total-kept, counts(before, ", ", 0))
+	fmt.Printf("対象: %s（%s、読み取りのみ）\n記録済み %d 件のうち、現在のルールで検出するものは %d 件（除外 %d 件）\n記録時の内訳: %s\n", path, scope, total, kept, total-kept, counts(before))
 	if len(after) > 0 {
-		fmt.Println("再分類後の内訳:", counts(after, ", ", 0))
+		fmt.Println("再分類後の内訳:", counts(after))
 	}
 	return 0, nil
 }
@@ -212,91 +209,4 @@ func realPath(s string) string {
 		}
 	}
 	return s
-}
-func nudge() error {
-	dir, err := learnDir()
-	if err != nil {
-		return err
-	}
-	integer := func(k string, d int) int {
-		if n, err := strconv.Atoi(os.Getenv(k)); err == nil {
-			return n
-		}
-		return d
-	}
-	days := integer("RKIT_RETRO_WINDOW_DAYS", 14)
-	project := adapter.ProjectDir()
-	if project == "" {
-		project, err = os.Getwd()
-		if err != nil {
-			return err
-		}
-	}
-	root := git(project, "rev-parse", "--show-toplevel")
-	scope := "リポジトリ"
-	if root == "" {
-		root = project
-		scope = "ディレクトリ"
-	}
-	root = realPath(root)
-	labels := map[string]string{"test": "テスト", "typecheck": "型チェック", "build": "ビルド", "missing-command": "存在しないコマンド"}
-	total, here := 0, 0
-	m := map[string]int{}
-	events, err := rows(filepath.Join(dir, "signals.jsonl"))
-	if err != nil {
-		return err
-	}
-	for _, v := range events {
-		if !recent(v, days) {
-			continue
-		}
-		cat := str(v["category"])
-		if cat == "" {
-			cat = reclassify(v)
-		} else if v["type"] == "user-correction-signal" {
-			cat = "correction:" + cat
-		}
-		if cat == "" {
-			continue
-		}
-		label := labels[cat]
-		if label == "" {
-			label = cat
-		}
-		if strings.HasPrefix(cat, "correction:") {
-			label = "訂正"
-		}
-		total++
-		m[label]++
-		if cwd := str(v["cwd"]); cwd != "" {
-			if rel, err := filepath.Rel(root, realPath(cwd)); err == nil && rel != ".." && !strings.HasPrefix(rel, "../") {
-				here++
-			}
-		}
-	}
-	var messages []string
-	if total >= integer("RKIT_RETRO_SIGNAL_MIN", 3) {
-		action := fmt.Sprintf("この%sに該当する記録はありません。ほかのリポジトリの記録は、それぞれのリポジトリで /retro を実行して確認できます。", scope)
-		if here > 0 {
-			action = fmt.Sprintf("この%sでの記録は %d 件です。作業の区切りで /retro を実行し、学習台帳に残す内容を選べます。ほかのリポジトリの記録はそれぞれのリポジトリで確認してください。", scope, here)
-		}
-		messages = append(messages, fmt.Sprintf("直近 %d 日間にユーザーの訂正や実行エラーを計 %d 件記録しました（%s）。%s", days, total, counts(m, "・", 3), action))
-	}
-	ledger, err := rows(filepath.Join(dir, "ledger.jsonl"))
-	if err != nil {
-		return err
-	}
-	unaddressed := 0
-	for _, v := range ledger {
-		if v["addressed"] != true {
-			unaddressed++
-		}
-	}
-	if unaddressed >= integer("RKIT_IMPROVE_LEDGER_MIN", 5) {
-		messages = append(messages, fmt.Sprintf("学習台帳に未対応の記録が %d 件あります。/skill-edit propose でスキルの改善案を確認できます。", unaddressed))
-	}
-	if len(messages) > 0 {
-		fmt.Println("[self-improvement]", strings.Join(messages, " "))
-	}
-	return nil
 }

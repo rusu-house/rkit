@@ -203,7 +203,7 @@ func (r *recovery) gather(dir string) (*active, error) {
 	if local {
 		if record["kind"] == "github-ci" {
 			if info, e := os.Stat(pendingPath(dir)); e == nil && info.Mode().IsRegular() {
-				if err := spawn("pr-watch", "follow-push", dir, ""); err != nil {
+				if err := spawn("pr-monitor", "follow-push", dir); err != nil {
 					return nil, err
 				}
 			}

@@ -47,11 +47,10 @@ func Run(name string, argv []string) int {
 	switch name {
 	case "land":
 		code, err = landCLI(argv)
-	case "pr", "pr-watch":
-		if name == "pr" && len(argv) == 0 {
-			argv = []string{"--help"}
-		}
-		code, err = watchCLI(argv, name == "pr-watch")
+	case "pr":
+		code, err = pullRequest(argv)
+	case "pr-monitor":
+		code, err = monitor(argv)
 	case "post-pr-created":
 		err = post()
 	case "session":
@@ -72,26 +71,26 @@ func Run(name string, argv []string) int {
 	}
 	return code
 }
-func watchCLI(argv []string, internal bool) (int, error) {
-	if internal && len(argv) == 3 {
-		switch argv[0] {
-		case "follow-push":
-			return 0, followPush(argv[1])
-		case "supervise":
-			return 0, supervise(argv[1], argv[2])
-		}
+
+// monitor runs in the background processes started by spawn.
+func monitor(argv []string) (int, error) {
+	if len(argv) == 2 && argv[0] == "follow-push" {
+		return 0, followPush(argv[1])
 	}
-	const usage = "rkit pr watch URL\nrkit pr threads URL [--unreplied]"
-	if slices.Contains(argv, "-h") || slices.Contains(argv, "--help") {
+	if len(argv) == 3 && argv[0] == "supervise" {
+		return 0, supervise(argv[1], argv[2])
+	}
+	return 2, errors.New("Usage: rkit pr-monitor supervise DIR PANE | follow-push DIR")
+}
+
+func pullRequest(argv []string) (int, error) {
+	if len(argv) == 0 || slices.Contains(argv, "-h") || slices.Contains(argv, "--help") {
 		fmt.Print(PR.Help(argv))
 		return 0, nil
 	}
-	if len(argv) == 0 {
-		return 2, errors.New(usage)
-	}
 	topic, ok := PR.Child(argv[0])
 	if !ok {
-		return 2, errors.New(usage)
+		return 2, errors.New("rkit pr watch URL\nrkit pr threads URL [--unreplied]")
 	}
 	opts, err := topic.Parse(argv[1:], args.Argparse)
 	if err == nil && argv[0] == "threads" {
@@ -101,9 +100,6 @@ func watchCLI(argv []string, internal bool) (int, error) {
 		return 2, err
 	}
 	if argv[0] == "ship" {
-		if internal {
-			return 2, errors.New(usage)
-		}
 		return 0, ship(opts)
 	}
 	if len(opts.Pos) != 1 {

@@ -127,7 +127,7 @@ func TestFingerprint(t *testing.T) {
 	dir := repo(t)
 	check := func() string {
 		t.Helper()
-		got := invoke(t, dir, rkitBinary, "", "review-gate", "fingerprint", "--cwd="+dir)
+		got := invoke(t, dir, rkitBinary, "", "review", "fingerprint", "--cwd="+dir)
 		digest, err := review.Fingerprint(dir)
 		if err != nil || got.code != 0 || digest+"\n" != got.stdout || len(digest) != 64 {
 			t.Fatalf("native result %q %v, CLI %v", digest, err, got)
@@ -172,7 +172,7 @@ func TestFingerprint(t *testing.T) {
 		{1, []string{"--expect=" + clean}}, {1, []string{"--expect="}}, {1, []string{"--cwd", "/nonexistent"}}, {1, []string{"extra"}},
 		{2, []string{"--unknown"}}, {2, []string{"--cwd"}},
 	} {
-		if got := invoke(t, dir, rkitBinary, "", append([]string{"review-gate", "fingerprint"}, tc.args...)...); got.code != tc.code {
+		if got := invoke(t, dir, rkitBinary, "", append([]string{"review", "fingerprint"}, tc.args...)...); got.code != tc.code {
 			t.Errorf("%v: %+v", tc.args, got)
 		}
 	}
@@ -181,7 +181,7 @@ func TestFingerprint(t *testing.T) {
 func TestRegistry(t *testing.T) {
 	dir := t.TempDir()
 	help := invoke(t, dir, rkitBinary, "", "--help")
-	if help.code != 0 || help.stderr != "" || !strings.Contains(help.stdout, "session new") || strings.Contains(help.stdout, "run-state") || strings.Contains(help.stdout, "pre-bash-guard") {
+	if help.code != 0 || help.stderr != "" || !strings.Contains(help.stdout, "session new") || strings.Contains(help.stdout, "review-gate") || strings.Contains(help.stdout, "pre-bash-guard") {
 		t.Fatal(help)
 	}
 	for _, args := range [][]string{{"--version"}, {"unknown-command"}} {
@@ -215,12 +215,12 @@ func TestRegistry(t *testing.T) {
 func TestCommandSurface(t *testing.T) {
 	// The public names and order are observable by shell completions and tooling.
 	const want = `launch setup install update uninstall
-post-edit-format pre-bash-guard pr-explain-nudge stop-verify statusline
-herdr-mark-pane herdr-label-workspace memory-failure capture-failure capture-correction signals-reclassify session-start-nudge
-run-state run-inbox worker-guide run-lifecycle stop-run-guard
-dispatch-worker herdr-layout rkit-config codex-hook codex-ready claude-channel
+post-edit-format pre-bash-guard stop-verify statusline
+herdr-mark-pane herdr-label-workspace memory-failure capture-failure capture-correction signals-reclassify
+run-lifecycle stop-run-guard
+codex-hook codex-ready claude-channel
 advisor advisor-hook mcp-read-gate worker-write-gate worker-tools
-land review-gate post-pr-created resume-runs pr-watch
+land review-gate post-pr-created resume-runs pr-monitor
 resume config session inbox worker review pr layout doctor memory`
 	got := invoke(t, t.TempDir(), rkitBinary, "", "--list-commands")
 	if got.code != 0 || got.stderr != "" || got.stdout != strings.Join(strings.Fields(want), "\n")+"\n" {
@@ -272,9 +272,10 @@ func TestCLIDiagnostics(t *testing.T) {
 		{"install --mode invalid", "--mode must be interactive or autonomous"},
 		{"install --skills tmp", "Provide both --instructions and --skills"},
 		{"launch --resume", "--resume requires a session ID"},
-		{"dispatch-worker unknown", "Unknown subcommand: unknown"},
-		{"run-inbox", "Missing inbox action"},
-		{"review-gate fingerprint --bad", "Unknown option: --bad"},
+		{"worker unknown", "Unknown subcommand: unknown"},
+		{"pr-monitor unknown", "Usage: rkit pr-monitor supervise DIR PANE | follow-push DIR"},
+		{"review fingerprint --bad", "Unknown option: --bad"},
+		{"review-gate fingerprint", "review-gate is a hook and takes no arguments. Use rkit review."},
 		{"signals-reclassify --days nope", "--days requires an integer, got nope"},
 	} {
 		got := invoke(t, dir, rkitBinary, "", strings.Fields(tc.args)...)
@@ -320,7 +321,7 @@ func TestWorkSession(t *testing.T) {
 	if err != nil || json.Unmarshal(data, &record) != nil || record.ID != filepath.Base(dir) || record.Coordinator.Session != "chat-id" || strings.Join(record.Acceptance, ",") != "A,B" {
 		t.Fatalf("%s: %v", data, err)
 	}
-	before := call(0, "run-state", "show", dir)
+	before := call(0, "session", "show", dir)
 	for _, args := range [][]string{{"session"}, {"session", "list"}, {"resume-runs", "--list"}} {
 		if got := call(0, args...); !strings.Contains(got, dir) || !strings.Contains(got, "確認する") {
 			t.Fatal(got)
@@ -344,7 +345,7 @@ func TestWorkSession(t *testing.T) {
 	if got := call(0, "session"); got != "No unfinished sessions." {
 		t.Fatal(got)
 	}
-	if got := call(0, "run-state", "show", dir); !strings.Contains(got, "completed") {
+	if got := call(0, "session", "show", dir); !strings.Contains(got, "completed") {
 		t.Fatal(got)
 	}
 	t.Setenv("RKIT_ADVISOR", "1")
@@ -394,12 +395,6 @@ func TestShortCommands(t *testing.T) {
 	for _, tc := range [][2]string{
 		{"resume chat-id --agent codex --dry-run", "launch --resume chat-id --agent codex --dry-run"},
 		{"resume chat-id --agent claude --dry-run", "launch --resume chat-id --agent claude --dry-run"},
-		{"review fingerprint", "review-gate fingerprint"},
-		{"config orchestrator", "rkit-config orchestrator"},
-		{"layout task list", "herdr-layout task list"},
-		{"worker guide --help", "worker-guide --help"},
-		{"inbox --help", "run-inbox --help"},
-		{"pr --help", "pr-watch --help"},
 	} {
 		got := invoke(t, dir, rkitBinary, "", strings.Fields(tc[0])...)
 		want := invoke(t, dir, rkitBinary, "", strings.Fields(tc[1])...)

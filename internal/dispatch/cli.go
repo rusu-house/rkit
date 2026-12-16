@@ -29,37 +29,29 @@ func Run(name string, argv []string) int {
 		fmt.Print(Layout.Help(argv))
 		return 0
 	}
-	if name == "layout" || name == "herdr-layout" {
+	if name == "layout" {
 		return layout(argv)
 	}
-	if name == "worker" && len(argv) > 0 && argv[0] == "guide" {
-		return run.Run("worker-guide", argv[1:])
-	}
-	if (name == "worker" && len(argv) == 0) || has("--help", argv...) || has("-h", argv...) {
+	if len(argv) == 0 || has("--help", argv...) || has("-h", argv...) {
 		fmt.Print(Worker.Help(argv))
 		return 0
 	}
-	if len(argv) == 0 {
-		return fail(2, "Missing dispatch-worker subcommand")
-	}
 	action := argv[0]
-	if name == "worker" && action == "start" {
-		action = "dispatch"
-	}
-	if name == "worker" && action == "plan" {
+	switch action {
+	case "guide":
+		return run.Guide(argv[1:])
+	case "plan":
 		return workerPlan(argv[1:])
-	}
-	if name == "worker" && action == "exec" {
+	case "exec":
 		return nativeExec(argv[1:])
-	}
-	if action == "wait" {
+	case "wait":
 		return wait(argv[1:])
 	}
 	if action == "reap" && len(argv) == 2 && argv[1] == "--watch" {
 		return watchReaper()
 	}
 	value, code, err := Execute(action, argv[1:])
-	if action == "dispatch" && code != 2 {
+	if action == "start" && code != 2 {
 		SpawnReaper()
 	}
 	if err != nil {
@@ -84,14 +76,7 @@ func Execute(action string, argv []string) (any, int, error) {
 	return v, code, err
 }
 func execute(action string, argv []string) (any, int, error) {
-	key := action
-	switch action {
-	case "dispatch":
-		key = "start"
-	case "start", "guide", "wait", "exec", "plan": // Handled by Run, outside the internal Execute API.
-		return nil, 2, fmt.Errorf("Unknown subcommand: %s", action)
-	}
-	topic, ok := Worker.Child(key)
+	topic, ok := Worker.Child(action)
 	if !ok {
 		return nil, 2, fmt.Errorf("Unknown subcommand: %s", action)
 	}
@@ -125,7 +110,7 @@ func execute(action string, argv []string) (any, int, error) {
 	}
 	var result object
 	switch action {
-	case "dispatch":
+	case "start":
 		r, err := parse(dir, o)
 		if err != nil {
 			return nil, 2, err

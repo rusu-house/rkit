@@ -100,12 +100,12 @@ func TestRollbackFromBackup(t *testing.T) {
 	installed := core.InstalledBin(home)
 	transition := func(state, revision string, opts ...string) {
 		t.Helper()
-		args := []string{"run-state", "update", dir, "--actor", "coordinator", "--state", state, "--summary", state, "--expected-revision", revision}
+		args := []string{"session", "update", dir, "--actor", "coordinator", "--state", state, "--summary", state, "--expected-revision", revision}
 		call(installed, append(args, opts...)...)
 	}
 	notify := func() string {
 		t.Helper()
-		out := call(installed, "run-inbox", dir, "send", "--kind", "note", "--key", "handoff", "--body", "resume after upgrade")
+		out := call(installed, "inbox", dir, "send", "--kind", "note", "--key", "handoff", "--body", "resume after upgrade")
 		record, err := core.DecodeJSON(out)
 		if err != nil || str(obj(record)["id"]) == "" {
 			t.Fatalf("missing message ID: %s (%v)", out, err)
@@ -115,7 +115,7 @@ func TestRollbackFromBackup(t *testing.T) {
 
 	call(previous, "install", "--agent=all", "--config", config)
 	before := files(t, home)
-	call(installed, "run-state", "init", dir, "--run-id", "id", "--kind", "test", "--objective", "verify", "--cwd", home)
+	call(installed, "session", "init", dir, "--run-id", "id", "--kind", "test", "--objective", "verify", "--cwd", home)
 	transition("waiting", "0", "--increment-attempt", "--worker-json", `{"name":"w","assignment_id":"a"}`)
 	message := notify()
 	suspended := files(t, dir)

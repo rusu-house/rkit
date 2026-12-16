@@ -469,8 +469,8 @@ func TestReportFields(t *testing.T) {
 	start := func(name string) string {
 		t.Helper()
 		dir := filepath.Join(state, "runs", "repo", name)
-		call("run-state", "init", dir, "--run-id", name, "--kind", "implement", "--objective", "change", "--cwd", state)
-		call("run-state", "update", dir, "--state", "running", "--actor", "hook", "--summary", "started", "--expected-revision", "0", "--increment-attempt", "--worker-json", `{"name":"implementer","role":"implementer"}`)
+		call("session", "init", dir, "--run-id", name, "--kind", "implement", "--objective", "change", "--cwd", state)
+		call("session", "update", dir, "--state", "running", "--actor", "hook", "--summary", "started", "--expected-revision", "0", "--increment-attempt", "--worker-json", `{"name":"implementer","role":"implementer"}`)
 		return dir
 	}
 	guard := func(dir string, code int, event map[string]any) {

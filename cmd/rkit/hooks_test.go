@@ -257,8 +257,8 @@ func TestPluginStopHoldsCoordinatorWithPendingRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{
-		{"run-state", "init", pending, "--run-id", "pending", "--kind", "test", "--objective", "verify", "--cwd", dir},
-		{"run-state", "update", pending, "--state", "running", "--actor", "hook", "--summary", "started", "--expected-revision", "0", "--increment-attempt", "--worker-json", string(worker)},
+		{"session", "init", pending, "--run-id", "pending", "--kind", "test", "--objective", "verify", "--cwd", dir},
+		{"session", "update", pending, "--state", "running", "--actor", "hook", "--summary", "started", "--expected-revision", "0", "--increment-attempt", "--worker-json", string(worker)},
 	} {
 		cmd := exec.Command(filepath.Join(home, ".local/bin/rkit"), args...)
 		cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin"}

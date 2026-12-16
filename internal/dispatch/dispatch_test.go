@@ -84,7 +84,7 @@ func TestDispatchRecoversAfterLateReceiptWithoutSendingTwice(t *testing.T) {
 	dir := dispatchFixture(t)
 	argv := []string{dir, "--role", "planner", "--coordinator-pane", "owner", "--split-pane", "owner"}
 	t.Setenv("ACTIVITY", "unknown")
-	if _, code, err := Execute("dispatch", argv); code != 1 || err == nil {
+	if _, code, err := Execute("start", argv); code != 1 || err == nil {
 		t.Fatalf("missing receipt: %d %v", code, err)
 	}
 	s, err := status(dir)
@@ -101,7 +101,7 @@ func TestDispatchRecoversAfterLateReceiptWithoutSendingTwice(t *testing.T) {
 	}
 	s["worker_session"] = object{"assignment_id": id, "session_id": "bound"}
 	storeRecord(t, dir, "status.json", s)
-	v, code, err := Execute("dispatch", argv)
+	v, code, err := Execute("start", argv)
 	if err != nil || code != 0 || obj(v)["dispatch_phase"] != "assigned" {
 		t.Fatalf("resume: %v %d %v", v, code, err)
 	}
@@ -109,7 +109,7 @@ func TestDispatchRecoversAfterLateReceiptWithoutSendingTwice(t *testing.T) {
 	if err != nil || s["state"] != "running" || num(s["attempt"]) != 1 {
 		t.Fatalf("resumed: %v %v", s, err)
 	}
-	if _, _, err = Execute("dispatch", argv); err == nil {
+	if _, _, err = Execute("start", argv); err == nil {
 		t.Fatal("replaced a live worker")
 	}
 	if _, _, err = Execute("resend", []string{dir, "--expected-assignment", id}); err != nil {

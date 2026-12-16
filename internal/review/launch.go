@@ -194,7 +194,7 @@ func (q request) launchChild(parent, id string, i int, scope string) (object, er
 		}
 		return externalAssignment(dir, target, q.head, filepath.Join(dir, "run.json"), q.team[i])
 	}
-	data, err := exec.Command(executable(), "dispatch-worker", "dispatch", dir, "--role", "reviewer", "--coordinator-pane", q.pane).Output()
+	data, err := exec.Command(executable(), "worker", "start", dir, "--role", "reviewer", "--coordinator-pane", q.pane).Output()
 	if failure, ok := err.(*exec.ExitError); ok {
 		msg := strings.TrimSpace(string(failure.Stderr))
 		if msg == "" {
@@ -207,7 +207,7 @@ func (q request) launchChild(parent, id string, i int, scope string) (object, er
 	}
 	v, err := core.DecodeJSON(data)
 	if err != nil {
-		return nil, fmt.Errorf("dispatch-worker: %w", err)
+		return nil, fmt.Errorf("rkit worker: %w", err)
 	}
 	return obj(v), nil
 }

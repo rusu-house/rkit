@@ -85,7 +85,7 @@ func resend(dir string, s object) string {
 	if id := str(at(s, "worker", "assignment_id")); id != "" {
 		args = append(args, "--expected-assignment", id)
 	}
-	_, err := callDispatch(args...)
+	_, err := callWorker(args...)
 	if err == nil {
 		return "assignment resent"
 	}
@@ -103,7 +103,7 @@ func reconcileCI(dir string, s object, pane func() string) (string, error) {
 		return retained, nil
 	}
 	if s["state"] == "queued" && !truth(at(s, "worker", "name")) {
-		return "PR monitor scheduled", spawn("pr-watch", "supervise", dir, pane())
+		return "PR monitor scheduled", spawn("pr-monitor", "supervise", dir, pane())
 	}
 	if pane() == "" {
 		return "", nil
@@ -181,7 +181,7 @@ func failedRestart(dir, reason string, missing bool) (string, error) {
 	switch {
 	case strings.Contains(reason, claimed):
 		return claimed, nil
-	// dispatch-worker runs as a subprocess. Match the same messages it emits.
+	// worker start runs as a subprocess. Match the same messages it emits.
 	case strings.Contains(reason, dispatch.ErrRunChanged.Error()), strings.Contains(reason, dispatch.ErrNotAssignable.Error()):
 		return skipped, nil
 	}

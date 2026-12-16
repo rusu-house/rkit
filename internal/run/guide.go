@@ -42,11 +42,7 @@ func executable() string {
 	}
 	return name
 }
-func guide(args []string) int {
-	if help(args) {
-		fmt.Println(guideUsage)
-		return 0
-	}
+func Guide(args []string) int {
 	dir := os.Getenv("RKIT_RUN_DIR")
 	if len(args) == 1 && !strings.HasPrefix(args[0], "-") {
 		dir = args[0]

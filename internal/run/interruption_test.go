@@ -27,8 +27,8 @@ func TestInterruptedSend(t *testing.T) {
 		return c
 	}
 	for _, args := range [][]string{
-		{"run-state", "init", dir, "--run-id", "first", "--kind", "test", "--objective", "verify", "--cwd", "/tmp"},
-		{"run-state", "update", dir, "--state", "running", "--actor", "hook", "--summary", "started", "--expected-revision", "0", "--increment-attempt", "--worker-json", `{"name":"w","assignment_id":"a"}`},
+		{"session", "init", dir, "--run-id", "first", "--kind", "test", "--objective", "verify", "--cwd", "/tmp"},
+		{"session", "update", dir, "--state", "running", "--actor", "hook", "--summary", "started", "--expected-revision", "0", "--increment-attempt", "--worker-json", `{"name":"w","assignment_id":"a"}`},
 	} {
 		if out, err := command(args...).CombinedOutput(); err != nil {
 			t.Fatalf("%v: %s", err, out)
@@ -41,7 +41,7 @@ func TestInterruptedSend(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = exec.Command(herdr).Run()
-	send := []string{"run-inbox", dir, "send", "--kind", "note", "--body", "ready", "--key", "only"}
+	send := []string{"inbox", dir, "send", "--kind", "note", "--body", "ready", "--key", "only"}
 	c := command(send...)
 	if err := c.Start(); err != nil {
 		t.Fatal(err)

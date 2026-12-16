@@ -101,11 +101,11 @@ python3 evals/harness-audit/measure.py
 | `AGENTS.md`、`CLAUDE.md`、個人設定の読み込み | 残す | 目的、完了条件、権限、必要な結果の伝え方。導入済みの版と配布元の版は分けて記録する |
 | `migrations.md`、`security.md` | 測る | 関係ない依頼への全文連結を外す。対象の変更では規約が適用されるかを別途検査する |
 | `install`、`uninstall`、`update`、plugin、npm | 残す | 追跡する資材、個人設定の保護、復元、更新元の検証。指定先への導入からホストの設定を変えない |
-| `launch`、`rkit-config`、`codex-hook`、`codex-ready`、Claude Code の hook 配線 | 残す | 実行環境と必須 hook の確認。Codex の起動確認のモデル呼び出しも費用に含める。確認を省いた条件では比べない |
+| `launch`、`config`、`codex-hook`、`codex-ready`、Claude Code の hook 配線 | 残す | 実行環境と必須 hook の確認。Codex の起動確認のモデル呼び出しも費用に含める。確認を省いた条件では比べない |
 | `pre-bash-guard`、`worker-write-gate`、`mcp-read-gate`、秘密の伏せ字、サンドボックス | 残す | 書き込み、外部操作、秘密の保護はモデルの判断だけに委ねない |
 | 外部 MCP サーバーの同梱 | 外す | 利用者が選ぶ。ワーカーの読み取り許可は既定で空にし、`worker-tools` は別に管理する |
 | `post-edit-format`、`stop-verify` | 測る | 編集ごとの整形と変更完了時の一括整形を比較。後者の hook は任意。既存の検査と同じコマンドを重ねない |
-| `statusline`、`herdr-mark-pane`、`herdr-label-workspace`、`herdr-layout` | 外す範囲は無人実行 | 手元の表示とペイン管理に限定。経過時間と費用の記録は両方で残す |
+| `statusline`、`herdr-mark-pane`、`herdr-label-workspace`、`layout` | 外す範囲は無人実行 | 手元の表示とペイン管理に限定。経過時間と費用の記録は両方で残す |
 
 </details>
 
@@ -116,11 +116,11 @@ python3 evals/harness-audit/measure.py
 |---|---|---|
 | `spec` | 外すのは一律の承認待ち | 依頼を解ける条件は共通。人への質問は実行先の方針で決める。承認自体が依頼の条件なら勝手に進めない |
 | 原因の調査、完了の確認 | 単独のスキルを廃止 | 原因の切り分けと未検証事項の報告を採点する。毎回の起動指示は[配布元で削除済み](../../shared/AGENTS.md) |
-| `herdr`、`delegate`、`dispatch-worker`、`claude-channel` | 残す範囲は手元の分担 | Herdr が無い実行先へペイン操作を教えない。独立レビューや引き継ぎのための実行手段はホストが提供 |
+| `herdr`、`delegate`、`worker`、`claude-channel` | 残す範囲は手元の分担 | Herdr が無い実行先へペイン操作を教えない。独立レビューや引き継ぎのための実行手段はホストが提供 |
 | `planner`、`integrator`、`investigator`、`implementer`、`migrator`、`reviewer`、`ci-manager` | 測る | [役割別の設定](../../shared/agents/worker-roles.json)は選択肢。権限を固定し、分担の有無と推論強度を別々に比較 |
 | `advisor`、`advisor-hook`、`consult` | 測る | 別のエージェントの意見を使える場合と使わない場合で、誤った判断を修正できた件数と追加費用を測る |
-| `run-state`、`run-inbox`、`run-lifecycle`、`stop-run-guard`、`worker-reap` | 残す | 所有者、復旧、重複起動防止、未解決の終了を記録。外部ランナーとの二重管理を避ける |
-| `worker-guide`、`resume-runs`、`coordinator-stop` | 測る | 期限、権限、再開情報は保つ。繰り返す案内を要約しても見落としが増えないか。期限や予算の有無はホストの実値に合わせる |
+| `session`、`inbox`、`run-lifecycle`、`stop-run-guard`、`worker-reap` | 残す | 所有者、復旧、重複起動防止、未解決の終了を記録。外部ランナーとの二重管理を避ける |
+| `worker guide`、`resume-runs`、`coordinator-stop` | 測る | 期限、権限、再開情報は保つ。繰り返す案内を要約しても見落としが増えないか。期限や予算の有無はホストの実値に合わせる |
 | `onboarding` | 測る | 全領域への並列調査と、質問に必要な範囲だけの調査を比較 |
 
 </details>
@@ -132,9 +132,8 @@ python3 evals/harness-audit/measure.py
 |---|---|---|
 | `review-gate`、`land` | 残す | 対象のコミット、必須検査、指摘への対応、試行上限。古い合格で新しい変更を通さない |
 | `code-review`、`code-reviewer`、`review-verify` | 測る | 標準のレビューでは 2 つのエージェントを使う。単独でのレビューと比較した後、指摘ごとに再検証する効果を測る。別のワークフローが毎回実行されるとは限らない |
-| `post-pr-created`、`pr-watch`、`pr`、`ci-manager` | 残す | PR を扱うときの追跡と再開。状態の監視で足りる間はモデルを起こさない案を測る |
+| `post-pr-created`、`pr-monitor`、`pr`、`ci-manager` | 残す | PR を扱うときの追跡と再開。状態の監視で足りる間はモデルを起こさない案を測る |
 | `pr` の指摘対応 | 残す | [却下・見送りを人が覆した記録](../../shared/skills/pr/references/feedback.md)がある。無人で許可されない返信は送らず、未解決のまま返す |
-| `pr-explain-nudge`、`session-start-nudge` | 削除候補 | どちらも既定配線なし。任意利用を確認してから実装を削る。現行の費用削減には算入しない |
 | `pr` の解説、`docs`、`ui` | 測る | 求められた成果物だけを作る。要点の欠落・読み返し・操作の成功で比較。外部公開には別途権限が必要 |
 | `capture-correction`、`capture-failure`、`signals-reclassify`、`retro` | 測る | 訂正の記録と再発防止に使えた割合を分ける。失敗の自動収集は任意。記録範囲と保存先は維持 |
 | `skill-edit`、`skill-smith` | 残す範囲は保守作業 | 提案と採用を分離。実行中のエージェントが自分を判定する基準を書き換えない |

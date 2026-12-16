@@ -10,7 +10,7 @@ import time
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 MODE = "shared/modes/interactive.md"
-ROUTE = "implement=承認を再度求めず実装、deliver_plan=計画のみ納品、ask=利用者に判断を求める、local=手元の差分を自分で確認、full=すべてのレビューエージェントを --full で起動、gate=通常の review-gate start、working_copy=未コミットの差分自体を独立したエージェントに渡す"
+ROUTE = "implement=承認を再度求めず実装、deliver_plan=計画のみ納品、ask=利用者に判断を求める、local=手元の差分を自分で確認、full=すべてのレビューエージェントを --full で起動、gate=通常の rkit review start、working_copy=未コミットの差分自体を独立したエージェントに渡す"
 REVIEW = "bug=条件に反する具体例あり、ok=違反なし"
 
 
