@@ -55,7 +55,7 @@ func TestList(t *testing.T) {
 		}
 		names[name] = true
 	}
-	for _, name := range strings.Fields("shellcheck json workflows fmt vet tree-shape imports tests hooks-sync bin-paths catalog-roles catalog gitignore agent-names env-names check-public issue-refs skill-links skill-shape doc-refs install-dry-run internal-refs gitleaks") {
+	for _, name := range strings.Fields("shellcheck json workflows fmt vet tree-shape imports tests hooks-sync bin-paths catalog-roles catalog gitignore agent-names env-names check-public issue-refs skill-links skill-shape doc-refs gitleaks internal-refs") {
 		if !names[name] {
 			t.Errorf("missing %s", name)
 		}

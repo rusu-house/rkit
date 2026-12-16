@@ -53,21 +53,6 @@ func TestClaudeCIWatcherCommands(t *testing.T) {
 	}
 }
 
-func TestClaudeReviewCodexHome(t *testing.T) {
-	dir := resolved(t.TempDir())
-	t.Setenv("HOME", dir)
-	run := filepath.Join(dir, "run")
-	worker := object{"cwd": filepath.Join(run, "review-test", "checkout"), "private_review_copy": true}
-	if _, err := WorkerArgs(object{"kind": "claude", "role": "reviewer"}, run, filepath.Join(dir, "source"), worker); err != nil {
-		t.Fatal(err)
-	}
-	settings, err := core.Object(filepath.Join(run, ".role-settings.json"))
-	home := filepath.Join(run, "review-test", "cache", "codex-home")
-	if env, _ := settings["env"].(object); err != nil || env["CODEX_HOME"] != home || !isDir(home) {
-		t.Fatal(settings["env"], err)
-	}
-}
-
 func TestWorkerReviewIsolation(t *testing.T) {
 	dir := resolved(t.TempDir())
 	t.Setenv("HOME", dir)
