@@ -38,10 +38,6 @@ func stopChecks(data obj) int {
 	if err != nil || len(bytes.TrimSpace(changes)) == 0 {
 		return 0
 	}
-	if mode == "shadow" || p.mode == "observe" {
-		fired("stop-checks", "unverified", top, "shadow")
-		return 0
-	}
 	fp, err := core.VerificationFingerprint(top)
 	if err != nil {
 		return 0
@@ -53,6 +49,14 @@ func stopChecks(data obj) int {
 	}
 	key := fmt.Sprint(fp, " ", policy["ref"], " ", policy["blob"], " ", policy["inputs"])
 	if state["passed"] == key {
+		return 0
+	}
+	if mode == "shadow" || p.mode == "observe" {
+		if state["unverified"] != key {
+			state["unverified"] = key
+			saveStopChecks(path, state)
+			fired("stop-checks", "unverified", top, "shadow")
+		}
 		return 0
 	}
 	session := str(data["session_id"])

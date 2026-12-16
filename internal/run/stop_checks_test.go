@@ -93,24 +93,42 @@ func TestStopChecksObservePolicyOnlyRecords(t *testing.T) {
 }
 
 func TestStopChecksShadowAndQuietCases(t *testing.T) {
-	work := stopChecksRepo(t, `{"mode":"enforce","checks":["false"],"inputs":[]}`)
-	t.Setenv("RKIT_STOP_CHECKS", "shadow")
-	if stopChecks(obj{"cwd": work, "session_id": "s"}) != 0 {
+	work := stopChecksRepo(t, `{"mode":"enforce","checks":["test -f ok.txt"],"inputs":[]}`)
+	stop := func(mode string) int {
+		t.Setenv("RKIT_STOP_CHECKS", mode)
+		return stopChecks(obj{"cwd": work, "session_id": "s"})
+	}
+	recorded := func() int {
+		data, _ := os.ReadFile(filepath.Join(os.Getenv("RKIT_STATE_DIR"), "events.jsonl"))
+		return strings.Count(string(data), `"unverified"`)
+	}
+	if stop("shadow") != 0 || stop("shadow") != 0 {
 		t.Fatal("shadow blocked")
 	}
-	data, err := os.ReadFile(filepath.Join(os.Getenv("RKIT_STATE_DIR"), "events.jsonl"))
-	if err != nil || !strings.Contains(string(data), "stop-checks") {
-		t.Fatalf("shadow did not record: %v", err)
+	if n := recorded(); n != 1 {
+		t.Fatalf("shadow recorded the same worktree %d times", n)
 	}
-	t.Setenv("RKIT_STOP_CHECKS", "off")
-	if stopChecks(obj{"cwd": work, "session_id": "s"}) != 0 {
+	if stop("off") != 0 {
 		t.Fatal("off blocked")
 	}
-	t.Setenv("RKIT_STOP_CHECKS", "on")
-	if err := os.Remove(filepath.Join(work, "change.txt")); err != nil {
+	if err := os.WriteFile(filepath.Join(work, "ok.txt"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if stopChecks(obj{"cwd": work, "session_id": "s"}) != 0 {
+	if stop("on") != 0 || stop("shadow") != 0 || recorded() != 1 {
+		t.Fatal("shadow counted a worktree the checks already passed")
+	}
+	if err := os.WriteFile(filepath.Join(work, "change.txt"), []byte("y"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if stop("shadow") != 0 || recorded() != 2 {
+		t.Fatal("shadow skipped a changed worktree")
+	}
+	for _, name := range []string{"change.txt", "ok.txt"} {
+		if err := os.Remove(filepath.Join(work, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if stop("on") != 0 {
 		t.Fatal("ran checks on a clean worktree")
 	}
 	if stopChecks(obj{"cwd": t.TempDir(), "session_id": "s"}) != 0 {
