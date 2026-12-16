@@ -33,6 +33,22 @@ func TestPRCommand(t *testing.T) {
 	}
 }
 
+func TestUnmonitoredPRAdvice(t *testing.T) {
+	for _, tc := range []struct{ command, output string }{
+		{`bash -c "gh pr create --fill"`, "https://github.com/example/project/pull/9"},
+		{"gh pr create --fill", "https://github.com/example/project/pull/9\nhttps://github.com/example/project/pull/10"},
+	} {
+		h := hook{cwd: t.TempDir(), command: tc.command, output: tc.output}
+		if err := h.route(); err != nil {
+			t.Fatal(err)
+		}
+		advice := strings.Join(h.lines, "\n")
+		if !strings.Contains(advice, "did not start") || !strings.Contains(advice, "pr watch") || strings.Contains(advice, "ci-manager") {
+			t.Errorf("%q: %s", tc.command, advice)
+		}
+	}
+}
+
 func TestPushTarget(t *testing.T) {
 	for _, tc := range []struct {
 		args, remote, branch string

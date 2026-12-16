@@ -201,7 +201,7 @@ func (r *recovery) gather(dir string) (*active, error) {
 	}
 	var s object
 	if local {
-		if at(record, "trigger", "native_watch") == true {
+		if record["kind"] == "github-ci" {
 			if info, e := os.Stat(pendingPath(dir)); e == nil && info.Mode().IsRegular() {
 				if err := spawn("pr-watch", "follow-push", dir, ""); err != nil {
 					return nil, err
@@ -227,7 +227,7 @@ func (r *recovery) gather(dir string) (*active, error) {
 			row.stale = expires.Before(r.now)
 		}
 		if local && record["kind"] == "github-ci" && watching(s["state"]) {
-			row.result, err = reconcileCI(dir, s, record, r.pane)
+			row.result, err = reconcileCI(dir, s, r.pane)
 			if err != nil {
 				return nil, err
 			}

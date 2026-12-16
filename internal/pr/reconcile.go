@@ -97,13 +97,13 @@ func resend(dir string, s object) string {
 
 const skipped = "state changed; skipped"
 
-func reconcileCI(dir string, s, r object, pane func() string) (string, error) {
+func reconcileCI(dir string, s object, pane func() string) (string, error) {
 	const retained = "same-session follow-up retained; inspect before any retry"
 	if truth(s["followup_request"]) {
 		return retained, nil
 	}
-	if s["state"] == "queued" && !truth(at(s, "worker", "name")) && at(r, "trigger", "native_watch") == true {
-		return "native PR watcher scheduled", spawn("pr-watch", "supervise", dir, pane())
+	if s["state"] == "queued" && !truth(at(s, "worker", "name")) {
+		return "PR monitor scheduled", spawn("pr-watch", "supervise", dir, pane())
 	}
 	if pane() == "" {
 		return "", nil
@@ -129,7 +129,7 @@ func reconcileCI(dir string, s, r object, pane func() string) (string, error) {
 	if found := presence(s); found != "absent" {
 		return "worker presence " + found + "; skipped", nil
 	}
-	r, err = spec(dir)
+	r, err := spec(dir)
 	if err != nil {
 		return "", err
 	}

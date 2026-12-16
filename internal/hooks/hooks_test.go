@@ -120,15 +120,12 @@ func TestWorkerCommandNames(t *testing.T) {
 	event := func(cmd string) object {
 		return object{"tool_name": "Bash", "tool_input": object{"command": exe + " " + cmd}}
 	}
-	for _, name := range []string{"pr", "pr-watch"} {
-		for _, suffix := range []string{" watch " + url, " threads " + url + " --unreplied"} {
-			if !ciAllowed(event(name+suffix), dir, exe) || ciAllowed(event(name+suffix+"0"), dir, exe) {
-				t.Fatalf("unexpected permission for %s%s", name, suffix)
-			}
-		}
-		if ciAllowed(event(name+" watch "+url+" --timeout 601"), dir, exe) || ciAllowed(event(name+" supervise "+url+" other"), dir, exe) {
-			t.Fatal("unexpected watcher permission")
-		}
+	logs := "gh run view 12 --log-failed --repo example/repo"
+	allowed := func(cmd string) bool {
+		return ciAllowed(object{"tool_name": "Bash", "tool_input": object{"command": cmd}}, dir)
+	}
+	if !allowed(logs) || allowed(logs+"0") || allowed(exe+" pr watch "+url) || allowed(exe+" pr threads "+url+" --unreplied") {
+		t.Fatal("unexpected CI manager permission")
 	}
 	for _, name := range []string{"inbox", "run-inbox"} {
 		if !inboxCommand(event(name+" "+dir+" pull"), dir, exe) || inboxCommand(event(name+" "+dir+"/other pull"), dir, exe) {

@@ -72,38 +72,17 @@ func launchWorker(dir, pr, pane string, revision int64) (object, error) {
 	}
 	return callDispatch(argv...)
 }
-func startWorker(dir, pr, pane, verb string, revision int64) string {
-	record, _ := spec(dir)
-	name := "pr-watch"
-	var err error
-	if at(record, "trigger", "native_watch") == true {
-		err = spawn("pr-watch", "supervise", dir, pane)
-	} else {
-		var worker object
-		worker, err = launchWorker(dir, pr, pane, revision)
-		name = str(worker["name"])
-	}
-	if err == nil {
-		return fmt.Sprintf("CI monitor %s %s. Durable state: %s. The session that opened the PR owns it until it is ready to merge; when the monitor reports, follow the pr skill.", name, verb, dir)
-	}
-	if strings.Contains(err.Error(), claimed) {
-		return "CI worker dispatch is already in progress. Durable state: " + dir
-	}
-	current, _ := status(dir)
-	phase := str(at(current, "worker", "dispatch_phase"))
-	if phase == "pane-created" || phase == "started" {
-		if lock, e := core.Lock(filepath.Join(dir, ".state.lock"), true); e == nil {
-			_ = core.AppendEvent(dir, "worker.dispatch_interrupted", "hook", object{"state": current["state"], "dispatch_phase": phase, "error": core.Sanitize(err.Error(), 300), "revision": current["revision"]}, 0666)
-			lock.Close()
+func startMonitor(dir, pane, verb string) string {
+	if err := spawn("pr-watch", "supervise", dir, pane); err != nil {
+		current, _ := status(dir)
+		opts := options{"--state": {"blocked"}, "--actor": {"hook"}, "--summary": {"CI monitor launch failed: " + clip(err.Error(), 300)}, "--next-action": {"inspect the run and retry"}}
+		if number(current["attempt"], 0) == 0 {
+			opts["--increment-attempt"] = []string{""}
 		}
-		return fmt.Sprintf("CI worker dispatch was interrupted at %s; resume this session or run rkit session restore to reconcile %s", phase, dir)
+		_, _ = run.Update(dir, opts)
+		return "CI monitor launch failed; durable details: " + filepath.Join(dir, "status.json")
 	}
-	opts := options{"--state": {"blocked"}, "--actor": {"hook"}, "--summary": {"CI worker launch failed: " + clip(err.Error(), 300)}, "--next-action": {"inspect the run and retry from a Herdr coordinator"}}
-	if number(current["attempt"], 0) == 0 {
-		opts["--increment-attempt"] = []string{""}
-	}
-	_, _ = run.Update(dir, opts)
-	return "CI worker launch failed; durable details: " + filepath.Join(dir, "status.json")
+	return fmt.Sprintf("CI monitor pr-watch %s. Durable state: %s. The session that opened the PR owns it until it is ready to merge; when the monitor reports, follow the pr skill.", verb, dir)
 }
 func readEvent() object {
 	b, _ := io.ReadAll(os.Stdin)
@@ -168,11 +147,11 @@ func post() error {
 func (h *hook) route() error {
 	matches := pullInOutput.FindAllStringSubmatch(h.output, -1)
 	if len(matches) > 0 {
-		command := self("worker start") + " <run-dir> --role ci-manager"
+		watch := "Watch each PR yourself with \x60" + self("pr watch") + " <pr-url>\x60."
 		if agents.CreatesPR(h.command) {
 			for _, m := range matches[1:] {
 				if m[0] != matches[0][0] {
-					h.add("CI monitoring did not start: the output names more than one PR, so which one this command opened is unknown. Start it with \x60" + command + "\x60.")
+					h.add("CI monitoring did not start: the output names more than one PR, so which one this command opened is unknown. " + watch)
 					return nil
 				}
 			}
@@ -180,7 +159,7 @@ func (h *hook) route() error {
 				return err
 			}
 		} else if strings.Contains(strings.Join(strings.Fields(h.command), " "), "gh pr create") {
-			h.add("CI monitoring did not start: no command here starts with \x60gh pr create\x60 (wrapped in \x60bash -c\x60, a loop, or an \x60if\x60). Start it with \x60" + command + "\x60, or watch the checks yourself.")
+			h.add("CI monitoring did not start: no command here starts with \x60gh pr create\x60 (wrapped in \x60bash -c\x60, a loop, or an \x60if\x60). " + watch)
 		}
 	}
 	if agents.Foreground(h.command) == nil {
@@ -219,7 +198,7 @@ func (h *hook) open(found []string) (bool, error) {
 	root := fallback(git(h.cwd, "rev-parse", "--show-toplevel"), h.cwd)
 	pane, _ := h.pane()
 	routed := pane != "" && h.session != "" && origin.CallerSession() == h.session && (os.Getenv("HERDR_ENV") == "1" || origin.HasSessionBinding())
-	trigger := object{"type": "github.pr.created", "native_watch": true, "session_origin": routed, "pr_url": url, "pr_number": n}
+	trigger := object{"type": "github.pr.created", "session_origin": routed, "pr_url": url, "pr_number": n}
 	created, err := run.Init(dir, options{
 		"--run-id": {"github-pr-" + num}, "--kind": {"github-ci"}, "--cwd": {root},
 		"--objective":        {"Monitor CI and review threads for " + url + " and return failure evidence or forward unread reviews when a decision is needed."},
@@ -241,6 +220,6 @@ func (h *hook) open(found []string) (bool, error) {
 		h.add("CI run already exists; use durable state at " + dir)
 		return false, nil
 	}
-	h.add(startWorker(dir, num, pane, "started", -1))
+	h.add(startMonitor(dir, pane, "started"))
 	return true, nil
 }

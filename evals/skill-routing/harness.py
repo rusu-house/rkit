@@ -27,8 +27,7 @@ def agent_body(name):
 def worker_prompt(role, run_dir, assignment):
     body = role_brief(role)
     for key, value in {"{assignment_id}": assignment, "{run_json}": str(run_dir / "run.json"),
-                       "{status_json}": str(run_dir / "status.json"), "{run_dir}": str(run_dir),
-                       "{harness_bin}": EXE}.items():
+                       "{status_json}": str(run_dir / "status.json"), "{run_dir}": str(run_dir)}.items():
         body = body.replace(key, value)
     if role == "reviewer":
         body += "\n\n" + agent_body("code-reviewer.md")

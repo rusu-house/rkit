@@ -91,8 +91,8 @@ func supervise(dir, pane string) error {
 		return err
 	}
 	trigger := obj(record["trigger"])
-	if record["kind"] != "github-ci" || trigger["native_watch"] != true {
-		return errors.New("expected a native CI monitoring session")
+	if record["kind"] != "github-ci" {
+		return errors.New("expected a CI monitoring session")
 	}
 	initial, err := status(dir)
 	if err != nil {

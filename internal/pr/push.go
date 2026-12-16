@@ -114,7 +114,7 @@ func (h *hook) push(p agents.Push) {
 	num, dir := found[3], ledger(found)
 	s, err := status(dir)
 	if err != nil {
-		h.add(fmt.Sprintf("Pushed to PR #%s, which has no CI run (it was not opened through this route); watch it yourself or dispatch a ci-manager explicitly.", num))
+		h.add(fmt.Sprintf("Pushed to PR #%s, which has no CI run (it was not opened through this route); watch it yourself.", num))
 		return
 	}
 	owner, name := str(at(pr, "headRepositoryOwner", "login")), str(at(pr, "headRepository", "name"))
@@ -129,21 +129,10 @@ func (h *hook) push(p agents.Push) {
 }
 
 func (h *hook) rewatch(dir, num, head string, s object) {
-	r, _ := spec(dir)
-	native := at(r, "trigger", "native_watch") == true
-	pane, ok := h.pane()
-	if !native {
-		if !ok {
-			return
-		}
-		if !hasTerminal(pane) {
-			h.add(fmt.Sprintf("Pushed to PR #%s, but no Herdr coordinator pane is available to re-watch it. Watch it with %s yourself.", num, self("pr watch")))
-			return
-		}
-	}
+	pane, _ := h.pane()
 	state := str(s["state"])
 	if watching(state) {
-		if native && head != "" {
+		if head != "" {
 			deferred, err := deferPush(dir, head, pane)
 			if err != nil {
 				h.add(err.Error())
@@ -161,7 +150,7 @@ func (h *hook) rewatch(dir, num, head string, s object) {
 		h.add(fmt.Sprintf("PR #%s run is %s; not re-watched automatically. Durable state: %s", num, state, dir))
 		return
 	}
-	reopened, err := run.Reopen(dir, options{
+	_, err := run.Reopen(dir, options{
 		"--actor": {"hook"}, "--summary": {"new push " + clip(head, 12) + "; re-watching CI and review threads"},
 		"--next-action":    {"start the worker and monitor checks"},
 		"--trigger-json":   {compact(object{"type": "github.pr.pushed", "head_sha": head, "session_id": h.session})},
@@ -171,5 +160,5 @@ func (h *hook) rewatch(dir, num, head string, s object) {
 		h.add(fmt.Sprintf("PR #%s was not re-watched: %s. Durable state: %s", num, core.Sanitize(err.Error(), 200), dir))
 		return
 	}
-	h.add(startWorker(dir, num, pane, "re-watching after push", number(reopened["revision"], 0)))
+	h.add(startMonitor(dir, pane, "re-watching after push"))
 }

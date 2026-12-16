@@ -65,7 +65,7 @@ func (r request) recorded(w object) (string, error) {
 
 type host struct {
 	validateCI     func(dir, repo, target string, worktree bool) error
-	ciPrompt       func(exe string, native bool, replace *strings.Replacer) (string, error)
+	ciPrompt       func() (string, error)
 	reviewerPrompt bool
 	workingReceipt bool
 	startup        func(string)

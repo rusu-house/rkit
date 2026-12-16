@@ -156,7 +156,7 @@ func (h workerHook) handoff(s obj, stated result, keep, reported bool) error {
 	if err != nil {
 		return err
 	}
-	diagnosis := reported && object(s["worker"])["role"] == "ci-manager" && object(r["trigger"])["native_watch"] == true
+	diagnosis := reported && object(s["worker"])["role"] == "ci-manager"
 	summary, action := stated.handoff()
 	if keep {
 		summary, action = str(s["summary"]), str(s["next_action"])
