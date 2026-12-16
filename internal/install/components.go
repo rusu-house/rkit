@@ -87,7 +87,7 @@ func git(repo string, input []byte, args ...string) ([]byte, error) {
 	}
 	reason := fmt.Sprintf("git %s failed (%s)", args[0], err)
 	if failure, ok := err.(*exec.ExitError); ok {
-		reason = cmp.Or(strings.TrimSpace(string(failure.Stderr)), cmp.Or(strings.TrimSpace(string(b)), reason))
+		reason = cmp.Or(strings.TrimSpace(string(failure.Stderr)), strings.TrimSpace(string(b)), reason)
 	}
 	if token != "" {
 		reason = strings.ReplaceAll(reason, token, "***")

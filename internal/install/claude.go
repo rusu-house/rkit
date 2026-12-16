@@ -22,7 +22,7 @@ import (
 const defaultLearnings = "~/.claude/learnings"
 
 func claudeHome(home string) string {
-	return cmp.Or(os.Getenv("CLAUDE_HOME"), cmp.Or(os.Getenv("CLAUDE_CONFIG_DIR"), filepath.Join(home, ".claude")))
+	return cmp.Or(os.Getenv("CLAUDE_HOME"), os.Getenv("CLAUDE_CONFIG_DIR"), filepath.Join(home, ".claude"))
 }
 func hookManifest(b []byte, binary string) ([]byte, error) {
 	v, err := core.DecodeJSON(b)
