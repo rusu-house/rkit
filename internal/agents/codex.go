@@ -211,7 +211,7 @@ func (l launch) codexReview(args []string) ([]string, error) {
 		"permissions.rkit-review-copy.filesystem={ " + strings.Join(access, ", ") + " }",
 		"permissions.rkit-review-copy.network.enabled=false", "allow_login_shell=false",
 		"shell_environment_policy.inherit=\"none\"",
-		"shell_environment_policy.set={ HOME = " + quoted(home) + ", TMPDIR = " + quoted(tmp) + ", PATH = \"/opt/homebrew/bin:/Library/Developer/CommandLineTools/usr/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin\", GIT_CONFIG_GLOBAL = \"/dev/null\", GIT_CONFIG_NOSYSTEM = \"1\" }",
+		"shell_environment_policy.set={ HOME = " + quoted(home) + ", TMPDIR = " + quoted(tmp) + ", PATH = \"/opt/homebrew/bin:/Library/Developer/CommandLineTools/usr/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin\", GIT_CONFIG_GLOBAL = \"/dev/null\", GIT_CONFIG_NOSYSTEM = \"1\", OPENSSL_CONF = \"/dev/null\" }",
 	} {
 		args = append(args, "-c", setting)
 	}
