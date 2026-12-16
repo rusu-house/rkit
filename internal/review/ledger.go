@@ -160,7 +160,7 @@ func rounds(child string) []string {
 
 func (r reviewRun) build() *ledger {
 	head := ""
-	if r.trigger["native"] == true && r.completed() {
+	if r.completed() {
 		// A failed save after completion must still allow finish to be retried.
 		head = core.Str(core.Obj(read(r.dir, requestsFile)["finished"])["head"])
 	}
@@ -169,20 +169,17 @@ func (r reviewRun) build() *ledger {
 
 // project drops a recorded fix that is no longer on the branch.
 func (r reviewRun) project(raw *ledger, head string) *ledger {
-	if r.trigger["native"] != true {
+	if head == "" {
+		head = r.tip()
+	}
+	if head == "" {
 		return raw
 	}
 	view := *raw
 	view.Findings = append([]*finding(nil), raw.Findings...)
 	for i, f := range raw.Findings {
 		entry := core.Obj(f.Disposition)
-		if entry["kind"] != "fixed" {
-			continue
-		}
-		if head == "" {
-			head = r.tip()
-		}
-		if !r.follows(core.Str(entry["value"]), head) {
+		if entry["kind"] == "fixed" && !r.follows(core.Str(entry["value"]), head) {
 			copy := *f
 			copy.Disposition = nil
 			view.Findings[i] = &copy

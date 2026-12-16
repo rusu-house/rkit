@@ -87,7 +87,7 @@ func (q request) parent() (string, error) {
 	if q.over != "" {
 		trigger["over_limit"] = core.Sanitize(q.over, 500)
 	}
-	objective := fmt.Sprintf("%s の %s を %s で独立にレビューし、指摘を統合してから push する", q.branch, diffCommand(q.fork, q.head), strings.Join(trigger["reviewers"].([]string), " / "))
+	objective := fmt.Sprintf("%s の %s を %s で独立にレビューし、指摘を統合してから push する", q.branch, diffCommand(q.fork, "", q.head), strings.Join(trigger["reviewers"].([]string), " / "))
 	err = q.init(id, "", objective, "指定したすべてのレビューエージェントの report.md がそろい、指摘ごとに採否と理由が決まっている", trigger)
 	if err != nil {
 		return "", err
@@ -105,11 +105,11 @@ func playbook(name string) string {
 }
 
 func (q request) scope() string {
-	diff := diffCommand(q.fork, q.head)
+	diff := diffCommand(q.fork, "", q.head)
 	return fmt.Sprintf("レビュー専用の作業用コピーで `%s`（ブランチ %s、base %s）をレビューする。元の作業ツリーとレビュー対象のソースは変更せず、コピー上で検証する。", diff, q.branch, q.base)
 }
 func (q request) launch(parent string) error {
-	diff := diffCommand(q.fork, q.head)
+	diff := diffCommand(q.fork, "", q.head)
 	scope := q.scope()
 	launched := []object{}
 	var result error

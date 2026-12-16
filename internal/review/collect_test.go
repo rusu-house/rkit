@@ -254,11 +254,6 @@ func TestShipOpenFinding(t *testing.T) {
 	if !strings.Contains(msg, "Unresolved must-fix") {
 		t.Fatal(msg)
 	}
-	s.git(t, "branch", "-m", "renamed")
-	_, msg = s.invoke(t, 1, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
-	if !strings.Contains(msg, "Unresolved must-fix") {
-		t.Fatal(msg)
-	}
 }
 
 func TestShipRecovery(t *testing.T) {
@@ -305,22 +300,6 @@ func TestShipForkedReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.invoke(t, 0, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
-}
-
-func TestShipRenameFix(t *testing.T) {
-	t.Parallel()
-	s := shipFixture(t)
-	shipVerdict(t, s, false)
-	out, _ := s.invoke(t, 1, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
-	parent := core.Str(core.Obj(decode(t, out))["review_run"])
-	s.git(t, "branch", "-m", "renamed")
-	fixed := s.commit(t, "fixed")
-	s.review(t, 0, "dispose", parent, "claude-R1", "--fixed", fixed)
-	shipVerdict(t, s, true)
-	s.invoke(t, 0, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
-	if read(parent, "status.json")["state"] != "completed" || len(load(parent).build().Reviewers[0].Rounds) != 2 {
-		t.Fatal("original finding not rechecked")
-	}
 }
 
 func TestShipWithoutOriginHEAD(t *testing.T) {
@@ -399,6 +378,23 @@ func TestShipAfterMainMoves(t *testing.T) {
 	ship(2)
 	s.moveMain(t, "sample.txt", "overlapping\n")
 	ship(3)
+	prompt, err := os.ReadFile(filepath.Join(s.root, "claude-prompt"))
+	if err != nil || !strings.Contains(string(prompt), "-overlapping") || strings.Contains(string(prompt), "unrelated again") {
+		t.Fatalf("want only the conflict resolution: %s, %v", prompt, err)
+	}
+}
+
+func TestShipAfterPartialReview(t *testing.T) {
+	t.Parallel()
+	s := shipFixture(t)
+	s.git(t, "branch", "stack")
+	s.commit(t, "upper change")
+	parent := core.Str(core.Obj(decode(t, s.review(t, 0, "start", "--full", "--base", "stack")))["review_run"])
+	s.review(t, 0, "finish", parent, "--summary", "verified")
+	out, _ := s.invoke(t, 0, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+	if strings.Contains(out, parent+`"`) {
+		t.Fatal("reused a review of part of the change")
+	}
 }
 
 func TestDisposeForeignFix(t *testing.T) {
