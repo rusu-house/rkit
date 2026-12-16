@@ -76,6 +76,16 @@ func TestLand(t *testing.T) {
 			t.Fatal(paths, err)
 		}
 	}
+	write(filepath.Join(tree, "notes.txt"), "draft\n")
+	land("Commit worktree changes", base)
+	if err := os.Remove(filepath.Join(tree, "notes.txt")); err != nil {
+		t.Fatal(err)
+	}
+	recipe := filepath.Join(tree, ".claude/skills/verify/SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(recipe), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(recipe, "recipe\n")
 	land("No checks configured", base)
 	run(tree, "config", "rkit.check", "broken")
 	land("Review incomplete", base)

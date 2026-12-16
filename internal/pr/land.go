@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"rkit/internal/core"
 	"rkit/internal/review"
@@ -55,11 +56,14 @@ func preflight(path string, dry bool) (landing, error) {
 	case "main", "master":
 		return l, errors.New("Cannot land from main. Specify the feature worktree.")
 	}
-	status, err := landGit(cwd, "status", "--porcelain")
+	status, err := landGit(cwd, "status", "--porcelain", "--untracked-files=all")
 	if err != nil {
 		return l, err
 	}
-	if status != "" {
+	// Agents leave the verify skill untracked for the user to review.
+	if slices.ContainsFunc(strings.Split(status, "\n"), func(line string) bool {
+		return line != "" && !strings.HasPrefix(line, "?? .claude/skills/verify/")
+	}) {
 		return l, errors.New("Commit worktree changes before landing")
 	}
 	l.head, err = landGit(cwd, "rev-parse", "HEAD")
