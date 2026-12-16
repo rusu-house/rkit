@@ -145,7 +145,7 @@ func (s *scanner) history(root string, commits []string) error {
 	if len(commits) == 0 {
 		return nil
 	}
-	log, err := git(root, []byte(strings.Join(commits, "\n")+"\n"), "log", "--no-walk=unsorted", "--stdin", "-z", "--format=%H%n%B")
+	log, err := git(root, []byte(strings.Join(commits, "\n")+"\n"), "log", "--no-walk=unsorted", "--no-show-signature", "--stdin", "-z", "--format=%H%n%B")
 	if err != nil {
 		return err
 	}

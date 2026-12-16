@@ -35,6 +35,7 @@ func TestMain(m *testing.M) {
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	code := 1
 	if cmd.Run() == nil {
+		os.Setenv("HOME", dir)
 		_ = exec.Command(rkitBinary, "--version").Run()
 		code = m.Run()
 	}

@@ -176,7 +176,9 @@ func TestWorkerRejectsUnrelatedRkit(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}
-	testkit.Command(t, path, "#!/bin/sh\nexit 1\n")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
 	if got := workertools.GateExecutable(); got != "" {
 		t.Fatalf("unexpected gate executable %q", got)
 	}

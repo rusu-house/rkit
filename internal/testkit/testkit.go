@@ -31,8 +31,12 @@ func find(name string) string {
 // Command places a fake command at path, replacing any previous one. macOS
 // inspects each new executable for up to a second on its first run, so every
 // fake links to one executable and keeps its own shell script beside it.
+// rkit rejects any link in place of itself, so a fake rkit must be a real file.
 func Command(t testing.TB, path, script string) {
 	t.Helper()
+	if filepath.Base(path) == "rkit" {
+		t.Fatalf("%s must be a regular file", path)
+	}
 	if !strings.HasPrefix(script, "#!/bin/sh\n") {
 		t.Fatalf("%s must be a /bin/sh script", path)
 	}
@@ -47,16 +51,9 @@ func Command(t testing.TB, path, script string) {
 	}
 }
 
-// GitDir holds the git executable. /usr/bin/git on macOS looks it up on every call.
-var GitDir = gitDir()
-
-func gitDir() string {
-	out, err := exec.Command("git", "--exec-path").Output()
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(out))
-}
+// GitDir holds the git executable, set by Isolate. /usr/bin/git on macOS looks
+// it up on every call.
+var GitDir string
 
 // Isolate keeps the caller's Git configuration, rkit state and Herdr terminal
 // away from every test in the package. Call it from TestMain.
@@ -73,6 +70,9 @@ func Isolate() {
 	}
 	os.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	os.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	if out, err := exec.Command("git", "--exec-path").Output(); err == nil {
+		GitDir = strings.TrimSpace(string(out))
+	}
 	os.Setenv("PATH", GitDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 

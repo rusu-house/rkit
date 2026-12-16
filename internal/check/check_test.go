@@ -212,6 +212,33 @@ func TestHistoryPaths(t *testing.T) {
 	}
 }
 
+func TestHistorySignatures(t *testing.T) {
+	root := fixture(t)
+	gpg := filepath.Join(filepath.Dir(root), "gpg")
+	testkit.Command(t, gpg, `#!/bin/sh
+echo "[GNUPG:] SIG_CREATED " >&2
+case "$*" in *--verify*) echo "signature details" >&2 ;; *) echo "-----BEGIN PGP SIGNATURE-----" ;; esac
+`)
+	for _, args := range [][]string{
+		{"config", "gpg.program", gpg}, {"config", "log.showSignature", "true"},
+		{"commit", "-q", "-S", "--allow-empty", "-m", "signed", "-m", "matchword"},
+		{"commit", "-q", "--allow-empty", "-m", "unsigned"},
+	} {
+		if _, err := git(root, nil, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out, err := gitText(root, "log", "--format=%H"); err != nil || strings.Count(out, "\n") < 4 {
+		t.Fatalf("the fixture prints no signature: %q %v", out, err)
+	}
+	write(t, os.Getenv("RKIT_INTERNAL_PATTERNS"), "fruit")
+	scan(t, root, 0)
+	write(t, os.Getenv("RKIT_INTERNAL_PATTERNS"), "matchword")
+	if result := scan(t, root, 1); !strings.Contains(result, "message:3") {
+		t.Error(result)
+	}
+}
+
 func TestLinkedWorktree(t *testing.T) {
 	root := fixture(t)
 	tree := filepath.Join(filepath.Dir(root), "linked")
