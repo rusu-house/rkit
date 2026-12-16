@@ -12,8 +12,74 @@
 | [decisions/](decisions/README.md) | 承認や独立レビューが必要な場面の判断と、レビューエージェントを増やす効果 | 次の行動の選択、既知の不具合と正常例の判定 |
 | [orchestration/](orchestration/README.md) | 作業を委譲する基準と 2 つ目のレビューエージェントの役割 | 依頼 4 ケース、作業開始時の計画を比べるスクリプト、観測の記録、委譲スキルの前後比較 |
 | [review-playbook/](review-playbook/README.md) | 初回レビューの文面の違い | 条件と結果だけ。題材と実行スクリプトは元のリポジトリの履歴に依存するので置いていない |
+| [code-review-trigger/](code-review-trigger/CASES.md) | code-review スキルが、必要な依頼で起動し、不要な依頼で起動しないか | 依頼 32 ケースと保留ケース 20 件、フィクスチャのリポジトリ、実行スクリプト |
+| [skill-routing/](skill-routing/CASES.md) | ハーネスの指示と人の依頼で、rkit のどのスキルが最初に起動するか。進行役は行動も見る | ハーネスの指示 21 ケース、人の依頼 57 ケースと保留ケース 33 件、Artifact の場面 7 ケース、run のファイルを組み立てるスクリプト |
 
 モデルを使うテストは実行のたびに費用がかかるため、CI の対象から外し、手動で実行する。
+
+## code-review スキルの起動判定
+
+`claude -p` にプラグインを読ませ、フィクスチャのリポジトリで依頼を出し、`rkit:code-review` の Skill 呼び出しが出たかを見る。各ケースを 3 回ずつ実行する。起動すべき依頼での起動率（再現率）と、起動すべきでない依頼で起動しない率（特異度）を分けて見る。頼まれていないのにコミット前にレビューする場面は `proactive` として記録だけし、正答率に含めない。
+
+```bash
+python3 evals/code-review-trigger/run.py --approve-harness
+python3 evals/code-review-trigger/run.py --variant baseline --plugin-dir <変更前の rkit>
+python3 evals/code-review-trigger/run.py --variant v1
+python3 evals/code-review-trigger/run.py --variant v1 --summary
+python3 evals/code-review-trigger/run.py --variant v1 --cases evals/code-review-trigger/cases-heldout.json --flow code-review-trigger-heldout
+python3 evals/code-review-trigger/run.py --variant v1 --flow code-review-trigger-heldout --summary
+python3 -B -m unittest evals/code-review-trigger/test_run.py
+```
+
+`--variant` は `baseline` か `v<数字>` にする。`--plugin-dir` を省くと、このリポジトリの作業ツリーの rkit を読み込む。結果は `.claude/hillclimb/<flow>/<variant>/` に保存する。Git の追跡対象には含めない。ハーネス、プラグインのスキルと指示、モデル、ケースのどれかが変わったら、別の `--variant` か `--flow` で測る。同じ名前のままでは、古い結果と混ざらないよう実行を止める。`cases-heldout.json` は説明文の改善に使わず、改善が別の言い方にも効くかの確認だけに使う。
+
+2026-12 に Opus 5.5 で、各ケースを 2 回ずつ測った結果は次のとおり。変更前は、変更後と同じ作業ツリーで説明文だけを戻したもの。説明文の変更で、観点を絞った依頼、「レビュー」と言わない依頼、未追跡ファイル、パッチファイルでも起動するようになった。`cases-heldout.json` は説明文を直した本人が読んでいない保留ケースで、説明文がケースに合わせ込まれていないかを見る。
+
+| 説明文 | ケース | 再現率 | 特異度 |
+|---|---|---|---|
+| 変更前 | cases.json | 26/34 | 22/22 |
+| 変更後 | cases.json | 34/34 | 22/22 |
+| 変更前 | cases-heldout.json | 8/20 | 20/20 |
+| 変更後 | cases-heldout.json | 20/20 | 20/20 |
+
+## スキルの振り分け
+
+rkit のセッションは、人の依頼よりもハーネスの指示で動く。ワーカーには `[HERDR-WORKER]` と役割ごとの brief が届き、進行役には `stop-run-guard` が未処理の run を差し戻す。`cases-harness.json` はこの 2 つの文面と、それが指す run のファイルを本番と同じ構造で組み立てる。ワーカーは最初に起動したスキルで判定する。進行役はスキルを起動しなくても文面と `rkit worker wait` の出力で動けるので、最後まで動かし、実行したコマンドと編集したファイルの列をケースごとの条件で判定する。
+
+```bash
+python3 evals/skill-routing/run.py --approve-harness
+python3 evals/skill-routing/run.py --variant v1 --cases evals/skill-routing/cases-harness.json
+python3 evals/skill-routing/run.py --variant v1 --summary
+python3 evals/skill-routing/run.py --variant v1 --cases evals/skill-routing/cases.json --flow skill-routing-goal
+python3 -B -m unittest evals/skill-routing/test_run.py
+```
+
+2026-12 に Opus 5.5 で、ハーネスの指示を各 3 回測った結果は次のとおり。
+
+| 指示 | 結果 |
+|---|---|
+| ワーカーへの割り当て（30 回） | 30 回とも役割に合ったスキルを選んだ。docs、skill-edit、spec、ui は 3/3。実装・調査・CI 監視でスキルを起動しないのも正しく、delegate の誤起動はなかった |
+| 圧縮後の読み直し（3 回） | 3/3 でスキルを起動せず run のファイルを読み直した |
+| 進行役への差し戻し（24 回を行動で判定） | 23 回で条件をすべて満たした。誤りの 1 回は一部完了の報告を受けたケースで、進行役が自分で直したあと、レビューの前に push を試みた。review-gate が止め、そのあと `rkit review start` に進んだ |
+
+進行役がスキルを起動したのは 30 回中 3 回だけだった。手順はスキルではなくハーネスの文面が運んでいる。行動は、Bash のコマンドを `&&`、`;`、`|`、改行で区切った操作ごとに見て、`--help` を付けた操作は数えない。実行の前後で変わったファイルも `CHANGED <パス>` として加える。評価の子には、呼び出しを記録して失敗するだけの `herdr` と `gh` を PATH の先頭に置き、`GH_` と `GITHUB_` で始まる環境変数を渡さず、手元の Herdr のセッションと GitHub に届かないようにしている。行動はコマンドの文字列で判定するので、`false && python3 -m unittest` のように前段の失敗で実行されなかった操作や、`grep` や `echo` でコマンド名を出しただけの操作も当たりうる。記録した実行ではそうした例はなかった。フィクスチャには実体のワーカーがいないので、`worker follow-up` での差し戻しは失敗する。レビューの統合のケースは `rkit review start` の台帳を写さないので、行動は判定しない。
+
+### Artifact で文書を作る場面
+
+`cases-artifact.json` は、Artifact サーバの代わり（`artifact_stub.py`）をつないで動かす。本物と同じサーバ名と道具を持ち、案内は本物の要点（人に渡す成果物は公開する、最初の公開の前に guide を呼ぶ）を言い換えたもの。何も公開せず、公開した HTML が docs スキルのテンプレート（`shared/skills/docs/assets/doc-page.html`）を土台にしているかを記録する。文書のケースは、公開より前に docs が起動したか、公開したか、テンプレートを土台にしたかで判定する。ダッシュボードとゲームは、docs を起動せずテンプレートも使わないのが正解。
+
+```bash
+python3 evals/skill-routing/run.py --variant v1 --cases evals/skill-routing/cases-artifact.json --flow skill-routing-artifact
+```
+
+docs の説明文に「Artifact やリンクで共有するページとして文書を作るときも、Artifact サーバの案内より先に使う」を足す前と後で、各 3 回測った結果は次のとおり。
+
+| 説明文 | 文書の依頼（人） | 文書の割り当て（ワーカー） | ダッシュボードとゲーム |
+|---|---|---|---|
+| 変更前 | 6/12 | 3/3 | 6/6 |
+| 変更後 | 12/12 | 3/3 | 6/6 |
+
+変更前は、docs が起動しない回に Artifact サーバの guide を読んでそのまま公開し、テンプレートを使わなかった（4 回は dataviz を起動した）。docs が起動した回は、変更の前後とも毎回テンプレートを土台にした。変更後に `cases.json` の docs・pr・ui のケースを 2 回ずつ測り、PR の説明ページは pr、画面の依頼は ui に振り分けられ、docs が奪うケースはなかった（落ちたのは pr-check-comments がどのスキルも起動しなかった 2 回）。
 
 ## docs スキルの評価方法
 
