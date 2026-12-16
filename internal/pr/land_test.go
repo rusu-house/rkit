@@ -2,6 +2,7 @@ package pr
 
 import (
 	"bytes"
+	"rkit/internal/core"
 	"slices"
 	"strings"
 	"testing"
@@ -27,7 +28,7 @@ func TestCheckEnv(t *testing.T) {
 func TestSandboxSecrets(t *testing.T) {
 	w := workspace{tree: "/work/tree", tmp: "/work/tmp"}
 	settings := w.settings()
-	deny := at(settings, "filesystem", "denyRead").([]string)
+	deny := core.At(settings, "filesystem", "denyRead").([]string)
 	want := strings.Fields(`
 		~/.ssh/** ~/Library/Keychains/** ~/.aws/** ~/.gnupg/** ~/.kube/** ~/.azure/**
 		~/.config/gcloud/** ~/.config/gh/** ~/.docker/config.json ~/.npmrc ~/.pypirc
@@ -42,7 +43,7 @@ func TestSandboxSecrets(t *testing.T) {
 	if !slices.Equal(deny, want) {
 		t.Errorf("denyRead: %q", deny)
 	}
-	if paths := at(settings, "filesystem", "allowWrite").([]string); !slices.Equal(paths, []string{w.tree, w.tmp}) {
+	if paths := core.At(settings, "filesystem", "allowWrite").([]string); !slices.Equal(paths, []string{w.tree, w.tmp}) {
 		t.Errorf("allowWrite: %q", paths)
 	}
 }

@@ -200,15 +200,15 @@ func TestReviewCLI(t *testing.T) {
 			t.Fatal(msg)
 		}
 	}
-	started := obj(decode(t, s.review(t, 0, "start", "--coordinator-pane", "author", "--focus", "run")))
-	parent := str(started["review_run"])
-	if parent == "" || started["head"] != first || len(array(started["reviewers"])) != 1 {
+	started := core.Obj(decode(t, s.review(t, 0, "start", "--coordinator-pane", "author", "--focus", "run")))
+	parent := core.Str(started["review_run"])
+	if parent == "" || started["head"] != first || len(core.Array(started["reviewers"])) != 1 {
 		t.Fatal(started)
 	}
-	rv := obj(array(started["reviewers"])[0])
-	child := str(rv["run_dir"])
-	worker := obj(read(child, "status.json")["worker"])
-	copy := str(worker["cwd"])
+	rv := core.Obj(core.Array(started["reviewers"])[0])
+	child := core.Str(rv["run_dir"])
+	worker := core.Obj(read(child, "status.json")["worker"])
+	copy := core.Str(worker["cwd"])
 	if rv["pane_id"] != "reviewer" || worker["private_review_copy"] != true || !strings.HasPrefix(copy, child+"/") {
 		t.Fatal(worker)
 	}
@@ -224,7 +224,7 @@ func TestReviewCLI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := []string{"RKIT_RUN_DIR=" + child, "RKIT_ROLE=reviewer", "RKIT_WORKER_ID=" + str(rv["name"]), "RKIT_ASSIGNMENT_ID=" + str(worker["assignment_id"]), "HERDR_PANE_ID=reviewer"}
+	env := []string{"RKIT_RUN_DIR=" + child, "RKIT_ROLE=reviewer", "RKIT_WORKER_ID=" + core.Str(rv["name"]), "RKIT_ASSIGNMENT_ID=" + core.Str(worker["assignment_id"]), "HERDR_PANE_ID=reviewer"}
 	s.invoke(t, 0, string(event), env, "rkit", "stop-run-guard")
 	s.review(t, 0, "finish", child, "--summary", "reviewed")
 	if msg := finish(1, "--unverified", "unavailable"); !strings.Contains(msg, "open-must-fix") {
@@ -233,7 +233,7 @@ func TestReviewCLI(t *testing.T) {
 	if msg := s.review(t, 1, "rereview", parent); !strings.Contains(msg, "dispose") {
 		t.Fatal(msg)
 	}
-	if msg := s.review(t, 1, "dispose", parent, "claude-R1", "missing", "--fixed", "1234567"); !strings.Contains(msg, "missing") || regular(filepath.Join(parent, ledgerFile)) {
+	if msg := s.review(t, 1, "dispose", parent, "claude-R1", "missing", "--fixed", "1234567"); !strings.Contains(msg, "missing") || core.IsFile(filepath.Join(parent, ledgerFile)) {
 		t.Fatal(msg)
 	}
 	if msg := s.review(t, 0, "findings", parent, "--markdown"); !strings.Contains(msg, "claude-R1") {
@@ -245,12 +245,12 @@ func TestReviewCLI(t *testing.T) {
 	if msg := finish(1); !strings.Contains(msg, "unconfirmed-fix") {
 		t.Fatal(msg)
 	}
-	sent := obj(decode(t, s.review(t, 0, "rereview", parent)))
-	if sent["head"] != fixed || len(array(sent["reviewers"])) != 1 {
+	sent := core.Obj(decode(t, s.review(t, 0, "rereview", parent)))
+	if sent["head"] != fixed || len(core.Array(sent["reviewers"])) != 1 {
 		t.Fatal(sent)
 	}
-	entry := obj(array(sent["reviewers"])[0])
-	if obj(entry["wake"])["state"] != "prompted" || entry["diff"] != "git diff "+first[:12]+".."+fixed[:12] {
+	entry := core.Obj(core.Array(sent["reviewers"])[0])
+	if core.Obj(entry["wake"])["state"] != "prompted" || entry["diff"] != "git diff "+first[:12]+".."+fixed[:12] {
 		t.Fatal(entry)
 	}
 	if s.git(t, "-C", copy, "rev-parse", "HEAD") != fixed {
@@ -265,23 +265,23 @@ func TestReviewCLI(t *testing.T) {
 		return out
 	}
 	inbox("other", 2, "pull")
-	items := array(decode(t, inbox("session", 0, "pull")))
+	items := core.Array(decode(t, inbox("session", 0, "pull")))
 	if len(items) != 1 {
 		t.Fatal(items)
 	}
-	message := obj(items[0])
-	inbox("session", 0, "ack", "--message", str(message["id"]), "--token", str(message["receipt_token"]))
+	message := core.Obj(items[0])
+	inbox("session", 0, "ack", "--message", core.Str(message["id"]), "--token", core.Str(message["receipt_token"]))
 	answer := filepath.Join(s.root, "answer.md")
 	write(t, answer, "判定: 合格 — 対象 "+fixed[:7]+"\n| R1 | 閉じた |\n")
 	s.review(t, 0, "finish", child, "--summary", "verified", "--file", answer)
 	if read(parent, requestsFile)["finished"] != nil {
 		t.Fatal("head recorded before parent finished")
 	}
-	final := obj(decode(t, finish(0)))
-	if final["reviewed_head"] != fixed || obj(read(parent, requestsFile)["finished"])["head"] != fixed || len(array(obj(final["findings"])["would_stop"])) != 0 {
+	final := core.Obj(decode(t, finish(0)))
+	if final["reviewed_head"] != fixed || core.Obj(read(parent, requestsFile)["finished"])["head"] != fixed || len(core.Array(core.Obj(final["findings"])["would_stop"])) != 0 {
 		t.Fatal(final)
 	}
-	if stats := obj(decode(t, s.review(t, 0, "stats"))); number(obj(stats["must_fix"])["fixed_confirmed"]) != 1 || number(stats["max_rounds"]) != 2 {
+	if stats := core.Obj(decode(t, s.review(t, 0, "stats"))); core.Int(core.Obj(stats["must_fix"])["fixed_confirmed"], 0) != 1 || core.Int(stats["max_rounds"], 0) != 2 {
 		t.Fatal(stats)
 	}
 	log, _ := os.ReadFile(filepath.Join(s.root, "calls"))
@@ -358,16 +358,16 @@ func TestExternalReview(t *testing.T) {
 	s.git(t, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 	s.git(t, "switch", "-qc", "feature")
 	first := s.commit(t, "change")
-	started := obj(decode(t, s.review(t, 0, "start", "--external", "--full")))
-	parent := str(started["review_run"])
-	entry := obj(array(started["reviewers"])[0])
-	child := str(entry["run_dir"])
-	pending := func() []any { return array(obj(decode(t, s.review(t, 0, "pending", parent)))["reviewers"]) }
-	header := str(entry["report_header"])
-	if obj(pending()[0])["report_header"] != header {
+	started := core.Obj(decode(t, s.review(t, 0, "start", "--external", "--full")))
+	parent := core.Str(started["review_run"])
+	entry := core.Obj(core.Array(started["reviewers"])[0])
+	child := core.Str(entry["run_dir"])
+	pending := func() []any { return core.Array(core.Obj(decode(t, s.review(t, 0, "pending", parent)))["reviewers"]) }
+	header := core.Str(entry["report_header"])
+	if core.Obj(pending()[0])["report_header"] != header {
 		t.Fatal("pending changed request")
 	}
-	if header == "" || entry["kind"] != "claude" || !regular(str(entry["brief"])) || s.git(t, "-C", str(entry["checkout"]), "rev-parse", "HEAD") != first {
+	if header == "" || entry["kind"] != "claude" || !core.IsFile(core.Str(entry["brief"])) || s.git(t, "-C", core.Str(entry["checkout"]), "rev-parse", "HEAD") != first {
 		t.Fatal(entry)
 	}
 	file := filepath.Join(s.root, "response.md")
@@ -382,13 +382,13 @@ func TestExternalReview(t *testing.T) {
 	submit(1, header+"\n判定: 要修正 — 対象 "+first)
 	submit(1, header+"\n"+header+"-other\n判定: 合格 — 対象 "+first)
 	submit(1, header+"\n判定: 要修正 — 対象 "+first+"\n**R1.1 / 境界 / 必ず直す / sample.txt:1**\n**R2 / 任意 / sample.txt:2**")
-	sample := filepath.Join(str(entry["checkout"]), "sample.txt")
+	sample := filepath.Join(core.Str(entry["checkout"]), "sample.txt")
 	write(t, sample, "changed\n")
 	submit(1, header+"\n判定: 合格 — 対象 "+first)
-	s.git(t, "-C", str(entry["checkout"]), "add", "sample.txt")
+	s.git(t, "-C", core.Str(entry["checkout"]), "add", "sample.txt")
 	write(t, sample, "change\n")
 	submit(1, header+"\n判定: 合格 — 対象 "+first)
-	s.git(t, "-C", str(entry["checkout"]), "add", "sample.txt")
+	s.git(t, "-C", core.Str(entry["checkout"]), "add", "sample.txt")
 	submit(0, header+"\n判定: 要修正 — 対象 "+first+"\n**R1 / 境界 / 必ず直す / `sample.txt:1`**\n失敗します。\n"+quotedEvidence)
 	submit(1, header+"\n判定: 合格 — 対象 "+first)
 	s.review(t, 1, "finish", parent, "--summary", "unresolved")
@@ -407,9 +407,9 @@ func TestExternalReview(t *testing.T) {
 	if n := len(rounds(child)); n != 1 {
 		t.Fatalf("duplicate report: %d", n)
 	}
-	asked := obj(decode(t, s.review(t, 0, "rereview", parent)))
-	again := obj(array(asked["reviewers"])[0])
-	if obj(pending()[0])["report_header"] != again["report_header"] || again["report_header"] == header || !regular(str(again["brief"])) {
+	asked := core.Obj(decode(t, s.review(t, 0, "rereview", parent)))
+	again := core.Obj(core.Array(asked["reviewers"])[0])
+	if core.Obj(pending()[0])["report_header"] != again["report_header"] || again["report_header"] == header || !core.IsFile(core.Str(again["brief"])) {
 		t.Fatal(again)
 	}
 	// The child has a new assignment but an old report may still exist.
@@ -423,13 +423,13 @@ func TestExternalReview(t *testing.T) {
 	}
 	s.review(t, 1, "finish", parent, "--summary", "not yet")
 	submit(1, header+"\n判定: 合格 — 対象 "+next)
-	submit(1, str(again["report_header"])+"\n"+header+"\n判定: 合格 — 対象 "+next)
-	submit(1, str(again["report_header"])+"\n判定: 要修正 — 対象 "+next+"\n| R1 | 閉じた |\n**R2.1 / 境界 / 必ず直す / sample.txt:1**")
-	if len(array(read(parent, requestsFile)["requests"])) != 1 {
+	submit(1, core.Str(again["report_header"])+"\n"+header+"\n判定: 合格 — 対象 "+next)
+	submit(1, core.Str(again["report_header"])+"\n判定: 要修正 — 対象 "+next+"\n| R1 | 閉じた |\n**R2.1 / 境界 / 必ず直す / sample.txt:1**")
+	if len(core.Array(read(parent, requestsFile)["requests"])) != 1 {
 		t.Fatal("missing coverage for pending request")
 	}
-	submit(0, str(again["report_header"])+"\n判定: 合格 — 対象 "+next+"\n| R1 | 閉じた | 確認した |\n")
-	if result := obj(decode(t, s.review(t, 0, "finish", parent, "--summary", "verified"))); result["reviewed_head"] != next {
+	submit(0, core.Str(again["report_header"])+"\n判定: 合格 — 対象 "+next+"\n| R1 | 閉じた | 確認した |\n")
+	if result := core.Obj(decode(t, s.review(t, 0, "finish", parent, "--summary", "verified"))); result["reviewed_head"] != next {
 		t.Fatal(result)
 	}
 	if len(pending()) != 0 {

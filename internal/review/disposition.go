@@ -29,8 +29,8 @@ var escapeCell = strings.NewReplacer("`", " ", "\n", " ", "|", "\\|")
 func cell(text string) string { return mention.ReplaceAllString(escapeCell.Replace(text), "`$0`") }
 
 func (f *finding) disposition() string {
-	entry := obj(f.Disposition)
-	value := str(entry["value"])
+	entry := core.Obj(f.Disposition)
+	value := core.Str(entry["value"])
 	text := "未定"
 	switch entry["kind"] {
 	case "fixed":
@@ -89,9 +89,9 @@ func (l *ledger) dispose(ids []string, kind, value string) error {
 		}
 		entry := object{"kind": kind, "value": core.Sanitize(value, 500), "at": core.Timestamp()}
 		// Recording a fix on a sibling branch must not discard earlier fixes.
-		if prev := obj(f.Disposition); kind == "fixed" && prev["kind"] == "fixed" {
-			previous := array(prev["previous_fixes"])
-			if old := str(prev["value"]); old != value && commitID.MatchString(old) && !slices.Contains(previous, any(old)) {
+		if prev := core.Obj(f.Disposition); kind == "fixed" && prev["kind"] == "fixed" {
+			previous := core.Array(prev["previous_fixes"])
+			if old := core.Str(prev["value"]); old != value && commitID.MatchString(old) && !slices.Contains(previous, any(old)) {
 				previous = append(previous, old)
 			}
 			if len(previous) > 0 {
@@ -112,7 +112,7 @@ func (r reviewRun) dispose(a args.Args) error {
 			return errors.New("Missing commit, reason, or issue URL")
 		}
 		if kind == "fixed" && r.trigger["native"] == true {
-			value = resolveFix(str(r.spec["cwd"]), value)
+			value = resolveFix(core.Str(r.spec["cwd"]), value)
 			if value == "" {
 				return errors.New("Specify a unique commit SHA for --fixed")
 			}
@@ -120,9 +120,9 @@ func (r reviewRun) dispose(a args.Args) error {
 		l, err := r.update(func(l *ledger) error {
 			if kind == "fixed" && r.trigger["native"] == true {
 				for _, f := range l.Findings {
-					prev := obj(f.Disposition)
-					if prev["kind"] == "fixed" && !fullSHA.MatchString(str(prev["value"])) {
-						if sha := resolveFix(str(r.spec["cwd"]), str(prev["value"])); sha != "" {
+					prev := core.Obj(f.Disposition)
+					if prev["kind"] == "fixed" && !fullSHA.MatchString(core.Str(prev["value"])) {
+						if sha := resolveFix(core.Str(r.spec["cwd"]), core.Str(prev["value"])); sha != "" {
 							prev["value"] = sha
 						}
 					}

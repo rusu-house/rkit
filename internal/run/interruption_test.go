@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"rkit/internal/core"
 	"testing"
 	"time"
 )
@@ -46,7 +47,7 @@ func TestInterruptedSend(t *testing.T) {
 	if err := c.Start(); err != nil {
 		t.Fatal(err)
 	}
-	for !regular(marker) {
+	for !core.IsFile(marker) {
 		if ctx.Err() != nil {
 			_ = c.Wait()
 			t.Fatal("notification was never sent")
@@ -62,8 +63,8 @@ func TestInterruptedSend(t *testing.T) {
 	if out, err := command(send...).CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	s, err := status(dir)
-	if err != nil || len(array(s["inbox_messages"])) != 1 || rev(s) != 1 {
+	s, err := Status(dir)
+	if err != nil || len(core.Array(s["inbox_messages"])) != 1 || rev(s) != 1 {
 		t.Fatalf("status after restart: %v, %v", s, err)
 	}
 	if data, err := os.ReadFile(marker); err != nil || string(data) != "sent\n" {

@@ -77,7 +77,7 @@ func watchReaper() int {
 	}
 	born := binaryIDs(paths)
 	if guard.Truncate(0) == nil {
-		guard.WriteString(compact(object{"pid": os.Getpid(), "program": exe, "since": core.Timestamp(), "inode": born[len(born)-1].inode}))
+		guard.WriteString(core.Compact(object{"pid": os.Getpid(), "program": exe, "since": core.Timestamp(), "inode": born[len(born)-1].inode}))
 	}
 	interval := reapInterval()
 	failures, confirming := 0, false
@@ -91,7 +91,7 @@ func watchReaper() int {
 				}
 			}
 			for _, p := range append(changed, paths...) {
-				if regular(p) {
+				if core.IsFile(p) {
 					_ = syscall.Exec(p, append([]string{p}, watchArgs...), os.Environ())
 				}
 			}

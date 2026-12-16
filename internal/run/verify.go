@@ -38,8 +38,8 @@ func validateChecks(checks []string, cwd, dir string) error {
 		return fmt.Errorf("Checks require a Git worktree: %w", err)
 	}
 	// The session and its parent lock must not invalidate their own evidence.
-	top := Resolve(strings.TrimSuffix(string(root), "\n"))
-	ledger := filepath.Dir(Resolve(dir))
+	top := core.RealPath(strings.TrimSuffix(string(root), "\n"))
+	ledger := filepath.Dir(core.RealPath(dir))
 	if rel, e := filepath.Rel(top, ledger); e == nil && filepath.IsLocal(rel) {
 		for _, path := range []string{filepath.Join(rel, ".state.lock"), filepath.Join(rel, filepath.Base(dir)) + "/"} {
 			if _, err := core.GitOutput(top, "check-ignore", "-q", "--", path); err != nil {
@@ -54,19 +54,19 @@ func validateChecks(checks []string, cwd, dir string) error {
 	return nil
 }
 
-func checkSnapshot(r obj) (string, error) {
-	cwd := str(r["cwd"])
+func checkSnapshot(r object) (string, error) {
+	cwd := core.Str(r["cwd"])
 	current, err := os.Getwd()
 	if err != nil {
 		return "", err
 	}
-	if !filepath.IsAbs(cwd) || cwd != Resolve(current) {
+	if !filepath.IsAbs(cwd) || cwd != core.RealPath(current) {
 		return "", fmt.Errorf("Run verification and completion from the session directory %q", cwd)
 	}
 	if os.Getenv("GIT_DIR") != "" || os.Getenv("GIT_WORK_TREE") != "" || os.Getenv("GIT_INDEX_FILE") != "" {
 		return "", errors.New("Use the project's default Git worktree and index")
 	}
-	if object(r["policy"])["mode"] == "enforce" {
+	if core.Obj(r["policy"])["mode"] == "enforce" {
 		if err := policyIssue(r); err != nil {
 			return "", err
 		}
@@ -74,7 +74,7 @@ func checkSnapshot(r obj) (string, error) {
 	return core.VerificationFingerprint(cwd)
 }
 
-func requiredCheck(policy obj, key string) bool {
+func requiredCheck(policy object, key string) bool {
 	if policy["mode"] != "observe" {
 		return true
 	}
@@ -88,39 +88,39 @@ func requiredCheck(policy obj, key string) bool {
 }
 
 // CheckCounts reports mandatory and advisory commands separately.
-func CheckCounts(r obj) (int, int) {
+func CheckCounts(r object) (int, int) {
 	total, required := 0, 0
-	for _, key := range array(r["checks"]) {
+	for _, key := range core.Array(r["checks"]) {
 		total++
-		if requiredCheck(object(r["policy"]), str(key)) {
+		if requiredCheck(core.Obj(r["policy"]), core.Str(key)) {
 			required++
 		}
 	}
 	return required, total - required
 }
 
-func checkReport(r, s obj, snapshot string) ([]obj, []string) {
-	var rows []obj
+func checkReport(r, s object, snapshot string) ([]object, []string) {
+	var rows []object
 	var missing []string
-	for _, raw := range array(r["checks"]) {
-		key := str(raw)
-		last := object(object(s["verification"])[key])
+	for _, raw := range core.Array(r["checks"]) {
+		key := core.Str(raw)
+		last := core.Obj(core.Obj(s["verification"])[key])
 		state := "pending"
 		if last != nil {
-			state = str(last["state"])
-			if state == "passed" && !validComparison(r, s, key, snapshot, last) || last["fingerprint"] != snapshot || number(last["attempt"], -1) != attempt(s) {
+			state = core.Str(last["state"])
+			if state == "passed" && !validComparison(r, s, key, snapshot, last) || last["fingerprint"] != snapshot || core.Int(last["attempt"], -1) != attempt(s) {
 				state = "stale"
 			}
 		}
-		required := requiredCheck(object(r["policy"]), key)
-		if required && (state != "passed" || number(last["exit_code"], -1) != 0) {
+		required := requiredCheck(core.Obj(r["policy"]), key)
+		if required && (state != "passed" || core.Int(last["exit_code"], -1) != 0) {
 			missing = append(missing, key)
 		}
-		row := obj{"command": key, "state": state, "last": last, "required": required}
-		if k := str(object(r["proofs"])[key]); k != "" {
+		row := object{"command": key, "state": state, "last": last, "required": required}
+		if k := core.Str(core.Obj(r["proofs"])[key]); k != "" {
 			row["proof"] = k
 			if comparison(k) {
-				row["baseline"] = object(s["baselines"])[key]
+				row["baseline"] = core.Obj(s["baselines"])[key]
 			}
 		}
 		rows = append(rows, row)
@@ -128,7 +128,7 @@ func checkReport(r, s obj, snapshot string) ([]obj, []string) {
 	return rows, missing
 }
 
-func requireChecks(r, s obj) error {
+func requireChecks(r, s object) error {
 	if os.Getenv("RKIT_RUN_DIR") != "" {
 		return errors.New("Only the coordinator can accept checks")
 	}
@@ -178,15 +178,15 @@ func verifySession(args []string, baseline bool) int {
 }
 
 func verify(dir string, argv []string) (int, error) {
-	r, err := readRun(dir)
+	r, err := Spec(dir)
 	if err != nil {
 		return 1, err
 	}
-	if len(array(r["checks"])) == 0 {
+	if len(core.Array(r["checks"])) == 0 {
 		return 1, errors.New("No required commands. Declare --check with session new")
 	}
 	if len(argv) == 0 {
-		s, err := status(dir)
+		s, err := Status(dir)
 		if err != nil {
 			return 1, err
 		}
@@ -195,8 +195,8 @@ func verify(dir string, argv []string) (int, error) {
 			return 1, err
 		}
 		rows, missing := checkReport(r, s, snapshot)
-		report := obj{"goal": r["objective"], "acceptance": r["acceptance_criteria"], "revision": rev(s), "checks": rows, "ready": len(missing) == 0}
-		if m := object(r["policy"]); m != nil {
+		report := object{"goal": r["objective"], "acceptance": r["acceptance_criteria"], "revision": rev(s), "checks": rows, "ready": len(missing) == 0}
+		if m := core.Obj(r["policy"]); m != nil {
 			report["policy"] = m
 			if m["mode"] == "observe" {
 				if issue := policyIssue(r); issue != nil {
@@ -219,9 +219,9 @@ func verify(dir string, argv []string) (int, error) {
 	if err := coordinatorOnly(); err != nil {
 		return 1, err
 	}
-	for _, raw := range array(r["checks"]) {
-		if words, ok := shell.Words(str(raw)); ok && slices.Equal(words, argv) {
-			return runCheck(dir, r, str(raw), argv, false)
+	for _, raw := range core.Array(r["checks"]) {
+		if words, ok := shell.Words(core.Str(raw)); ok && slices.Equal(words, argv) {
+			return runCheck(dir, r, core.Str(raw), argv, false)
 		}
 	}
 	return 1, errors.New("Command does not match a declared check. Run rkit session verify DIR to list checks")
@@ -229,7 +229,7 @@ func verify(dir string, argv []string) (int, error) {
 
 // Invalidate earlier success before running. Do not hold the ledger lock
 // while a subprocess is active or execute a command loaded from disk.
-func runCheck(dir string, r obj, key string, argv []string, resume bool) (int, error) {
+func runCheck(dir string, r object, key string, argv []string, resume bool) (int, error) {
 	guard, err := checkGuard(dir, key)
 	if err != nil {
 		return 1, err
@@ -239,30 +239,30 @@ func runCheck(dir string, r obj, key string, argv []string, resume bool) (int, e
 	if err != nil {
 		return 1, err
 	}
-	s, err := status(dir)
+	s, err := Status(dir)
 	if err != nil {
 		return 1, err
 	}
 	if resume && currentPass(r, s, key, before) {
 		return 0, nil
 	}
-	kind := str(object(r["proofs"])[key])
-	baseline := object(object(s["baselines"])[key])
+	kind := core.Str(core.Obj(r["proofs"])[key])
+	baseline := core.Obj(core.Obj(s["baselines"])[key])
 	if comparison(kind) && (baseline == nil || baseline["fingerprint"] != r["original"] || before == r["original"]) {
 		return 1, errors.New("Capture the original baseline and change the worktree before verification")
 	}
-	pending := obj{"state": "running", "fingerprint": before}
+	pending := object{"state": "running", "fingerprint": before}
 	if comparison(kind) {
 		pending["proof"] = kind
 		pending["original"] = r["original"]
 	}
-	previous := object(object(s["verification"])[key])
+	previous := core.Obj(core.Obj(s["verification"])[key])
 	if resume && (previous["state"] == "failed" || previous["state"] == "running") {
 		pending["retry"] = true
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	if projectCommand(r, key) {
-		cmd.Dir = str(object(r["policy"])["root"])
+		cmd.Dir = core.Str(core.Obj(r["policy"])["root"])
 	}
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	capture := newOutput()
@@ -293,7 +293,7 @@ func runCheck(dir string, r obj, key string, argv []string, resume bool) (int, e
 	if err == nil && runErr == nil {
 		record["state"] = "passed"
 	}
-	if _, saveErr := recordCheck(dir, r, key, record, number(record["started_revision"], -1)); saveErr != nil {
+	if _, saveErr := recordCheck(dir, r, key, record, core.Int(record["started_revision"], -1)); saveErr != nil {
 		return 1, saveErr
 	}
 	if code > 0 {
@@ -308,29 +308,29 @@ func runCheck(dir string, r obj, key string, argv []string, resume bool) (int, e
 	return code, nil
 }
 
-func recordCheck(dir string, r obj, key string, record obj, started int64) (obj, error) {
+func recordCheck(dir string, r object, key string, record object, started int64) (object, error) {
 	guard, err := lock(dir)
 	if err != nil {
 		return nil, err
 	}
 	defer guard.Close()
-	s, err := status(dir)
+	s, err := Status(dir)
 	if err != nil {
 		return nil, err
 	}
 	if Terminal(s["state"]) || r["run_id"] != s["run_id"] {
 		return nil, errors.New("Session is closed or has changed")
 	}
-	results := object(s["verification"])
+	results := core.Obj(s["verification"])
 	if results == nil {
-		results = obj{}
+		results = object{}
 		s["verification"] = results
 	}
 	touch(s)
 	if started == 0 {
-		rememberProbe(s, key, object(results[key]))
+		rememberProbe(s, key, core.Obj(results[key]))
 		record["started_revision"], record["attempt"] = rev(s), attempt(s)
-	} else if number(object(results[key])["started_revision"], -1) != started || number(record["attempt"], -1) != attempt(s) {
+	} else if core.Int(core.Obj(results[key])["started_revision"], -1) != started || core.Int(record["attempt"], -1) != attempt(s) {
 		return nil, ErrRevisionChanged
 	}
 	record["at"] = s["updated_at"]
@@ -338,5 +338,5 @@ func recordCheck(dir string, r obj, key string, record obj, started int64) (obj,
 	if err := save(dir, s); err != nil {
 		return nil, err
 	}
-	return record, event(dir, "session.check", "coordinator", obj{"command": key, "result": record, "revision": rev(s)})
+	return record, event(dir, "session.check", "coordinator", object{"command": key, "result": record, "revision": rev(s)})
 }

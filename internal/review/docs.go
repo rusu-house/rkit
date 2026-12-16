@@ -195,11 +195,11 @@ func (s site) docsCheck(command, repo, head, defaultBase string) bool {
 	if e != nil {
 		return false
 	}
-	remote := obj(obj(obj(raw)["data"])["repository"])
-	oid := func(key string) string { return str(obj(obj(remote[key])["target"])["oid"]) }
+	remote := core.Obj(core.Obj(core.Obj(raw)["data"])["repository"])
+	oid := func(key string) string { return core.Str(core.Obj(core.Obj(remote[key])["target"])["oid"]) }
 	key := "base"
 	if base == "" {
 		key = "defaultBranchRef"
 	}
-	return obj(raw)["errors"] == nil && remote["isFork"] == false && strings.EqualFold(str(remote["nameWithOwner"]), repo) && oid(key) == from && (s.verb != "gh pr create" || oid("head") == head)
+	return core.Obj(raw)["errors"] == nil && remote["isFork"] == false && strings.EqualFold(core.Str(remote["nameWithOwner"]), repo) && oid(key) == from && (s.verb != "gh pr create" || oid("head") == head)
 }

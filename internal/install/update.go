@@ -173,7 +173,7 @@ func update(args []string) error {
 	if err != nil || decodeErr != nil {
 		return errors.New("Cannot check the latest release. Check connectivity and run gh auth status.")
 	}
-	release := obj(parsed)
+	release := core.Obj(parsed)
 	tag, ok := release["tagName"].(string)
 	if !ok || release["isPrerelease"] != false || release["isDraft"] != false {
 		return errors.New("No published stable release found")

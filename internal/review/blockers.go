@@ -58,14 +58,14 @@ func (l *ledger) blockers() []reason {
 		}
 		if f.Disposition == nil {
 			unresolved.Findings = append(unresolved.Findings, f.ID)
-		} else if obj(f.Disposition)["kind"] == "fixed" && !l.confirmed(f) {
+		} else if core.Obj(f.Disposition)["kind"] == "fixed" && !l.confirmed(f) {
 			unchecked.Findings = append(unchecked.Findings, f.ID)
 		}
 	}
 	return slices.DeleteFunc([]reason{missing, pending, unresolved, unchecked}, func(r reason) bool { return len(r.Findings)+len(r.Reviewers) == 0 })
 }
 func explain(dir string, reasons []reason) string {
-	gate, path := shell.Quote(executable())+" review", shell.Quote(dir)
+	gate, path := shell.Quote(core.Executable())+" review", shell.Quote(dir)
 	lines := []string{"Cannot finish review."}
 	for _, r := range reasons {
 		ids := strings.Join(append(r.Findings, r.Reviewers...), ", ")
@@ -114,11 +114,11 @@ func (r reviewRun) atFinish(unverified string) object {
 	}
 	notes := []string{}
 	for _, n := range l.Notes {
-		who := str(n["finding"])
+		who := core.Str(n["finding"])
 		if who == "" {
-			who = str(n["reviewer"])
+			who = core.Str(n["reviewer"])
 		}
-		notes = append(notes, who+": "+str(n["text"]))
+		notes = append(notes, who+": "+core.Str(n["text"]))
 	}
 	result["verdicts"], result["count"], result["would_stop"], result["notes"] = verdicts, len(l.Findings), blockers, notes
 	return result

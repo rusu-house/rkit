@@ -46,7 +46,7 @@ func scratchDir() (string, error) {
 }
 
 func (l landing) checkout(attempt int) (workspace, error) {
-	id := fmt.Sprintf("%s-%s-%d", time.Now().UTC().Format("20060102T150405"), clip(l.head, 12), attempt)
+	id := fmt.Sprintf("%s-%s-%d", time.Now().UTC().Format("20060102T150405"), core.Clip(l.head, 12), attempt)
 	dir := filepath.Join(l.ledger, "land", id)
 	w := workspace{dir: dir, tree: filepath.Join(dir, "tree")}
 	if err := os.MkdirAll(dir, 0777); err != nil {

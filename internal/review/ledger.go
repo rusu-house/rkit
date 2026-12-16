@@ -2,7 +2,6 @@ package review
 
 import (
 	"cmp"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -52,19 +51,19 @@ type round struct {
 }
 
 func (r reviewRun) reviewers() []reviewer {
-	children := obj(read(r.dir, "status.json")["children"])
+	children := core.Obj(read(r.dir, "status.json")["children"])
 	dir := func(id string) string {
-		if child, ok := obj(children[id])["run_dir"].(string); ok {
+		if child, ok := core.Obj(children[id])["run_dir"].(string); ok {
 			return child
 		}
 		return filepath.Join(filepath.Dir(r.dir), id)
 	}
 	list := []reviewer{}
 	if seats, ok := r.trigger["reviewer_slots"]; ok {
-		for _, v := range array(seats) {
-			slot := obj(v)
-			id := str(slot["run_id"])
-			list = append(list, reviewer{RunID: id, ID: str(obj(slot["routing"])["kind"]), dir: dir(id)})
+		for _, v := range core.Array(seats) {
+			slot := core.Obj(v)
+			id := core.Str(slot["run_id"])
+			list = append(list, reviewer{RunID: id, ID: core.Str(core.Obj(slot["routing"])["kind"]), dir: dir(id)})
 		}
 	} else {
 		// Runs predating slots only identify the requested products.
@@ -76,18 +75,18 @@ func (r reviewRun) reviewers() []reviewer {
 		byKind := map[string]reviewer{}
 		for _, id := range ids {
 			child := dir(id)
-			kind := str(obj(read(child, "status.json")["worker"])["kind"])
+			kind := core.Str(core.Obj(read(child, "status.json")["worker"])["kind"])
 			if _, exists := byKind[kind]; !exists {
 				byKind[kind] = reviewer{ID: kind, RunID: id, dir: child}
 			}
 		}
 		expected := []any{"claude", "codex"}
 		if v, ok := r.trigger["reviewers"]; ok {
-			expected = array(v)
+			expected = core.Array(v)
 		}
 		for _, kind := range expected {
-			rv := byKind[str(kind)]
-			rv.ID = str(kind)
+			rv := byKind[core.Str(kind)]
+			rv.ID = core.Str(kind)
 			list = append(list, rv)
 		}
 	}
@@ -107,33 +106,23 @@ func (r reviewRun) reviewers() []reviewer {
 	return list
 }
 
-func regular(path string) bool { info, e := os.Stat(path); return e == nil && info.Mode().IsRegular() }
-func number(n any) uint64 {
-	v, _ := n.(json.Number)
-	u, e := strconv.ParseUint(v.String(), 10, 64)
-	if e != nil {
-		return 0
-	}
-	return u
-}
-
 func rounds(child string) []string {
 	if child == "" {
 		return nil
 	}
 	type archive struct {
-		rev      uint64
+		rev      int64
 		at, path string
 	}
 	var old []archive
 	entries, _ := os.ReadDir(filepath.Join(child, "followups"))
 	for _, entry := range entries {
 		path := filepath.Join("followups", entry.Name())
-		if !regular(filepath.Join(child, path, "report.md")) {
+		if !core.IsFile(filepath.Join(child, path, "report.md")) {
 			continue
 		}
 		s := read(filepath.Join(child, path), "status.json")
-		old = append(old, archive{number(s["revision"]), str(s["updated_at"]), filepath.Join(path, "report.md")})
+		old = append(old, archive{core.Int(s["revision"], 0), core.Str(s["updated_at"]), filepath.Join(path, "report.md")})
 	}
 	slices.SortFunc(old, func(a, b archive) int {
 		return cmp.Or(cmp.Compare(a.rev, b.rev), cmp.Compare(a.at, b.at), cmp.Compare(a.path, b.path))
@@ -142,13 +131,13 @@ func rounds(child string) []string {
 	// A crash between preserving and removing the previous report can
 	// leave two files for one assignment. Only count completed, matching
 	// receipts once, even if the new status has already been published.
-	external := obj(read(child, "run.json")["trigger"])["external"] == true
+	external := core.Obj(read(child, "run.json")["trigger"])["external"] == true
 	seen := map[string]bool{}
 	add := func(path string) {
 		if external {
 			dir := filepath.Dir(filepath.Join(child, path))
 			status := read(dir, "status.json")
-			header := str(obj(status["worker"])["report_header"])
+			header := core.Str(core.Obj(status["worker"])["report_header"])
 			if status["state"] != "completed" || header == "" || seen[header] {
 				return
 			}
@@ -163,7 +152,7 @@ func rounds(child string) []string {
 	for _, entry := range old {
 		add(entry.path)
 	}
-	if regular(filepath.Join(child, "report.md")) {
+	if core.IsFile(filepath.Join(child, "report.md")) {
 		add("report.md")
 	}
 	return paths
@@ -173,7 +162,7 @@ func (r reviewRun) build() *ledger {
 	head := ""
 	if r.trigger["native"] == true && read(r.dir, "status.json")["state"] == "completed" {
 		// A failed save after completion must still allow finish to be retried.
-		head = str(obj(read(r.dir, requestsFile)["finished"])["head"])
+		head = core.Str(core.Obj(read(r.dir, requestsFile)["finished"])["head"])
 	}
 	return r.project(r.buildFor(nil), head)
 }
@@ -186,14 +175,14 @@ func (r reviewRun) project(raw *ledger, head string) *ledger {
 	view := *raw
 	view.Findings = append([]*finding(nil), raw.Findings...)
 	for i, f := range raw.Findings {
-		entry := obj(f.Disposition)
+		entry := core.Obj(f.Disposition)
 		if entry["kind"] != "fixed" {
 			continue
 		}
 		if head == "" {
 			head = r.tip()
 		}
-		fix := reachableFix(entry, str(r.spec["cwd"]), str(r.trigger["head"]), head)
+		fix := reachableFix(entry, core.Str(r.spec["cwd"]), core.Str(r.trigger["head"]), head)
 		copy := *f
 		copy.Disposition = nil
 		if fix != "" {
@@ -209,9 +198,9 @@ func (r reviewRun) project(raw *ledger, head string) *ledger {
 func (r reviewRun) buildFor(include func(dir string, round int) bool) *ledger {
 	prev := read(r.dir, ledgerFile)
 	kept := map[string]any{}
-	for _, v := range array(prev["findings"]) {
-		if d := obj(v)["disposition"]; d != nil {
-			kept[str(obj(v)["id"])] = d
+	for _, v := range core.Array(prev["findings"]) {
+		if d := core.Obj(v)["disposition"]; d != nil {
+			kept[core.Str(core.Obj(v)["id"])] = d
 		}
 	}
 	l := &ledger{Version: 1, Head: r.trigger["head"], Reviewers: r.reviewers(), Findings: []*finding{}, Notes: []object{}, Finish: prev["at_finish"]}

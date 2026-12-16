@@ -18,8 +18,8 @@ var proofKinds = []string{"prove", "regression", "equivalent"}
 
 func comparison(k string) bool { return k == "regression" || k == "equivalent" }
 
-func declareProofs(r obj, o options) error {
-	proofs := obj{}
+func declareProofs(r object, o options) error {
+	proofs := object{}
 	for _, k := range proofKinds {
 		for _, cmd := range o["--"+k] {
 			proofs[cmd] = k
@@ -49,7 +49,7 @@ func (b *outputHash) Write(p []byte) (int, error) { b.n += int64(len(p)); return
 func (b *outputHash) sum() string                 { return fmt.Sprintf("%x", b.h.Sum(nil)) }
 
 func checkGuard(dir, key string) (*os.File, error) {
-	return core.Lock(filepath.Join(dir, ".verify-"+digest(key)+".lock"), false)
+	return core.Lock(filepath.Join(dir, ".verify-"+core.Digest(key)+".lock"), false)
 }
 
 func coordinatorOnly() error {
@@ -63,20 +63,20 @@ func baselineCheck(dir string, argv []string) (int, error) {
 	if err := coordinatorOnly(); err != nil {
 		return 1, err
 	}
-	r, err := readRun(dir)
+	r, err := Spec(dir)
 	if err != nil {
 		return 1, err
 	}
-	for key, v := range object(r["proofs"]) {
+	for key, v := range core.Obj(r["proofs"]) {
 		words, ok := shell.Words(key)
-		if ok && comparison(str(v)) && slices.Equal(words, argv) {
-			return captureBaseline(dir, r, key, str(v), argv)
+		if ok && comparison(core.Str(v)) && slices.Equal(words, argv) {
+			return captureBaseline(dir, r, key, core.Str(v), argv)
 		}
 	}
 	return 1, errors.New("Specify a declared comparison: session baseline DIR -- COMMAND ...")
 }
 
-func captureBaseline(dir string, r obj, key, kind string, argv []string) (int, error) {
+func captureBaseline(dir string, r object, key, kind string, argv []string) (int, error) {
 	guard, err := checkGuard(dir, key)
 	if err != nil {
 		return 1, err
@@ -89,25 +89,25 @@ func captureBaseline(dir string, r obj, key, kind string, argv []string) (int, e
 	if before != r["original"] {
 		return 1, errors.New("Baseline requires the original worktree")
 	}
-	s, err := status(dir)
+	s, err := Status(dir)
 	if err != nil {
 		return 1, err
 	}
 	if Terminal(s["state"]) || s["run_id"] != r["run_id"] {
 		return 1, errors.New("Session closed or changed")
 	}
-	if object(s["baselines"])[key] != nil {
+	if core.Obj(s["baselines"])[key] != nil {
 		return 0, nil
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	if projectCommand(r, key) {
-		cmd.Dir = str(object(r["policy"])["root"])
+		cmd.Dir = core.Str(core.Obj(r["policy"])["root"])
 	}
 	capture := newOutput()
 	cmd.Stdout, cmd.Stderr = capture, os.Stderr
 	id := programID(cmd)
 	runErr := cmd.Run()
-	record := obj{"program": id, "fingerprint": before, "at": core.Timestamp(), "exit_code": cmd.ProcessState.ExitCode()}
+	record := object{"program": id, "fingerprint": before, "at": core.Timestamp(), "exit_code": cmd.ProcessState.ExitCode()}
 	if kind == "regression" {
 		if cmd.ProcessState.ExitCode() != 1 {
 			return 1, errors.New("Expected the regression probe to reproduce the defect (exit 1)")
@@ -127,16 +127,16 @@ func captureBaseline(dir string, r obj, key, kind string, argv []string) (int, e
 		return 1, err
 	}
 	defer l.Close()
-	current, err := status(dir)
+	current, err := Status(dir)
 	if err != nil {
 		return 1, err
 	}
 	if rev(s) != rev(current) || current["run_id"] != r["run_id"] {
 		return 1, ErrRevisionChanged
 	}
-	all := object(current["baselines"])
+	all := core.Obj(current["baselines"])
 	if all == nil {
-		all = obj{}
+		all = object{}
 		current["baselines"] = all
 	}
 	all[key] = record
@@ -144,28 +144,28 @@ func captureBaseline(dir string, r obj, key, kind string, argv []string) (int, e
 	if err = save(dir, current); err != nil {
 		return 1, err
 	}
-	return 0, event(dir, "session.baseline", "coordinator", obj{"kind": kind, "revision": rev(current)})
+	return 0, event(dir, "session.baseline", "coordinator", object{"kind": kind, "revision": rev(current)})
 }
 
-func validComparison(r, s obj, key, snapshot string, last obj) bool {
-	kind := str(object(r["proofs"])[key])
+func validComparison(r, s object, key, snapshot string, last object) bool {
+	kind := core.Str(core.Obj(r["proofs"])[key])
 	if !comparison(kind) {
 		return true
 	}
-	baseline := object(object(s["baselines"])[key])
-	original := str(r["original"])
+	baseline := core.Obj(core.Obj(s["baselines"])[key])
+	original := core.Str(r["original"])
 	if original == "" || original == snapshot || baseline["fingerprint"] != original || last["original"] != original || last["proof"] != kind {
 		return false
 	}
 	if kind == "regression" {
-		return number(baseline["exit_code"], -1) == 1
+		return core.Int(baseline["exit_code"], -1) == 1
 	}
-	return number(baseline["exit_code"], -1) == 0 && len(str(baseline["sha256"])) == 64 && baseline["sha256"] == last["sha256"]
+	return core.Int(baseline["exit_code"], -1) == 0 && len(core.Str(baseline["sha256"])) == 64 && baseline["sha256"] == last["sha256"]
 }
 
-func currentPass(r, s obj, key, snapshot string) bool {
-	last := object(object(s["verification"])[key])
-	return validComparison(r, s, key, snapshot, last) && last["state"] == "passed" && last["fingerprint"] == snapshot && number(last["exit_code"], -1) == 0 && number(last["attempt"], -1) == attempt(s)
+func currentPass(r, s object, key, snapshot string) bool {
+	last := core.Obj(core.Obj(s["verification"])[key])
+	return validComparison(r, s, key, snapshot, last) && last["state"] == "passed" && last["fingerprint"] == snapshot && core.Int(last["exit_code"], -1) == 0 && core.Int(last["attempt"], -1) == attempt(s)
 }
 
 // Only argv supplied in this invocation can run. Validate the entire list first.
@@ -173,7 +173,7 @@ func continueChecks(dir string, commands []string) (code int, err error) {
 	if err := coordinatorOnly(); err != nil {
 		return 1, err
 	}
-	r, err := readRun(dir)
+	r, err := Spec(dir)
 	if err != nil {
 		return 1, err
 	}
@@ -181,15 +181,15 @@ func continueChecks(dir string, commands []string) (code int, err error) {
 		return 1, err
 	}
 	declared := map[string]string{}
-	for _, v := range array(r["checks"]) {
-		declared[commandKey(str(v))] = str(v)
+	for _, v := range core.Array(r["checks"]) {
+		declared[commandKey(core.Str(v))] = core.Str(v)
 	}
 	for _, c := range commands {
 		if declared[commandKey(c)] == "" {
 			return 1, errors.New("Undeclared check in continuation")
 		}
 	}
-	s, err := status(dir)
+	s, err := Status(dir)
 	if err != nil {
 		return 1, err
 	}
@@ -202,7 +202,7 @@ func continueChecks(dir string, commands []string) (code int, err error) {
 			return code, err
 		}
 	}
-	s, err = status(dir)
+	s, err = Status(dir)
 	if err != nil {
 		return 1, err
 	}
@@ -234,44 +234,44 @@ func programID(cmd *exec.Cmd) string {
 	if !ok {
 		return ""
 	}
-	return digest(fmt.Sprintf("%d:%d", st.Dev, st.Ino))
+	return core.Digest(fmt.Sprintf("%d:%d", st.Dev, st.Ino))
 }
 
 // Preserve identities across retries, including when a later launch fails.
 // An empty identity means the program could not be identified.
-func rememberProbe(s obj, key string, previous obj) {
+func rememberProbe(s object, key string, previous object) {
 	if previous == nil || previous["launched"] == false {
 		return
 	}
-	history := object(s["previous_programs"])
+	history := core.Obj(s["previous_programs"])
 	if history == nil {
-		history = obj{}
+		history = object{}
 		s["previous_programs"] = history
 	}
-	ids := object(history[key])
+	ids := core.Obj(history[key])
 	if ids == nil {
-		ids = obj{}
+		ids = object{}
 		history[key] = ids
 	}
-	ids[str(previous["program"])] = true
+	ids[core.Str(previous["program"])] = true
 }
 
-func sameProbe(r, s obj, check string, argv []string, id string) bool {
+func sameProbe(r, s object, check string, argv []string, id string) bool {
 	words, ok := shell.Words(check)
 	if !ok || len(words) == 0 || len(argv) == 0 || !slices.Equal(words[1:], argv[1:]) {
 		return false
 	}
-	ids := object(object(s["previous_programs"])[check])
+	ids := core.Obj(core.Obj(s["previous_programs"])[check])
 	if ids[""] == true || ids[id] == true || (id == "" && len(ids) > 0) {
 		return true
 	}
 	// Today's PATH cannot establish which program an unidentified record ran.
 	for _, group := range []string{"verification", "baselines"} {
-		if record, ok := object(s[group])[check]; ok {
-			if object(record)["launched"] == false {
+		if record, ok := core.Obj(s[group])[check]; ok {
+			if core.Obj(record)["launched"] == false {
 				continue
 			}
-			previous := str(object(record)["program"])
+			previous := core.Str(core.Obj(record)["program"])
 			if previous == "" || id == "" || previous == id {
 				return true
 			}
@@ -280,9 +280,9 @@ func sameProbe(r, s obj, check string, argv []string, id string) bool {
 	if words[0] == argv[0] {
 		return true
 	}
-	cwd := str(r["cwd"])
+	cwd := core.Str(r["cwd"])
 	if projectCommand(r, check) {
-		cwd = str(object(r["policy"])["root"])
+		cwd = core.Str(core.Obj(r["policy"])["root"])
 	}
 	cmd := exec.Command(words[0])
 	cmd.Dir = cwd
@@ -308,11 +308,11 @@ func auditTask(dir string, argv []string) error {
 	if err := coordinatorOnly(); err != nil {
 		return err
 	}
-	r, err := readRun(dir)
+	r, err := Spec(dir)
 	if err != nil {
 		return err
 	}
-	s, err := status(dir)
+	s, err := Status(dir)
 	if err != nil {
 		return err
 	}
@@ -325,8 +325,8 @@ func auditTask(dir string, argv []string) error {
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	id := programID(cmd)
-	for _, raw := range array(r["checks"]) {
-		if sameProbe(r, s, str(raw), argv, id) {
+	for _, raw := range core.Array(r["checks"]) {
+		if sameProbe(r, s, core.Str(raw), argv, id) {
 			return errors.New("Use an independent test for audit")
 		}
 	}
@@ -348,14 +348,14 @@ func auditTask(dir string, argv []string) error {
 		return err
 	}
 	defer l.Close()
-	current, err := status(dir)
+	current, err := Status(dir)
 	if err != nil {
 		return err
 	}
 	if current["run_id"] != r["run_id"] || rev(current) != rev(s) {
 		return ErrRevisionChanged
 	}
-	if err = event(dir, "task.audit", "coordinator", obj{"outcome": outcome, "fingerprint": before}); err != nil {
+	if err = event(dir, "task.audit", "coordinator", object{"outcome": outcome, "fingerprint": before}); err != nil {
 		return err
 	}
 	if outcome == "incorrect" {

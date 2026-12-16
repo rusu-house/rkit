@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"rkit/internal/core"
+	"rkit/internal/run"
 	"rkit/internal/shell"
 )
 
@@ -88,26 +89,26 @@ func TestDispatchRecoversAfterLateReceiptWithoutSendingTwice(t *testing.T) {
 	if _, code, err := Execute("start", argv); code != 1 || err == nil {
 		t.Fatalf("missing receipt: %d %v", code, err)
 	}
-	s, err := status(dir)
+	s, err := run.Status(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := obj(s["worker"])
-	if s["state"] != "blocked" || w["dispatch_phase"] != "started" || len(array(s["inbox_messages"])) != 1 {
+	w := core.Obj(s["worker"])
+	if s["state"] != "blocked" || w["dispatch_phase"] != "started" || len(core.Array(s["inbox_messages"])) != 1 {
 		t.Fatalf("after timeout: %v", s)
 	}
-	id := str(w["assignment_id"])
+	id := core.Str(w["assignment_id"])
 	if id == "" || !strings.Contains(readFile(t, filepath.Join(os.Getenv("HOME"), "prompt")), "割り当て "+id+"。Read "+dir+"/run.json") {
 		t.Fatal("prompt lacks assignment identity")
 	}
 	s["worker_session"] = object{"assignment_id": id, "session_id": "bound"}
 	storeRecord(t, dir, "status.json", s)
 	v, code, err := Execute("start", argv)
-	if err != nil || code != 0 || obj(v)["dispatch_phase"] != "assigned" {
+	if err != nil || code != 0 || core.Obj(v)["dispatch_phase"] != "assigned" {
 		t.Fatalf("resume: %v %d %v", v, code, err)
 	}
-	s, err = status(dir)
-	if err != nil || s["state"] != "running" || num(s["attempt"]) != 1 {
+	s, err = run.Status(dir)
+	if err != nil || s["state"] != "running" || core.Int(s["attempt"], 0) != 1 {
 		t.Fatalf("resumed: %v %v", s, err)
 	}
 	if _, _, err = Execute("start", argv); err == nil {

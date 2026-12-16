@@ -1,6 +1,7 @@
 package pr
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os/exec"
@@ -13,18 +14,6 @@ import (
 	"rkit/internal/shell"
 )
 
-func git(cwd string, args ...string) string {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", cwd}, args...)...)
-	cmd.WaitDelay = time.Second
-	b, err := cmd.Output()
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(b))
-}
-
 func view(cwd, ref, fields string, timeout time.Duration) object {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -36,7 +25,7 @@ func view(cwd, ref, fields string, timeout time.Duration) object {
 		return nil
 	}
 	v, _ := core.DecodeJSON(data)
-	return obj(v)
+	return core.Obj(v)
 }
 
 // A push must identify one head. An empty branch means the checked out branch.
@@ -74,12 +63,12 @@ func pushedRepo(cwd, remote, branch string) string {
 	if !strings.Contains(remote, "://") && !strings.Contains(remote, "@") {
 		if remote == "" {
 			for _, key := range []string{"branch." + branch + ".pushRemote", "remote.pushDefault", "branch." + branch + ".remote"} {
-				if remote = git(cwd, "config", "--get", key); remote != "" {
+				if remote = core.Git(cwd, "config", "--get", key); remote != "" {
 					break
 				}
 			}
 		}
-		url = git(cwd, "remote", "get-url", "--push", fallback(remote, "origin"))
+		url = core.Git(cwd, "remote", "get-url", "--push", cmp.Or(remote, "origin"))
 	}
 	if matched := pushURL.FindStringSubmatch(url); matched != nil {
 		return strings.ToLower(matched[1] + "/" + matched[2])
@@ -101,36 +90,36 @@ func (h *hook) push(p shell.Push) {
 	}
 	cwd := p.Tree(h.cwd)
 	if branch == "" {
-		branch = git(cwd, "branch", "--show-current")
+		branch = core.Git(cwd, "branch", "--show-current")
 		if branch == "" {
 			return
 		}
 	}
 	pr := view(cwd, branch, "url,number,state,headRefOid,headRepository,headRepositoryOwner", 30*time.Second)
-	found := pullInOutput.FindStringSubmatch(str(pr["url"]))
-	if found == nil || !strings.EqualFold(str(pr["state"]), "OPEN") {
+	found := pullInOutput.FindStringSubmatch(core.Str(pr["url"]))
+	if found == nil || !strings.EqualFold(core.Str(pr["state"]), "OPEN") {
 		return
 	}
 	num, dir := found[3], ledger(found)
-	s, err := status(dir)
+	s, err := run.Status(dir)
 	if err != nil {
 		h.add(fmt.Sprintf("Pushed to PR #%s, which has no CI run (it was not opened through this route); watch it yourself.", num))
 		return
 	}
-	owner, name := str(at(pr, "headRepositoryOwner", "login")), str(at(pr, "headRepository", "name"))
+	owner, name := core.Str(core.At(pr, "headRepositoryOwner", "login")), core.Str(core.At(pr, "headRepository", "name"))
 	if owner != "" && name != "" {
 		head := strings.ToLower(owner + "/" + name)
 		if dest := pushedRepo(cwd, remote, branch); dest != head {
-			h.add(fmt.Sprintf("PR #%s was not re-watched: the push went to %s, but the PR head is %s. Durable state: %s", num, fallback(dest, "an unrecognised remote"), head, dir))
+			h.add(fmt.Sprintf("PR #%s was not re-watched: the push went to %s, but the PR head is %s. Durable state: %s", num, cmp.Or(dest, "an unrecognised remote"), head, dir))
 			return
 		}
 	}
-	h.rewatch(dir, num, str(pr["headRefOid"]), s)
+	h.rewatch(dir, num, core.Str(pr["headRefOid"]), s)
 }
 
 func (h *hook) rewatch(dir, num, head string, s object) {
 	pane, _ := h.pane()
-	state := str(s["state"])
+	state := core.Str(s["state"])
 	if watching(state) {
 		if head != "" {
 			deferred, err := deferPush(dir, head, pane)
@@ -151,10 +140,10 @@ func (h *hook) rewatch(dir, num, head string, s object) {
 		return
 	}
 	_, err := run.Reopen(dir, options{
-		"--actor": {"hook"}, "--summary": {"new push " + clip(head, 12) + "; re-watching CI and review threads"},
+		"--actor": {"hook"}, "--summary": {"new push " + core.Clip(head, 12) + "; re-watching CI and review threads"},
 		"--next-action":    {"start the worker and monitor checks"},
-		"--trigger-json":   {compact(object{"type": "github.pr.pushed", "head_sha": head, "session_id": h.session})},
-		"--extra-attempts": {"3"}, "--expected-revision": {fmt.Sprint(number(s["revision"], 0))},
+		"--trigger-json":   {core.Compact(object{"type": "github.pr.pushed", "head_sha": head, "session_id": h.session})},
+		"--extra-attempts": {"3"}, "--expected-revision": {fmt.Sprint(core.Int(s["revision"], 0))},
 	})
 	if err != nil {
 		h.add(fmt.Sprintf("PR #%s was not re-watched: %s. Durable state: %s", num, core.Sanitize(err.Error(), 200), dir))

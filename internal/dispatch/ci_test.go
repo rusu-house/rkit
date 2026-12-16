@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"rkit/internal/core"
+	"rkit/internal/run"
 	"strings"
 	"testing"
 	"time"
@@ -36,7 +38,7 @@ func TestCIDiagnosisHandoff(t *testing.T) {
 		cmd.Dir = root
 		cmd.Env = env
 		if input != nil {
-			cmd.Stdin = strings.NewReader(compact(input))
+			cmd.Stdin = strings.NewReader(core.Compact(input))
 		}
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout = &stdout
@@ -51,21 +53,21 @@ func TestCIDiagnosisHandoff(t *testing.T) {
 	storeRecord(t, root, "ci.json", object{"permissions": object{"allow": []string{"Read"}}})
 	route := object{"role": "ci-manager", "kind": "claude", "settings": filepath.Join(root, "ci.json"), "cwd_kind": "run-dir", "brief": "Diagnose CI", "write": false}
 	trigger := object{"pr_url": url, "worker_routing": route}
-	invoke(0, nil, "session", "init", dir, "--run-id", "ci", "--kind", "github-ci", "--objective", "diagnose checks", "--cwd", root, "--trigger-json", compact(trigger))
+	invoke(0, nil, "session", "init", dir, "--run-id", "ci", "--kind", "github-ci", "--objective", "diagnose checks", "--cwd", root, "--trigger-json", core.Compact(trigger))
 	invoke(0, nil, "worker", "start", dir, "--role", "ci-manager", "--coordinator-pane", "owner", "--split-pane", "owner")
-	s, err := status(dir)
-	if err != nil || obj(s["worker_session"])["session_id"] != "bound" {
+	s, err := run.Status(dir)
+	if err != nil || core.Obj(s["worker_session"])["session_id"] != "bound" {
 		t.Fatalf("unbound: %v %v", s, err)
 	}
-	w := obj(s["worker"])
-	env = append(env, "RKIT_RUN_DIR="+dir, "RKIT_ROLE=ci-manager", "HERDR_PANE_ID=p", "RKIT_WORKER_ID="+str(w["name"]), "RKIT_ASSIGNMENT_ID="+str(w["assignment_id"]))
+	w := core.Obj(s["worker"])
+	env = append(env, "RKIT_RUN_DIR="+dir, "RKIT_ROLE=ci-manager", "HERDR_PANE_ID=p", "RKIT_WORKER_ID="+core.Str(w["name"]), "RKIT_ASSIGNMENT_ID="+core.Str(w["assignment_id"]))
 	invoke(0, object{"session_id": "bound", "last_assistant_message": "The build failed. Awaiting the coordinator."}, "stop-run-guard")
-	s, err = status(dir)
-	if err != nil || s["state"] != "blocked" || s["summary"] != "CI failure diagnosis returned to coordinator" || !regular(filepath.Join(dir, "report.md")) {
+	s, err = run.Status(dir)
+	if err != nil || s["state"] != "blocked" || s["summary"] != "CI failure diagnosis returned to coordinator" || !core.IsFile(filepath.Join(dir, "report.md")) {
 		t.Fatalf("stop lost the diagnosis: %v %v", s, err)
 	}
-	notices := array(s["inbox_messages"])
-	if len(notices) != 1 || obj(notices[0])["kind"] != "report" || !strings.Contains(str(obj(notices[0])["body"]), "report.md") {
+	notices := core.Array(s["inbox_messages"])
+	if len(notices) != 1 || core.Obj(notices[0])["kind"] != "report" || !strings.Contains(core.Str(core.Obj(notices[0])["body"]), "report.md") {
 		t.Fatalf("coordinator got no report notice: %v", notices)
 	}
 	if report := readFile(t, filepath.Join(dir, "report.md")); !strings.Contains(report, "The build failed. Awaiting the coordinator.") {

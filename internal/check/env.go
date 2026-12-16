@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/token"
 	"path/filepath"
+	"rkit/internal/core"
 	"strconv"
 	"strings"
 )
@@ -166,7 +167,7 @@ func (r *runner) envNames() (outcome, error) {
 	}
 	const prefix = "RKIT_"
 	found := false
-	for _, name := range sortedKeys(read) {
+	for _, name := range core.SortedKeys(read) {
 		if !strings.HasPrefix(name, prefix) {
 			found = true
 			r.print(r.out, "%s: %s", read[name], name)

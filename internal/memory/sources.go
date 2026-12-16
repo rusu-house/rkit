@@ -45,7 +45,7 @@ func (r sourceRecord) candidate(source, fallback, ts, category string) (Candidat
 	if err != nil || strings.TrimSpace(task) == "" {
 		return Candidate{}, false
 	}
-	return Candidate{Source: source, Task: digest(task), At: at.UTC().Format(time.RFC3339Nano), Category: category}, true
+	return Candidate{Source: source, Task: core.Digest(task), At: at.UTC().Format(time.RFC3339Nano), Category: category}, true
 }
 
 // Only inspect ordinary files reached without following symbolic links.
@@ -122,7 +122,7 @@ func candidates(root string) ([]Candidate, error) {
 			}
 			if c, ok := r.candidate(source, r.Session, r.TS, r.Category); ok {
 				c.Index = line
-				c.ID = digest(strings.Join([]string{source, c.Task, c.At, c.Category}, "/"))
+				c.ID = core.Digest(strings.Join([]string{source, c.Task, c.At, c.Category}, "/"))
 				add(c)
 			}
 		}
@@ -159,7 +159,7 @@ func candidates(root string) ([]Candidate, error) {
 			for idx, finding := range report.Findings {
 				if strings.TrimSpace(finding.ID) != "" {
 					c.Index = idx + 1
-					c.ID = digest(r.Run + "/" + finding.ID)
+					c.ID = core.Digest(r.Run + "/" + finding.ID)
 					add(c)
 				}
 			}

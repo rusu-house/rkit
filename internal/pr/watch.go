@@ -170,7 +170,7 @@ func (w *watcher) observe() (object, error) {
 		pr, err := w.reviews()
 		var checks []object
 		if err == nil && pr["state"] == "OPEN" {
-			checks, err = w.checks(str(pr["head"]))
+			checks, err = w.checks(core.Str(pr["head"]))
 		}
 		if err != nil {
 			consecutive++
@@ -196,7 +196,7 @@ func (w *watcher) observe() (object, error) {
 }
 
 func reviewBot(check object) bool {
-	return strings.EqualFold(strings.TrimSpace(str(check["name"])), "devin review")
+	return strings.EqualFold(strings.TrimSpace(core.Str(check["name"])), "devin review")
 }
 
 func (w *watcher) poll(pr object, checks []object, now, deadline float64) (object, error) {
@@ -242,8 +242,8 @@ func (w *watcher) poll(pr object, checks []object, now, deadline float64) (objec
 	if (terminal && stable || absent) && review["settled"] == true {
 		return w.conclude(detail, threads, absent, now < deadline)
 	}
-	if w.dir != "" && !w.state.Observed && pr["can_probe"] == true && len(threads.unread) == 0 && len(threads.unresolved) == 0 && str(pr["base"]) != w.state.Probed {
-		w.state.Probed = str(pr["base"])
+	if w.dir != "" && !w.state.Observed && pr["can_probe"] == true && len(threads.unread) == 0 && len(threads.unresolved) == 0 && core.Str(pr["base"]) != w.state.Probed {
+		w.state.Probed = core.Str(pr["base"])
 		if tree := w.manualTree(pr); tree != "" {
 			detail["manual_pr_workflows_tree"] = tree
 			return w.event("local-verification", 15, "No automatic PR workflow is configured. Verify locally now; continue watching for external checks and reviews.", detail)
@@ -261,18 +261,18 @@ func (w *watcher) news(detail object, fresh [][2]any, failed []object) (object, 
 	}
 	detail["new_thread_ids"] = ids
 	if len(failed) > 0 {
-		obj(detail["checks"])["failed"] = summarize(failed)["failed"]
+		core.Obj(detail["checks"])["failed"] = summarize(failed)["failed"]
 		return w.event("ci-failed", 10, fmt.Sprintf("%d check(s) failed", len(failed)), detail)
 	}
 	keys := append(w.state.Reported, fresh...)
-	slices.SortFunc(keys, func(a, b [2]any) int { return strings.Compare(compact(a), compact(b)) })
-	w.state.Reported = slices.CompactFunc(keys, func(a, b [2]any) bool { return compact(a) == compact(b) })
+	slices.SortFunc(keys, func(a, b [2]any) int { return strings.Compare(core.Compact(a), core.Compact(b)) })
+	w.state.Reported = slices.CompactFunc(keys, func(a, b [2]any) bool { return core.Compact(a) == core.Compact(b) })
 	return w.event("unreplied-threads", 11, fmt.Sprintf("%d new unreplied review thread(s); triage before completing", len(fresh)), detail)
 }
 func (w *watcher) track(ci []object, terminal bool, now float64) float64 {
 	signature := make([][3]string, len(ci))
 	for i, c := range ci {
-		signature[i] = [3]string{str(c["workflow"]), str(c["name"]), str(c["bucket"])}
+		signature[i] = [3]string{core.Str(c["workflow"]), core.Str(c["name"]), core.Str(c["bucket"])}
 	}
 	slices.SortFunc(signature, func(a, b [3]string) int { return slices.Compare(a[:], b[:]) })
 	s := &w.state

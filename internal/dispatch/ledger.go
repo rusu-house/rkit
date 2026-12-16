@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"regexp"
 	"rkit/internal/core"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -43,7 +45,7 @@ func ledger(task string) object {
 	return data
 }
 func saveLedger(data object) error {
-	task := str(data["task_id"])
+	task := core.Str(data["task_id"])
 	if !safeTask.MatchString(task) {
 		return fmt.Errorf("Cannot read task ledger %s", task)
 	}
@@ -75,17 +77,17 @@ func newLedger(task string, id object, objective, dir string) object {
 var separator = regexp.MustCompile(`[^a-z0-9]+`)
 
 func ensureLedger(id object) (string, error) {
-	terminal := str(id["terminal_id"])
+	terminal := core.Str(id["terminal_id"])
 	for _, data := range ledgers() {
-		old := obj(data["coordinator"])
+		old := core.Obj(data["coordinator"])
 		match := old["pane_id"] == id["pane_id"]
-		if terminal != "" && str(old["terminal_id"]) != "" {
+		if terminal != "" && core.Str(old["terminal_id"]) != "" {
 			match = terminal == old["terminal_id"]
 		}
 		if !match {
 			continue
 		}
-		task := str(data["task_id"])
+		task := core.Str(data["task_id"])
 		if old["pane_id"] == id["pane_id"] {
 			return task, nil
 		}
@@ -97,7 +99,7 @@ func ensureLedger(id object) (string, error) {
 		if fresh := ledger(task); fresh != nil {
 			data = fresh
 		}
-		owner := obj(data["coordinator"])
+		owner := core.Obj(data["coordinator"])
 		if owner == nil {
 			return "", fmt.Errorf("Cannot read task ledger %s", task)
 		}
@@ -105,7 +107,7 @@ func ensureLedger(id object) (string, error) {
 		return task, saveLedger(data)
 	}
 	if terminal == "" {
-		terminal = str(id["pane_id"])
+		terminal = core.Str(id["pane_id"])
 	}
 	task := "adhoc-" + strings.Trim(separator.ReplaceAllString(strings.ToLower(terminal), "-"), "-")
 	task = task[:min(len(task), 41)]
@@ -120,21 +122,21 @@ func ensureLedger(id object) (string, error) {
 	return task, nil
 }
 func recordTab(data object, id, label string) error {
-	if array(data["tabs"]) == nil {
+	if core.Array(data["tabs"]) == nil {
 		return fmt.Errorf("Task ledger tabs must be an array")
 	}
-	data["tabs"] = append(array(data["tabs"]), object{"tab_id": id, "role": label, "label": label, "created_at": core.Timestamp()})
+	data["tabs"] = append(core.Array(data["tabs"]), object{"tab_id": id, "role": label, "label": label, "created_at": core.Timestamp()})
 	return nil
 }
 func record(data object, table, key string, fields object) error {
-	rows := array(data[table])
+	rows := core.Array(data[table])
 	if rows == nil {
 		return fmt.Errorf("Task ledger field %s must be an array", table)
 	}
 	for _, row := range rows {
-		if obj(row)[key] == fields[key] {
-			maps.Copy(obj(row), fields)
-			obj(row)["updated_at"] = core.Timestamp()
+		if core.Obj(row)[key] == fields[key] {
+			maps.Copy(core.Obj(row), fields)
+			core.Obj(row)["updated_at"] = core.Timestamp()
 			return nil
 		}
 	}
@@ -145,4 +147,23 @@ func record(data object, table, key string, fields object) error {
 	fields[stamp] = core.Timestamp()
 	data[table] = append(rows, fields)
 	return nil
+}
+
+func lock(path string, wait time.Duration) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0600)
+	if err != nil {
+		return nil, err
+	}
+	end := time.Now().Add(wait)
+	for {
+		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			return f, nil
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) || time.Now().After(end) {
+			f.Close()
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 }

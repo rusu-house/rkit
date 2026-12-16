@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"rkit/internal/core"
 	"strings"
 )
 
@@ -45,7 +46,7 @@ func (p project) changed(want map[string][]string) (map[string]bool, error) {
 	base := map[string]gitEntry{}
 	for _, row := range strings.Split(head, "\x00") {
 		meta, path, ok := strings.Cut(row, "\t")
-		if !ok || want[digest(path)] == nil {
+		if !ok || want[core.Digest(path)] == nil {
 			continue
 		}
 		fields := strings.Fields(meta)
@@ -59,7 +60,7 @@ func (p project) changed(want map[string][]string) (map[string]bool, error) {
 		if !ok {
 			continue
 		}
-		key := digest(path)
+		key := core.Digest(path)
 		if want[key] == nil {
 			continue
 		}
@@ -75,10 +76,10 @@ func (p project) changed(want map[string][]string) (map[string]bool, error) {
 		delete(base, path)
 	}
 	for path := range base {
-		changed[digest(path)] = true
+		changed[core.Digest(path)] = true
 	}
 	for _, path := range strings.Split(others, "\x00") {
-		if key := digest(path); path != "" && want[key] != nil {
+		if key := core.Digest(path); path != "" && want[key] != nil {
 			changed[key] = true
 		}
 	}

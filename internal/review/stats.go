@@ -17,7 +17,7 @@ func stats(a args.Args) error {
 	if _, err := time.Parse("2006-01-02", since); err != nil && a.Has("--since") {
 		return refuse("--since requires a UTC date in YYYY-MM-DD format, got %q", since)
 	}
-	cwd := run.Resolve(a.Default("--cwd", "."))
+	cwd := core.RealPath(a.Default("--cwd", "."))
 	if root := value(cwd, "rev-parse", "--show-toplevel"); root != "" {
 		cwd = root
 	}
@@ -25,11 +25,11 @@ func stats(a args.Args) error {
 	if root == "" {
 		return refuse("No GitHub remote found")
 	}
-	emit(collect(root, since), true)
+	core.PrintJSON(collect(root, since), true)
 	return nil
 }
 func collect(root, since string) object {
-	include := func(v any) bool { at := str(v); return since == "" || len(at) >= 10 && at[:10] >= since }
+	include := func(v any) bool { at := core.Str(v); return since == "" || len(at) >= 10 && at[:10] >= since }
 	reviews, findings, fixes := map[string]int{}, map[string]int{}, map[string]int{}
 	verdicts := map[string]map[string]int{}
 	unverified, skips := []object{}, []object{}
@@ -42,7 +42,7 @@ func collect(root, since string) object {
 			continue
 		}
 		reviews["total"]++
-		state := str(read(r.dir, "status.json")["state"])
+		state := core.Str(read(r.dir, "status.json")["state"])
 		switch state {
 		case "completed":
 			reviews["closed"]++
@@ -80,7 +80,7 @@ func collect(root, since string) object {
 			if f.Severity != must {
 				continue
 			}
-			kind := str(obj(f.Disposition)["kind"])
+			kind := core.Str(core.Obj(f.Disposition)["kind"])
 			switch kind {
 			case "":
 				kind = "undecided"
@@ -92,7 +92,7 @@ func collect(root, since string) object {
 			}
 			fixes[kind]++
 		}
-		if reason := str(obj(l.Finish)["unverified"]); reason != "" {
+		if reason := core.Str(core.Obj(l.Finish)["unverified"]); reason != "" {
 			unverified = append(unverified, object{"run": entry.Name(), "reason": reason})
 		}
 	}
@@ -101,11 +101,11 @@ func collect(root, since string) object {
 		scan := bufio.NewScanner(f)
 		for scan.Scan() {
 			v, e := core.DecodeJSON(scan.Bytes())
-			row := obj(v)
+			row := core.Obj(v)
 			if e != nil || !include(row["at"]) {
 				continue
 			}
-			cmd := str(row["verb"])
+			cmd := core.Str(row["verb"])
 			if cmd == "" {
 				cmd = "git push"
 			}
@@ -165,7 +165,7 @@ func (t *teamStats) add(l *ledger) {
 		seat.Tokens.add(usage["native_tokens"])
 		seat.Cost.add(usage["native_cost_usd"])
 	}
-	head := str(l.Head)
+	head := core.Str(l.Head)
 	if !fullSHA.MatchString(head) {
 		return
 	}

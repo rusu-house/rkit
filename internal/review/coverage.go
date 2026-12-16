@@ -18,7 +18,7 @@ func (r reviewRun) saveCoverage(request object, head string) error {
 	}
 	defer lock.Close()
 	kept := read(r.dir, requestsFile)
-	requests := append([]any{}, array(kept["requests"])...)
+	requests := append([]any{}, core.Array(kept["requests"])...)
 	finished := kept["finished"]
 	if request != nil {
 		requests = append(requests, request)
@@ -31,18 +31,18 @@ func (r reviewRun) saveCoverage(request object, head string) error {
 // A renamed native review can follow the checked-out branch only when
 // the original ref is gone and the entire review history is still present.
 func (r reviewRun) branch() string {
-	old := str(r.trigger["branch"])
-	cwd := str(r.spec["cwd"])
+	old := core.Str(r.trigger["branch"])
+	cwd := core.Str(r.spec["cwd"])
 	if old == "" || cwd == "" || r.trigger["native"] != true || value(cwd, "rev-parse", "--verify", "--quiet", "refs/heads/"+old) != "" {
 		return old
 	}
 	name := value(cwd, "branch", "--show-current")
 	head := value(cwd, "rev-parse", "HEAD")
-	if name == "" || !ancestor(cwd, str(r.trigger["head"]), head) {
+	if name == "" || !ancestor(cwd, core.Str(r.trigger["head"]), head) {
 		return old
 	}
-	for _, v := range array(read(r.dir, requestsFile)["requests"]) {
-		if !ancestor(cwd, str(obj(v)["head"]), head) {
+	for _, v := range core.Array(read(r.dir, requestsFile)["requests"]) {
+		if !ancestor(cwd, core.Str(core.Obj(v)["head"]), head) {
 			return old
 		}
 	}
@@ -50,53 +50,53 @@ func (r reviewRun) branch() string {
 }
 
 func (r reviewRun) tip() string {
-	return value(str(r.spec["cwd"]), "rev-parse", "--verify", "--quiet", "refs/heads/"+r.branch()+"^{commit}")
+	return value(core.Str(r.spec["cwd"]), "rev-parse", "--verify", "--quiet", "refs/heads/"+r.branch()+"^{commit}")
 }
 
 // For repeated attempts only the final request for a round can establish
 // coverage. An undecided report cannot extend the chain of reviewed commits.
 func (r reviewRun) reach(requests []any, rv reviewer) []string {
-	latest := map[uint64]int{}
+	latest := map[int64]int{}
 	for i, v := range requests {
-		if obj(v)["run_dir"] == rv.dir {
-			latest[number(obj(v)["round"])] = i
+		if core.Obj(v)["run_dir"] == rv.dir {
+			latest[core.Int(core.Obj(v)["round"], 0)] = i
 		}
 	}
-	decided := func(n uint64) bool {
-		if n == 0 || n > uint64(len(rv.Rounds)) {
+	decided := func(n int64) bool {
+		if n <= 0 || n > int64(len(rv.Rounds)) {
 			return false
 		}
 		verdict := rv.Rounds[n-1].Verdict
 		return verdict != "" && verdict != undecided
 	}
-	heads := []string{str(r.trigger["base_sha"])}
+	heads := []string{core.Str(r.trigger["base_sha"])}
 	if decided(1) {
-		heads = append(heads, str(r.trigger["head"]))
+		heads = append(heads, core.Str(r.trigger["head"]))
 	}
 	for i, v := range requests {
-		req := obj(v)
-		n := number(req["round"])
+		req := core.Obj(v)
+		n := core.Int(req["round"], 0)
 		if req["run_dir"] != rv.dir || latest[n] != i || !decided(n) {
 			continue
 		}
-		head := str(req["head"])
+		head := core.Str(req["head"])
 		if r.trigger["external"] == true {
-			receipt := str(req["report_header"])
+			receipt := core.Str(req["report_header"])
 			text, err := readText(filepath.Join(rv.dir, rv.Rounds[n-1].Report))
 			if err != nil || receipt == "" || !strings.HasPrefix(text, "# "+receipt+"\n") || !strings.HasPrefix(head, rv.Rounds[n-1].Target) {
 				continue
 			}
 		}
-		if slices.Contains(heads, str(req["since"])) && !slices.Contains(heads, head) {
+		if slices.Contains(heads, core.Str(req["since"])) && !slices.Contains(heads, head) {
 			heads = append(heads, head)
 		}
 	}
 	return heads
 }
 func (r reviewRun) covered() string {
-	start := str(r.trigger["head"])
+	start := core.Str(r.trigger["head"])
 	tip := r.tip()
-	requests := array(read(r.dir, requestsFile)["requests"])
+	requests := core.Array(read(r.dir, requestsFile)["requests"])
 	var common []string
 	for _, rv := range r.buildFor(nil).Reviewers {
 		if rv.dir == "" {
@@ -113,15 +113,15 @@ func (r reviewRun) covered() string {
 		return start
 	}
 	for i := len(requests) - 1; i >= 0; i-- {
-		head := str(obj(requests[i])["head"])
-		if slices.Contains(common, head) && tip != "" && ancestor(str(r.spec["cwd"]), head, tip) {
+		head := core.Str(core.Obj(requests[i])["head"])
+		if slices.Contains(common, head) && tip != "" && ancestor(core.Str(r.spec["cwd"]), head, tip) {
 			return head
 		}
 	}
 	if slices.Contains(common, start) {
 		return start
 	}
-	return str(r.trigger["base_sha"])
+	return core.Str(r.trigger["base_sha"])
 }
 
 const reviewLimit = 3
@@ -137,17 +137,17 @@ func counted(root, cwd, branch, head string) (reviewRun, int) {
 // created_at has one-second precision. Never use commit hash ordering
 // to break a tie between a recheck and an expanded team on the same branch.
 func laterReview(a, b reviewRun) bool {
-	if x, y := str(a.spec["created_at"]), str(b.spec["created_at"]); x != y {
+	if x, y := core.Str(a.spec["created_at"]), core.Str(b.spec["created_at"]); x != y {
 		return x > y
 	}
-	return str(a.trigger["requested_at"]) >= str(b.trigger["requested_at"])
+	return core.Str(a.trigger["requested_at"]) >= core.Str(b.trigger["requested_at"])
 }
 
 func countedFrom(root, cwd, branch, head, base string) (reviewRun, int) {
 	var latest reviewRun
 	done := 0
 	for _, r := range repositoryReviews(root) {
-		start := str(r.trigger["head"])
+		start := core.Str(r.trigger["head"])
 		if !ancestor(cwd, start, head) || r.merged(cwd, reviewedHead(r.dir, r.trigger), base) {
 			continue
 		}

@@ -1,13 +1,15 @@
 package run
 
+import "rkit/internal/core"
+
 // Record what enforcement would have done at completion. Never infer it later
 // from the current checkout. No command strings or subprocess output in stats.
-func observation(r, s obj, snapshot string, snapshotErr error) obj {
-	m := object(r["policy"])
+func observation(r, s object, snapshot string, snapshotErr error) object {
+	m := core.Obj(r["policy"])
 	if m["mode"] != "observe" {
 		return nil
 	}
-	result := obj{"policy_blob": m["blob"], "result": "pass", "checks": map[string]int{}}
+	result := object{"policy_blob": m["blob"], "result": "pass", "checks": map[string]int{}}
 	if snapshotErr != nil {
 		result["result"] = "unknown"
 		return result
@@ -20,14 +22,14 @@ func observation(r, s obj, snapshot string, snapshotErr error) obj {
 	rows, _ := checkReport(r, s, snapshot)
 	counts := result["checks"].(map[string]int)
 	for _, row := range rows {
-		if !projectCommand(r, str(row["command"])) {
+		if !projectCommand(r, core.Str(row["command"])) {
 			continue
 		}
-		state := str(row["state"])
+		state := core.Str(row["state"])
 		switch state {
 		case "pending", "failed", "running", "stale":
 		case "passed":
-			if number(object(row["last"])["exit_code"], -1) != 0 {
+			if core.Int(core.Obj(row["last"])["exit_code"], -1) != 0 {
 				state = "failed"
 			}
 		default:
@@ -41,8 +43,8 @@ func observation(r, s obj, snapshot string, snapshotErr error) obj {
 	return result
 }
 
-func (t *tally) observe(data obj) {
-	result := str(data["result"])
+func (t *tally) observe(data object) {
+	result := core.Str(data["result"])
 	if result != "unknown" && result != "pass" && result != "would_block" {
 		return
 	}
@@ -55,7 +57,7 @@ func (t *tally) observe(data obj) {
 		t.observations["policy_changed"]++
 	}
 	for _, k := range []string{"pending", "failed", "running", "stale", "passed", "unknown"} {
-		if n := number(object(data["checks"])[k], 0); n > 0 {
+		if n := core.Int(core.Obj(data["checks"])[k], 0); n > 0 {
 			t.observations["checks_"+k] += n
 		}
 	}

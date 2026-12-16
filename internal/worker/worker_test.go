@@ -37,11 +37,11 @@ func fakeCodex(t *testing.T, body string) {
 }
 
 func TestWorkerReviewIsolation(t *testing.T) {
-	dir := resolved(t.TempDir())
+	dir := core.RealPath(t.TempDir())
 	t.Setenv("HOME", dir)
 	t.Setenv("CODEX_HOME", filepath.Join(dir, "codex"))
 	fakeCodex(t, "echo '[]'\n")
-	scratch := resolved(t.TempDir())
+	scratch := core.RealPath(t.TempDir())
 	t.Setenv("TMPDIR", scratch)
 	repo := filepath.Join(dir, "source")
 	run := filepath.Join(dir, "run")
@@ -83,7 +83,7 @@ func TestWorkerReviewIsolation(t *testing.T) {
 	}
 }
 func TestCodexProfile(t *testing.T) {
-	dir := resolved(t.TempDir())
+	dir := core.RealPath(t.TempDir())
 	t.Setenv("HOME", dir)
 	t.Setenv("CODEX_HOME", "relative")
 	if _, err := PaneEnv("codex", false); err == nil {
@@ -117,7 +117,7 @@ func TestCodexProfile(t *testing.T) {
 }
 
 func TestCodexClosesServers(t *testing.T) {
-	dir := resolved(t.TempDir())
+	dir := core.RealPath(t.TempDir())
 	t.Setenv("HOME", dir)
 	t.Setenv("CODEX_HOME", filepath.Join(dir, "codex"))
 	cfg := filepath.Join(dir, "rkit.json")

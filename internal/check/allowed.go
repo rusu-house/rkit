@@ -56,7 +56,7 @@ func agentExceptions() []agentException {
 	allow("internal/pr/land_check", agentExternal, "CLAUDE_CODE_TMPDIR", "@anthropic-ai/sandbox-runtime")
 	allow("internal/review/docs", agentAsset, "claude.md", "claude.local.md")
 	allow("internal/review/ledger", agentStored, `"claude"`, `"codex"`)
-	allow("internal/review/lookup", agentStored, `"claude"`, `"codex"`)
+	allow("internal/review/runs", agentStored, `"claude"`, `"codex"`)
 	allow("internal/workertools/host", agentExternal, ".claude", "CLAUDE_CONFIG_DIR", "/etc/claude-code", "Support/ClaudeCode")
 	return entries
 }

@@ -2,6 +2,7 @@
 package install
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -192,7 +193,7 @@ func (o *options) parse(args []string) error {
 			}
 		}
 	}
-	o.mode = fallback(o.mode, "interactive")
+	o.mode = cmp.Or(o.mode, "interactive")
 	return config.SetExplicit(configs)
 }
 
@@ -305,7 +306,7 @@ func (o options) kinds() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	selected := map[string]bool{str(config.Orchestrator(cfg)["agent"]): true}
+	selected := map[string]bool{core.Str(config.Orchestrator(cfg)["agent"]): true}
 	source, err := core.DecodeJSON(bundled(config.Registry))
 	if err != nil {
 		return nil, err
@@ -319,22 +320,22 @@ func (o options) kinds() ([]string, error) {
 		}
 	}
 	active := map[string]bool{}
-	for _, role := range obj(obj(source)["roles"]) {
-		active[str(obj(role)["profile"])] = true
+	for _, role := range core.Obj(core.Obj(source)["roles"]) {
+		active[core.Str(core.Obj(role)["profile"])] = true
 	}
-	for _, profile := range keys(obj(obj(source)["profiles"])) {
+	for _, profile := range core.SortedKeys(core.Obj(core.Obj(source)["profiles"])) {
 		if !active[profile] {
 			continue
 		}
-		seats, err := config.ResolveWith(obj(reg), cfg, path, "", profile, "", "", "")
+		seats, err := config.ResolveWith(core.Obj(reg), cfg, path, "", profile, "", "", "")
 		if err != nil {
 			return nil, registryError(err)
 		}
 		for _, seat := range seats {
-			selected[str(seat["kind"])] = true
+			selected[core.Str(seat["kind"])] = true
 		}
 	}
-	return keys(selected), nil
+	return core.SortedKeys(selected), nil
 }
 func registryError(err error) error {
 	var pe *os.PathError
@@ -368,7 +369,7 @@ func invalidType(value any, want string) error {
 }
 
 func stringList(v any) ([]string, error) {
-	values := array(v)
+	values := core.Array(v)
 	if values == nil {
 		return nil, invalidType(v, "sequence")
 	}
@@ -452,7 +453,7 @@ func (o options) install() error {
 			installed[agent] = true
 		}
 	}
-	cfg = fallback(cfg, str(previous["config"]))
+	cfg = cmp.Or(cfg, core.Str(previous["config"]))
 	var oldAssets []string
 	if previous["assets"] != nil {
 		oldAssets, err = stringList(previous["assets"])
@@ -518,7 +519,7 @@ func (o options) install() error {
 	if len(installed) == 0 {
 		p.remove(profile)
 	} else {
-		record := object{"agents": keys(installed), "assets": manifest, "config": nil}
+		record := object{"agents": core.SortedKeys(installed), "assets": manifest, "config": nil}
 		if o.remove {
 			record["assets"] = previous["assets"]
 		}

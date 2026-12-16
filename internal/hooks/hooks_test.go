@@ -89,7 +89,7 @@ func TestProbeReceipts(t *testing.T) {
 	if entries, _ := os.ReadDir(dir); len(entries) > 0 {
 		t.Fatal("recorded refused event")
 	}
-	obj(event["tool_input"])["command"] = "printf RKIT_PROBE"
+	core.Obj(event["tool_input"])["command"] = "printf RKIT_PROBE"
 	for _, name := range required {
 		if reason, err := recordProbe(dir, name, exe, event); reason != "" || err != nil {
 			t.Fatalf("%s %v", reason, err)
@@ -111,7 +111,7 @@ func TestProbeReceipts(t *testing.T) {
 }
 
 func TestWorkerCommandNames(t *testing.T) {
-	dir := realPath(t.TempDir())
+	dir := core.RealPath(t.TempDir())
 	const url = "https://github.com/example/repo/pull/9"
 	const exe = "/bin/rkit"
 	if err := os.WriteFile(filepath.Join(dir, "run.json"), []byte(`{"trigger":{"pr_url":"`+url+`"}}`), 0600); err != nil {
@@ -142,7 +142,7 @@ func TestEditKeepsEventRepository(t *testing.T) {
 	s := step{handler: "post-edit-format", file: path}
 	code, out, _, err := s.invoke(exe, root, nil, object{"cwd": root})
 	v, e := core.DecodeJSON([]byte(out))
-	if code != 0 || err != nil || e != nil || obj(v)["cwd"] != root || obj(obj(v)["tool_input"])["file_path"] != path {
+	if code != 0 || err != nil || e != nil || core.Obj(v)["cwd"] != root || core.Obj(core.Obj(v)["tool_input"])["file_path"] != path {
 		t.Fatal(code, out, err, e)
 	}
 }
@@ -158,7 +158,7 @@ func TestMissingEditOrigin(t *testing.T) {
 	for _, path := range []string{"relative.txt", filepath.Join(root, "absolute.txt")} {
 		_, _, err := serial(exe, nil, object{"hook_event_name": "PostToolUse", "tool_name": "apply_patch", "tool_input": object{"command": "*** Update File: " + path}})
 		event, e := core.Object(file)
-		if err != nil || e != nil || str(event["cwd"]) != "" {
+		if err != nil || e != nil || core.Str(event["cwd"]) != "" {
 			t.Fatal(err, e, event)
 		}
 	}

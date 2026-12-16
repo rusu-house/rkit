@@ -11,8 +11,8 @@ import (
 )
 
 // A delivery verification session is not a second user task.
-func measuredTask(r obj) bool {
-	return r["kind"] == "task" && !truth(r["parent_run_dir"]) && object(r["trigger"])["type"] != "delivery.checks"
+func measuredTask(r object) bool {
+	return r["kind"] == "task" && !core.Truth(r["parent_run_dir"]) && core.Obj(r["trigger"])["type"] != "delivery.checks"
 }
 
 func amount(v any) (float64, bool) {
@@ -20,8 +20,8 @@ func amount(v any) (float64, bool) {
 	return n, e == nil && n >= 0 && n <= 1e9 && !math.IsNaN(n)
 }
 
-func metrics(dir string, o options) (obj, error) {
-	r, err := readRun(dir)
+func metrics(dir string, o options) (object, error) {
+	r, err := Spec(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -30,7 +30,7 @@ func metrics(dir string, o options) (obj, error) {
 		return nil, err
 	}
 	defer guard.Close()
-	s, err := status(dir)
+	s, err := Status(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -44,7 +44,7 @@ func metrics(dir string, o options) (obj, error) {
 		if !measuredTask(r) || !Terminal(s["state"]) {
 			return nil, errors.New("Record independent measurements after a task closes")
 		}
-		data := obj{}
+		data := object{}
 		for flag, list := range o {
 			if len(list) != 1 {
 				return nil, errors.New("Specify each total once")
@@ -73,17 +73,17 @@ func metrics(dir string, o options) (obj, error) {
 				return nil, errors.New("Unknown measurement")
 			}
 		}
-		if err = event(dir, "task.measured", "coordinator", obj{"totals": data}); err != nil {
+		if err = event(dir, "task.measured", "coordinator", object{"totals": data}); err != nil {
 			return nil, err
 		}
 	}
 	m := measure(r, s, events(dir))
-	if object(r["trigger"])["type"] == "local.review" {
+	if core.Obj(r["trigger"])["type"] == "local.review" {
 		coverage, err := core.Object(filepath.Join(dir, "artifacts", "rereview.json"))
 		rounds := int64(0)
 		if err == nil {
-			for _, raw := range array(coverage["requests"]) {
-				rounds = max(rounds, number(object(raw)["round"], 0))
+			for _, raw := range core.Array(coverage["requests"]) {
+				rounds = max(rounds, core.Int(core.Obj(raw)["round"], 0))
 			}
 		}
 		if rounds > 0 || s["state"] == "completed" {
@@ -96,18 +96,18 @@ func metrics(dir string, o options) (obj, error) {
 // NativeMetrics returns numeric observations only, never CLI output.
 func NativeMetrics(dir string) map[string]any {
 	m := measure(nil, nil, events(dir))
-	return obj{"native_duration_ms": m["native_duration_ms"], "native_calls": m["native_calls"], "native_tokens": m["native_tokens"], "native_cost_usd": m["native_cost_usd"]}
+	return object{"native_duration_ms": m["native_duration_ms"], "native_calls": m["native_calls"], "native_tokens": m["native_tokens"], "native_cost_usd": m["native_cost_usd"]}
 }
 
-func measure(r, s obj, log []obj) obj {
-	m := obj{"state": s["state"], "outcome": nil, "first_pass": nil, "interventions": nil, "human_seconds": nil, "review_rounds": nil, "tokens": nil, "cost_usd": nil, "elapsed_seconds": nil, "recovered": nil, "native_tokens": nil, "native_cost_usd": nil, "native_calls": 0}
+func measure(r, s object, log []object) object {
+	m := object{"state": s["state"], "outcome": nil, "first_pass": nil, "interventions": nil, "human_seconds": nil, "review_rounds": nil, "tokens": nil, "cost_usd": nil, "elapsed_seconds": nil, "recovered": nil, "native_tokens": nil, "native_cost_usd": nil, "native_calls": 0}
 	if Terminal(s["state"]) {
 		start, end := ParseTime(r["created_at"]), ParseTime(s["updated_at"])
 		if !start.IsZero() && !end.Before(start) {
 			m["elapsed_seconds"] = end.Sub(start).Seconds()
 		}
 	}
-	first := map[string]obj{}
+	first := map[string]object{}
 	var tokens, duration int64
 	knownTime := true
 	var cost float64
@@ -121,10 +121,10 @@ func measure(r, s obj, log []obj) obj {
 			m["outcome"] = e["outcome"]
 			m["outcome_source"] = "audit"
 		case "task.measured":
-			if object(e["totals"])["outcome"] != nil && m["outcome_source"] != "audit" {
+			if core.Obj(e["totals"])["outcome"] != nil && m["outcome_source"] != "audit" {
 				m["outcome_source"] = "reported"
 			}
-			for k, v := range object(e["totals"]) {
+			for k, v := range core.Obj(e["totals"]) {
 				if k == "outcome" && m["outcome_source"] == "audit" {
 					continue
 				}
@@ -144,12 +144,12 @@ func measure(r, s obj, log []obj) obj {
 			}
 		case "native.usage":
 			calls++
-			if n := number(e["duration_ms"], -1); n >= 0 && n <= math.MaxInt64-duration {
+			if n := core.Int(e["duration_ms"], -1); n >= 0 && n <= math.MaxInt64-duration {
 				duration += n
 			} else {
 				knownTime = false
 			}
-			if n := number(e["tokens"], -1); n >= 0 && n <= math.MaxInt64-tokens {
+			if n := core.Int(e["tokens"], -1); n >= 0 && n <= math.MaxInt64-tokens {
 				tokens += n
 			} else {
 				knownTokens = false
@@ -160,8 +160,8 @@ func measure(r, s obj, log []obj) obj {
 				knownCost = false
 			}
 		case "session.check":
-			key := str(e["command"])
-			v := object(e["result"])
+			key := core.Str(e["command"])
+			v := core.Obj(e["result"])
 			if _, recovering := retries[key]; recovering || v["retry"] == true {
 				retries[key] = v["state"] == "passed"
 			}
@@ -194,9 +194,9 @@ func measure(r, s obj, log []obj) obj {
 	// on their first attempt, not just that the very first command succeeded.
 	total, passed := 0, 0
 	snapshot := ""
-	for _, raw := range array(r["checks"]) {
-		key := str(raw)
-		if !requiredCheck(object(r["policy"]), key) {
+	for _, raw := range core.Array(r["checks"]) {
+		key := core.Str(raw)
+		if !requiredCheck(core.Obj(r["policy"]), key) {
 			continue
 		}
 		total++
@@ -204,22 +204,22 @@ func measure(r, s obj, log []obj) obj {
 		if v["state"] == "failed" {
 			m["first_pass"] = false
 		}
-		if v["state"] != "passed" || str(v["fingerprint"]) == "" || !validComparison(r, s, key, str(v["fingerprint"]), v) {
+		if v["state"] != "passed" || core.Str(v["fingerprint"]) == "" || !validComparison(r, s, key, core.Str(v["fingerprint"]), v) {
 			continue
 		}
-		if snapshot != "" && snapshot != str(v["fingerprint"]) {
+		if snapshot != "" && snapshot != core.Str(v["fingerprint"]) {
 			m["first_pass"] = false
 		}
-		snapshot = str(v["fingerprint"])
+		snapshot = core.Str(v["fingerprint"])
 		passed++
 	}
 	if total > 0 && passed == total && m["first_pass"] == nil {
 		m["first_pass"] = true
 	}
-	if s["state"] == "completed" && len(object(r["proofs"])) > 0 {
+	if s["state"] == "completed" && len(core.Obj(r["proofs"])) > 0 {
 		m["task_checks_passed"] = true
-		for key := range object(r["proofs"]) {
-			if !currentPass(r, s, key, str(s["verified_snapshot"])) || s["verified_snapshot"] == nil {
+		for key := range core.Obj(r["proofs"]) {
+			if !currentPass(r, s, key, core.Str(s["verified_snapshot"])) || s["verified_snapshot"] == nil {
 				m["task_checks_passed"] = false
 			}
 		}
@@ -235,8 +235,8 @@ func (f *fraction) add(v bool) {
 		f.yes++
 	}
 }
-func (f fraction) report() obj {
-	out := obj{"count": f.yes, "observed": f.n, "rate": nil}
+func (f fraction) report() object {
+	out := object{"count": f.yes, "observed": f.n, "rate": nil}
 	if f.n > 0 {
 		out["rate"] = float64(f.yes) / float64(f.n)
 	}
@@ -251,14 +251,14 @@ type taskTotals struct {
 	correct, unattended, falseDone, first, recovery     fraction
 }
 
-func (t *taskTotals) add(m obj) {
+func (t *taskTotals) add(m object) {
 	t.total++
 	if m["outcome_source"] == "audit" {
 		t.audited++
 	}
-	t.reused += int(number(m["worker_reuses"], 0))
-	t.worker.yes += int(number(m["worker_recoveries"], 0))
-	t.worker.n += int(number(m["worker_recoveries"], 0) + number(m["worker_recovery_failures"], 0))
+	t.reused += int(core.Int(m["worker_reuses"], 0))
+	t.worker.yes += int(core.Int(m["worker_recoveries"], 0))
+	t.worker.n += int(core.Int(m["worker_recoveries"], 0) + core.Int(m["worker_recovery_failures"], 0))
 	if v, ok := m["first_pass"].(bool); ok {
 		t.first.add(v)
 	}
@@ -284,7 +284,7 @@ func (t *taskTotals) add(m obj) {
 	if done {
 		t.falseDone.add(!pass)
 	}
-	if n := number(m["interventions"], -1); n >= 0 {
+	if n := core.Int(m["interventions"], -1); n >= 0 {
 		t.unattended.add(pass && n == 0)
 	}
 	if cost, ok := amount(m["cost_usd"]); ok {
@@ -295,12 +295,12 @@ func (t *taskTotals) add(m obj) {
 		}
 	}
 }
-func (t taskTotals) report() obj {
+func (t taskTotals) report() object {
 	var unit any
 	if t.successes > 0 && t.priced == t.closed {
 		unit = t.cost / float64(t.successes)
 	}
-	return obj{"worker_recovery": t.worker.report(), "worker_reuses": t.reused, "audited": t.audited, "started": t.total, "closed": t.closed, "completed": t.completed, "task_checks_passed": t.proofs,
+	return object{"worker_recovery": t.worker.report(), "worker_reuses": t.reused, "audited": t.audited, "started": t.total, "closed": t.closed, "completed": t.completed, "task_checks_passed": t.proofs,
 		"correct": t.correct.report(), "unattended_correct": t.unattended.report(), "false_completion": t.falseDone.report(),
 		"first_pass": t.first.report(), "check_recovery": t.recovery.report(), "priced_and_graded": t.priced, "usd_per_success": unit}
 }

@@ -53,11 +53,11 @@ func steps(event object, cwd string) []step {
 			all = append(all, step{handler: name})
 		}
 	}
-	if event["hook_event_name"] == "PostToolUse" && slices.Contains([]string{"apply_patch", "Edit", "Write", "MultiEdit"}, str(event["tool_name"])) {
-		input := obj(event["tool_input"])
-		patch := str(input["command"])
+	if event["hook_event_name"] == "PostToolUse" && slices.Contains([]string{"apply_patch", "Edit", "Write", "MultiEdit"}, core.Str(event["tool_name"])) {
+		input := core.Obj(event["tool_input"])
+		patch := core.Str(input["command"])
 		if patch == "" {
-			patch = str(input["patch"])
+			patch = core.Str(input["patch"])
 		}
 		add := func(path string, format bool) {
 			if !filepath.IsAbs(path) {
@@ -72,9 +72,9 @@ func steps(event object, cwd string) []step {
 		matches := patchPath.FindAllStringSubmatch(patch, -1)
 		for _, m := range matches {
 			// Keep formatting limited to the operations originally supported.
-			add(m[2], str(input["command"]) != "" && (m[1] == "Add File" || m[1] == "Update File"))
+			add(m[2], core.Str(input["command"]) != "" && (m[1] == "Add File" || m[1] == "Update File"))
 		}
-		if file := str(input["file_path"]); len(matches) == 0 && file != "" {
+		if file := core.Str(input["file_path"]); len(matches) == 0 && file != "" {
 			add(file, false)
 		}
 	}
@@ -93,7 +93,7 @@ func admitted(handler string, event object) bool {
 	case "run-lifecycle", "stop-run-guard":
 		return run
 	case "herdr-label-workspace":
-		return launch || run || origin.SessionIsRegistered(str(event["session_id"]))
+		return launch || run || origin.SessionIsRegistered(core.Str(event["session_id"]))
 	case "advisor-hook":
 		return advisor.Relays(event, role)
 	}
@@ -116,7 +116,7 @@ func (s step) invoke(exe, cwd string, args []string, event object) (int, string,
 	cmd.WaitDelay = time.Second
 	cmd.Dir = cwd
 	cmd.Env = append(cmd.Environ(), "RKIT_HOOK_AGENT="+agent.Codex, "RKIT_PROJECT_DIR="+cwd)
-	if id := str(event["session_id"]); id != "" {
+	if id := core.Str(event["session_id"]); id != "" {
 		cmd.Env = append(cmd.Env, "RKIT_CALLER_SESSION="+id)
 	}
 	if len(args) > 0 && os.Getenv("RKIT_CONFIG") == "" {
@@ -131,7 +131,7 @@ func (s step) invoke(exe, cwd string, args []string, event object) (int, string,
 		cmd.Args = append(cmd.Args, "--allow-delete")
 	}
 	if s.file != "" {
-		event = object{"cwd": str(event["cwd"]), "session_id": event["session_id"], "turn_id": event["turn_id"], "tool_input": object{"file_path": s.file}}
+		event = object{"cwd": core.Str(event["cwd"]), "session_id": event["session_id"], "turn_id": event["turn_id"], "tool_input": object{"file_path": s.file}}
 	}
 	data, err := core.EncodeJSON(event, false)
 	if err != nil {
@@ -155,15 +155,15 @@ func additionalContext(output string) string {
 	if err != nil {
 		return strings.TrimSpace(output)
 	}
-	context := str(obj(obj(value)["hookSpecificOutput"])["additionalContext"])
+	context := core.Str(core.Obj(core.Obj(value)["hookSpecificOutput"])["additionalContext"])
 	if context == "" {
-		context = str(obj(value)["systemMessage"])
+		context = core.Str(core.Obj(value)["systemMessage"])
 	}
 	return context
 }
 
 func serial(exe string, args []string, event object) ([]string, string, error) {
-	cwd := str(event["cwd"])
+	cwd := core.Str(event["cwd"])
 	if cwd == "" {
 		dir, err := os.Getwd()
 		if err != nil {
@@ -180,7 +180,7 @@ func serial(exe string, args []string, event object) ([]string, string, error) {
 	}
 	var contexts []string
 	if launch, ok := os.LookupEnv("RKIT_LAUNCH_TERMINAL"); ok && !worker && event["hook_event_name"] == "SessionStart" {
-		if err := origin.RegisterLaunch(str(event["session_id"]), launch); err != nil {
+		if err := origin.RegisterLaunch(core.Str(event["session_id"]), launch); err != nil {
 			contexts = append(contexts, err.Error())
 		}
 	}
@@ -267,8 +267,8 @@ func codex(args []string) int {
 	if err != nil {
 		return broken(eventError(data, err))
 	}
-	event := obj(raw)
-	name := str(event["hook_event_name"])
+	event := core.Obj(raw)
+	name := core.Str(event["hook_event_name"])
 	if err := normalize(event); err != nil {
 		return broken(err)
 	}

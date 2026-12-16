@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"rkit/internal/agent"
+	"rkit/internal/core"
 	"rkit/internal/worker"
 )
 
@@ -22,13 +23,13 @@ func init() {
 }
 
 func (r request) applyOverrides(chosen object, existing bool) error {
-	kind := str(chosen["kind"])
+	kind := core.Str(chosen["kind"])
 	key := agent.Lookup(kind).ChannelKey
 	if r.Has(channelFlag) {
 		if kind != agent.Claude {
 			return errors.New("--claude-channel requires a Claude Code worker")
 		}
-		if existing && !truth(chosen[key]) {
+		if existing && !core.Truth(chosen[key]) {
 			return errors.New("Set the Claude Code channel when starting a new worker")
 		}
 		chosen[key] = true

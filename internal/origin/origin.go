@@ -21,8 +21,6 @@ import (
 
 type object = map[string]any
 
-func obj(v any) object      { m, _ := v.(object); return m }
-func str(v any) string      { s, _ := v.(string); return s }
 func CallerSession() string { return core.CallerSession() }
 
 func IsCoordinator() bool {
@@ -78,7 +76,7 @@ func herdr(timeout time.Duration, args ...string) (object, error) {
 	if err != nil {
 		return nil, fmt.Errorf("herdr %s returned unparsable output: %w", strings.Fields(strings.Join(append(args, "-"), " "))[0], err)
 	}
-	return obj(v), nil
+	return core.Obj(v), nil
 }
 func Herdr(args ...string) (object, error) { return herdr(15*time.Second, args...) }
 
@@ -87,10 +85,10 @@ func CoordinatorIdentity(pane string) (object, error) {
 	if err != nil {
 		return nil, err
 	}
-	found := obj(obj(v["result"])["pane"])
+	found := core.Obj(core.Obj(v["result"])["pane"])
 	id := object{}
 	for _, k := range []string{"pane_id", "tab_id", "workspace_id", "terminal_id"} {
-		id[k] = str(found[k])
+		id[k] = core.Str(found[k])
 	}
 	if id["pane_id"] != pane || pane == "" || id["tab_id"] == "" || id["workspace_id"] == "" {
 		return nil, fmt.Errorf("Cannot verify Herdr pane %s", pane)
@@ -98,14 +96,14 @@ func CoordinatorIdentity(pane string) (object, error) {
 	return id, nil
 }
 func SameTerminal(left, right object) bool {
-	return str(left["terminal_id"]) != "" && left["terminal_id"] == right["terminal_id"]
+	return core.Str(left["terminal_id"]) != "" && left["terminal_id"] == right["terminal_id"]
 }
 func livePanes() ([]any, error) {
 	v, err := Herdr("pane", "list")
 	if err != nil {
 		return nil, err
 	}
-	panes, ok := obj(v["result"])["panes"].([]any)
+	panes, ok := core.Obj(v["result"])["panes"].([]any)
 	if !ok {
 		return nil, errors.New("Cannot list Herdr terminals")
 	}
@@ -146,13 +144,13 @@ func LaunchTerminal() (object, error) {
 		if err != nil {
 			return false
 		}
-		info := obj(obj(v["result"])["process_info"])
+		info := core.Obj(core.Obj(v["result"])["process_info"])
 		if known(info["shell_pid"]) {
 			return true
 		}
 		processes, _ := info["foreground_processes"].([]any)
 		for _, p := range processes {
-			if known(obj(p)["pid"]) {
+			if known(core.Obj(p)["pid"]) {
 				return true
 			}
 		}
@@ -180,7 +178,7 @@ func LaunchTerminal() (object, error) {
 	}
 	var matches []string
 	for _, p := range panes {
-		if pane := str(obj(p)["pane_id"]); pane != "" && pane != hint && owns(pane) {
+		if pane := core.Str(core.Obj(p)["pane_id"]); pane != "" && pane != hint && owns(pane) {
 			matches = append(matches, pane)
 		}
 	}
@@ -202,10 +200,10 @@ func registered(session string) (object, error) {
 	if err != nil {
 		return nil, err
 	}
-	if obj(data)["explicit"] != true {
+	if core.Obj(data)["explicit"] != true {
 		return nil, nil
 	}
-	return obj(data), nil
+	return core.Obj(data), nil
 }
 func SessionIsRegistered(session string) bool {
 	v, err := registered(session)
@@ -221,7 +219,7 @@ func RegisterLaunch(session, launch string) error {
 	if err != nil {
 		return err
 	}
-	_, err = register(session, obj(data))
+	_, err = register(session, core.Obj(data))
 	return err
 }
 func Bind(session string) (object, error) {
@@ -237,10 +235,10 @@ func Bind(session string) (object, error) {
 
 // One snapshot must show both the old terminal's absence and the replacement.
 func verifyReplacement(old, current object) error {
-	if str(old["terminal_id"]) == "" {
+	if core.Str(old["terminal_id"]) == "" {
 		return errors.New("Missing registered Herdr terminal ID")
 	}
-	if prior, err := CoordinatorIdentity(str(old["pane_id"])); err == nil && SameTerminal(old, prior) {
+	if prior, err := CoordinatorIdentity(core.Str(old["pane_id"])); err == nil && SameTerminal(old, prior) {
 		return errAlreadyBound
 	}
 	panes, err := livePanes()
@@ -249,8 +247,8 @@ func verifyReplacement(old, current object) error {
 	}
 	found := false
 	for _, p := range panes {
-		row := obj(p)
-		if str(row["terminal_id"]) == "" || str(row["pane_id"]) == "" {
+		row := core.Obj(p)
+		if core.Str(row["terminal_id"]) == "" || core.Str(row["pane_id"]) == "" {
 			return errors.New("Incomplete Herdr pane list. Retry resume.")
 		}
 		if SameTerminal(old, row) {
@@ -293,7 +291,7 @@ func register(session string, id object) (object, error) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	current, err := CoordinatorIdentity(str(id["pane_id"]))
+	current, err := CoordinatorIdentity(core.Str(id["pane_id"]))
 	if err != nil {
 		return nil, err
 	}
@@ -323,7 +321,7 @@ func RegisteredOrigin(session string) (object, error) {
 	if err != nil || old == nil {
 		return nil, err
 	}
-	if now, err := CoordinatorIdentity(str(old["pane_id"])); err == nil && SameTerminal(old, now) {
+	if now, err := CoordinatorIdentity(core.Str(old["pane_id"])); err == nil && SameTerminal(old, now) {
 		return now, nil
 	}
 	panes, err := livePanes()
@@ -332,15 +330,15 @@ func RegisteredOrigin(session string) (object, error) {
 	}
 	var matches []object
 	for _, p := range panes {
-		if SameTerminal(old, obj(p)) {
-			matches = append(matches, obj(p))
+		if SameTerminal(old, core.Obj(p)) {
+			matches = append(matches, core.Obj(p))
 		}
 	}
 	if len(matches) == 0 {
 		return nil, errTerminalGone
 	}
 	if len(matches) == 1 {
-		current, err := CoordinatorIdentity(str(matches[0]["pane_id"]))
+		current, err := CoordinatorIdentity(core.Str(matches[0]["pane_id"]))
 		if err != nil {
 			return nil, err
 		}
@@ -377,7 +375,7 @@ func SessionOrigin() (object, error) {
 		if err != nil {
 			return nil, err
 		}
-		if present && !SameTerminal(id, obj(launch)) {
+		if present && !SameTerminal(id, core.Obj(launch)) {
 			return nil, errAlreadyBound
 		}
 		return id, nil
@@ -394,7 +392,7 @@ func SessionOrigin() (object, error) {
 	}
 	return id, nil
 }
-func SessionPane() (string, error) { id, err := SessionOrigin(); return str(id["pane_id"]), err }
+func SessionPane() (string, error) { id, err := SessionOrigin(); return core.Str(id["pane_id"]), err }
 func CoordinatorPane() (string, error) {
 	pane, err := SessionPane()
 	if err == nil && pane == "" && os.Getenv("HERDR_ENV") == "1" {

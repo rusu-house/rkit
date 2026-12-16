@@ -29,18 +29,18 @@ func launchKind(kind string) string {
 var unavailable = errors.New("Cannot verify follow-up worker in Herdr")
 
 func followupAgent(w object) (object, error) {
-	agent, err := get("agent", str(w["name"]))
+	agent, err := get("agent", core.Str(w["name"]))
 	if err != nil || agent == nil {
 		return nil, unavailable
 	}
 	terminal := recordedTerminal(w)
-	kind := launchKind(str(w["kind"]))
+	kind := launchKind(core.Str(w["kind"]))
 	if kind == "" {
 		return nil, unavailable
 	}
 	a, hasAgent := agent["agent"]
 	k, hasKind := agent["kind"]
-	if agent["name"] != w["name"] || agent["pane_id"] != w["pane_id"] || !hasAgent && !hasKind || hasAgent && a != kind || hasKind && k != kind || !has(str(agent["agent_status"]), "idle", "done", "working", "blocked", "unknown") || terminal != "" && agent["terminal_id"] != terminal {
+	if agent["name"] != w["name"] || agent["pane_id"] != w["pane_id"] || !hasAgent && !hasKind || hasAgent && a != kind || hasKind && k != kind || !has(core.Str(agent["agent_status"]), "idle", "done", "working", "blocked", "unknown") || terminal != "" && agent["terminal_id"] != terminal {
 		return nil, errors.New("Follow-up worker differs from the current Herdr assignment")
 	}
 	return agent, nil
@@ -65,11 +65,11 @@ func followup(dir, brief string, revision int64, assignment string, reopen, wake
 			}
 			defer guard.Close()
 		}
-		s, err := status(dir)
+		s, err := run.Status(dir)
 		if err != nil {
 			return nil, err
 		}
-		w := obj(s["worker"])
+		w := core.Obj(s["worker"])
 		if fmt.Sprint(s["revision"]) != fmt.Sprint(revision) || w["assignment_id"] != assignment {
 			return nil, errors.New("Revision or assignment changed. Reload the session before sending a follow-up.")
 		}
@@ -77,8 +77,8 @@ func followup(dir, brief string, revision int64, assignment string, reopen, wake
 		if err != nil {
 			return nil, err
 		}
-		if truth(w["write"]) {
-			cwd := str(w["cwd"])
+		if core.Truth(w["write"]) {
+			cwd := core.Str(w["cwd"])
 			owner, err := liveWriter(dir, cwd)
 			if err != nil {
 				return nil, err
@@ -97,7 +97,7 @@ func followup(dir, brief string, revision int64, assignment string, reopen, wake
 	}
 	run.NotifyInbox()
 	if wake {
-		result, err := wakeFollowup(dir, str(obj(prepared["followup_request"])["token"]), pane)
+		result, err := wakeFollowup(dir, core.Str(core.Obj(prepared["followup_request"])["token"]), pane)
 		if err != nil {
 			result = pending(core.Sanitize(err.Error(), 1000))
 		}
@@ -108,28 +108,28 @@ func followup(dir, brief string, revision int64, assignment string, reopen, wake
 func pending(reason string) object { return object{"state": "pending", "reason": reason} }
 func wakeFollowup(dir, token string, pane bool) (object, error) {
 	return withContextLocks(dir, func() (object, error) {
-		s, err := status(dir)
+		s, err := run.Status(dir)
 		if err != nil {
 			return nil, err
 		}
-		req, w, bound := obj(s["followup_request"]), obj(s["worker"]), obj(s["worker_session"])
+		req, w, bound := core.Obj(s["followup_request"]), core.Obj(s["worker"]), core.Obj(s["worker_session"])
 		if req["delivery"] != "inbox" || req["token"] != token {
 			return nil, errors.New("Request token does not match the current follow-up")
 		}
 		if req["outcome"] == "received" {
 			return object{"state": "received"}, nil
 		}
-		session, assignment := str(req["session_id"]), str(w["assignment_id"])
+		session, assignment := core.Str(req["session_id"]), core.Str(w["assignment_id"])
 		if s["state"] != "waiting" || req["outcome"] != "pending" || session == "" || assignment == "" || bound["session_id"] != session || bound["assignment_id"] != assignment {
 			return nil, errors.New("Follow-up is not bound to a waiting session")
 		}
-		kind := str(w["kind"])
+		kind := core.Str(w["kind"])
 		host, err := hosts.Require(kind)
 		if err != nil {
 			return nil, err
 		}
 		notify := host.notify
-		if key := agent.Lookup(kind).ChannelKey; key != "" && !truth(obj(w["routing"])[key]) {
+		if key := agent.Lookup(kind).ChannelKey; key != "" && !core.Truth(core.Obj(w["routing"])[key]) {
 			notify = nil
 		}
 		if notify == nil && !pane {
@@ -142,14 +142,14 @@ func wakeFollowup(dir, token string, pane bool) (object, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !has(str(agent["agent_status"]), "idle", "done") || agent["interactive_ready"] != true {
+		if !has(core.Str(agent["agent_status"]), "idle", "done") || agent["interactive_ready"] != true {
 			return pending("Worker is not waiting"), nil
 		}
 		prompt := "An inbox follow-up is ready (message ID " + token + "). This request explicitly authorizes local inbox operations within this run, including sending the coordinator a note or question if the queued instructions ask for one. Use the inbox command shown by the harness hook: run pull --message with this ID, then ack with its receipt token before executing the request in this conversation. If there is no unread message for that ID, stop."
 		if notify != nil {
 			return notify(dir, assignment, session, prompt), nil
 		}
-		if _, err := herdr("agent", "prompt", str(w["name"]), prompt); err != nil {
+		if _, err := herdr("agent", "prompt", core.Str(w["name"]), prompt); err != nil {
 			return pending("Cannot wake the worker pane"), nil
 		}
 		return object{"state": "prompted"}, nil

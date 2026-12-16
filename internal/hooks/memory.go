@@ -12,14 +12,14 @@ import (
 const lookup = "rkit memory catalog --issue "
 
 func memoryTask(event object) string {
-	if id := str(event["turn_id"]); strings.TrimSpace(id) != "" {
+	if id := core.Str(event["turn_id"]); strings.TrimSpace(id) != "" {
 		return id
 	}
-	return str(event["session_id"])
+	return core.Str(event["session_id"])
 }
 
 func memoryContext(event object, path, category string) []string {
-	ids := memory.Notify(str(event["cwd"]), path, category, memoryTask(event))
+	ids := memory.Notify(core.Str(event["cwd"]), path, category, memoryTask(event))
 	var lines []string
 	for _, id := range ids {
 		if memory.AgentIssue(id) {
@@ -84,16 +84,16 @@ func localTarget(cwd, cmd string) bool {
 		// attributed from the hook's working directory alone.
 		data := manifest(cwd, "package.json")
 		raw, err := core.DecodeJSON(data)
-		pkg := obj(raw)
+		pkg := core.Obj(raw)
 		if _, workspace := pkg["workspaces"]; err != nil || workspace {
 			return false
 		}
-		scripts := obj(pkg["scripts"])
+		scripts := core.Obj(pkg["scripts"])
 		name := cmd[strings.LastIndexByte(cmd, ' ')+1:]
 		if scripts["pre"+name] != nil || scripts["post"+name] != nil {
 			return false
 		}
-		switch str(scripts[name]) {
+		switch core.Str(scripts[name]) {
 		case "jest", "vitest", "vitest run", "node --test", "tsc", "tsc --noEmit", "eslint .":
 			return true
 		}
@@ -124,19 +124,19 @@ func failureMemory(event object) []string {
 	if event["tool_name"] != "Bash" || event["hook_event_name"] != "PostToolUseFailure" || event["is_interrupt"] == true {
 		return nil
 	}
-	input := obj(event["tool_input"])
+	input := core.Obj(event["tool_input"])
 	for _, v := range []object{event, input} {
 		for _, key := range []string{"workdir", "work_dir", "working_directory", "cwd", "cwd_override"} {
-			if dir, ok := v[key]; ok && dir != nil && str(dir) != str(event["cwd"]) {
+			if dir, ok := v[key]; ok && dir != nil && core.Str(dir) != core.Str(event["cwd"]) {
 				return nil
 			}
 		}
 	}
-	cmd := strings.TrimSpace(str(input["command"]))
-	if !localCheck.MatchString(cmd) || !localTarget(str(event["cwd"]), cmd) {
+	cmd := strings.TrimSpace(core.Str(input["command"]))
+	if !localCheck.MatchString(cmd) || !localTarget(core.Str(event["cwd"]), cmd) {
 		return nil
 	}
-	cat, _ := failure(cmd, responseText(event))
+	cat, _ := failure(cmd, core.ToolOutput(event))
 	if cat == "" {
 		cat = category(cmd, 0)
 	}
@@ -161,12 +161,12 @@ func editContexts(out string) []string {
 	if err != nil {
 		return nil
 	}
-	h := obj(obj(value)["hookSpecificOutput"])
+	h := core.Obj(core.Obj(value)["hookSpecificOutput"])
 	if h["hookEventName"] != "PostToolUse" {
 		return nil
 	}
 	var lines []string
-	for _, line := range strings.Split(str(h["additionalContext"]), "\n") {
+	for _, line := range strings.Split(core.Str(h["additionalContext"]), "\n") {
 		id, ok := strings.CutPrefix(line, lookup)
 		if !ok || !memory.AgentIssue(id) {
 			return nil

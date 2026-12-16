@@ -6,6 +6,7 @@ import (
 	"io"
 	"path/filepath"
 	"reflect"
+	"rkit/internal/core"
 	"slices"
 	"strings"
 )
@@ -53,15 +54,6 @@ func fields(text string) map[string]string {
 	return result
 }
 
-func sortedKeys[T any](items map[string]T) []string {
-	keys := make([]string, 0, len(items))
-	for key := range items {
-		keys = append(keys, key)
-	}
-	slices.Sort(keys)
-	return keys
-}
-
 type binding struct {
 	event   string
 	matcher any
@@ -101,12 +93,12 @@ func (r *runner) catalogRoles() (outcome, error) {
 		return fail, err
 	}
 	var issues []string
-	for _, name := range sortedKeys(rows) {
+	for _, name := range core.SortedKeys(rows) {
 		if _, ok := roles[name]; !ok {
 			issues = append(issues, name+" has no entry in roles")
 		}
 	}
-	for _, name := range sortedKeys(roles) {
+	for _, name := range core.SortedKeys(roles) {
 		if _, ok := rows[name]; !ok {
 			issues = append(issues, "Hook "+name+" is missing from claude/hooks/hooks.json")
 		}
@@ -173,7 +165,7 @@ func generateCatalog(root string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for _, name := range sortedKeys(rows) {
+	for _, name := range core.SortedKeys(rows) {
 		if roles[name] == "" {
 			return "", fmt.Errorf("Add a role for %s in internal/check/catalog.go", name)
 		}

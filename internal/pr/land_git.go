@@ -2,6 +2,7 @@ package pr
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -15,7 +16,7 @@ func gitText(cwd string, args ...string) (string, error) {
 	output, err := exec.Command("git", append([]string{"-C", cwd}, args...)...).Output()
 	text := strings.TrimSpace(string(output))
 	if exit, ok := err.(*exec.ExitError); ok {
-		return "", errors.New(fallback(strings.TrimSpace(string(exit.Stderr)), text))
+		return "", errors.New(cmp.Or(strings.TrimSpace(string(exit.Stderr)), text))
 	}
 	return text, err
 }

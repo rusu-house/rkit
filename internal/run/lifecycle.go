@@ -17,14 +17,14 @@ import (
 
 type workerHook struct {
 	dir, role, worker, actor, session, pane, assignment string
-	data                                                obj
+	data                                                object
 }
 
 func readHook(name string) int {
 	dir := os.Getenv("RKIT_RUN_DIR")
 	var reader io.Reader = os.Stdin
 	if name == "run-lifecycle" {
-		if dir == "" || !regular(filepath.Join(dir, "status.json")) {
+		if dir == "" || !core.IsFile(filepath.Join(dir, "status.json")) {
 			return 0
 		}
 		reader = io.LimitReader(reader, 800000)
@@ -37,7 +37,7 @@ func readHook(name string) int {
 		input = []byte("{}")
 	}
 	value, err := core.DecodeJSON(input)
-	data := object(value)
+	data := core.Obj(value)
 	if name == "stop-run-guard" && dir == "" {
 		if code := coordinatorStop(data); code != 0 {
 			return code
@@ -52,8 +52,8 @@ func readHook(name string) int {
 	if worker == "" && name == "stop-run-guard" {
 		worker = role
 	}
-	h := workerHook{dir: dir, role: role, worker: worker, actor: "worker:" + worker, session: str(data["session_id"]), pane: os.Getenv("HERDR_PANE_ID"), assignment: os.Getenv("RKIT_ASSIGNMENT_ID"), data: data}
-	s, err := status(dir)
+	h := workerHook{dir: dir, role: role, worker: worker, actor: "worker:" + worker, session: core.Str(data["session_id"]), pane: os.Getenv("HERDR_PANE_ID"), assignment: os.Getenv("RKIT_ASSIGNMENT_ID"), data: data}
+	s, err := Status(dir)
 	if err != nil || !h.matches(s) {
 		return 0
 	}
@@ -63,26 +63,26 @@ func readHook(name string) int {
 	return h.lifecycle(s)
 }
 
-func (h workerHook) matches(s obj) bool {
-	w := object(s["worker"])
-	return (!truth(w["name"]) || w["name"] == h.worker) && (!truth(w["pane_id"]) || h.pane == "" || w["pane_id"] == h.pane) && (!truth(w["assignment_id"]) || h.assignment == "" || w["assignment_id"] == h.assignment)
+func (h workerHook) matches(s object) bool {
+	w := core.Obj(s["worker"])
+	return (!core.Truth(w["name"]) || w["name"] == h.worker) && (!core.Truth(w["pane_id"]) || h.pane == "" || w["pane_id"] == h.pane) && (!core.Truth(w["assignment_id"]) || h.assignment == "" || w["assignment_id"] == h.assignment)
 }
-func (h workerHook) bound(s obj) bool {
-	return bound(s, h.session) && (!truth(s["followup_request"]) || object(s["followup_request"])["receipt_session"] == h.session)
+func (h workerHook) bound(s object) bool {
+	return bound(s, h.session) && (!core.Truth(s["followup_request"]) || core.Obj(s["followup_request"])["receipt_session"] == h.session)
 }
-func (h workerHook) checked(s obj) error {
+func (h workerHook) checked(s object) error {
 	if !h.matches(s) || !h.bound(s) {
 		return errors.New("session is not bound to the current assignment")
 	}
 	return assertWorker(s)
 }
-func (h workerHook) withStatus(fn func(obj) error) error {
+func (h workerHook) withStatus(fn func(object) error) error {
 	guard, err := lock(h.dir)
 	if err != nil {
 		return err
 	}
 	defer guard.Close()
-	s, err := status(h.dir)
+	s, err := Status(h.dir)
 	if err != nil {
 		return err
 	}
@@ -96,8 +96,8 @@ func (h workerHook) checkpoint(state, summary, next string, d display) error {
 	if state == "waiting" || state == "running" {
 		o["--lease-seconds"] = []string{"86400"}
 	}
-	err := h.withStatus(func(s obj) error {
-		r, err := readRun(h.dir)
+	err := h.withStatus(func(s object) error {
+		r, err := Spec(h.dir)
 		if err != nil {
 			return err
 		}
@@ -112,8 +112,8 @@ func (h workerHook) checkpoint(state, summary, next string, d display) error {
 	return ReconcileParent(h.dir)
 }
 func (h workerHook) pulse() error {
-	return h.withStatus(func(s obj) error {
-		r, err := readRun(h.dir)
+	return h.withStatus(func(s object) error {
+		r, err := Spec(h.dir)
 		if err != nil {
 			return err
 		}
@@ -124,7 +124,7 @@ func (h workerHook) pulse() error {
 	})
 }
 func (h workerHook) claim() {
-	s, err := status(h.dir)
+	s, err := Status(h.dir)
 	if err != nil || Terminal(s["state"]) {
 		return
 	}
@@ -135,7 +135,7 @@ func (h workerHook) claim() {
 }
 func (h workerHook) notice(kind, key, body string) error {
 	var added bool
-	err := h.withStatus(func(s obj) error {
+	err := h.withStatus(func(s object) error {
 		if key == "" {
 			key = fmt.Sprintf("hook:%s:%d", kind, rev(s))
 		}
@@ -154,16 +154,16 @@ func (h workerHook) notice(kind, key, body string) error {
 	}
 	return err
 }
-func (h workerHook) lifecycle(s obj) int {
-	w := object(s["worker"])
-	hook := str(h.data["hook_event_name"])
-	channelKey := agent.Lookup(str(w["kind"])).ChannelKey
-	if slices.Contains([]string{"SessionStart", "SessionEnd", "UserPromptSubmit"}, hook) && h.session != "" && w["assignment_id"] == h.assignment && w["pane_id"] == h.pane && channelKey != "" && truth(object(w["routing"])[channelKey]) {
+func (h workerHook) lifecycle(s object) int {
+	w := core.Obj(s["worker"])
+	hook := core.Str(h.data["hook_event_name"])
+	channelKey := agent.Lookup(core.Str(w["kind"])).ChannelKey
+	if slices.Contains([]string{"SessionStart", "SessionEnd", "UserPromptSubmit"}, hook) && h.session != "" && w["assignment_id"] == h.assignment && w["pane_id"] == h.pane && channelKey != "" && core.Truth(core.Obj(w["routing"])[channelKey]) {
 		if worker.Observe(h.dir, h.assignment, h.session, hook == "SessionEnd") != nil {
 			return 0
 		}
 	}
-	inboxCLI := shell.Quote(executable()) + " inbox " + shell.Quote(Resolve(h.dir))
+	inboxCLI := shell.Quote(core.Executable()) + " inbox " + shell.Quote(core.RealPath(h.dir))
 	switch hook {
 	case "SessionEnd":
 		return 0
@@ -175,14 +175,14 @@ func (h workerHook) lifecycle(s obj) int {
 		if h.bindSession(false) {
 			h.claim()
 		}
-		request := object(s["followup_request"])
-		if truth(w["assignment_id"]) && bound(s, h.session) && request["delivery"] == "inbox" && request["outcome"] == "pending" {
+		request := core.Obj(s["followup_request"])
+		if core.Truth(w["assignment_id"]) && bound(s, h.session) && request["delivery"] == "inbox" && request["outcome"] == "pending" {
 			fmt.Printf("A follow-up awaits receipt. Run %s pull, then acknowledge its receipt.\n", inboxCLI)
 		}
 		return 0
 	case "SessionStart":
 		if !h.bound(s) && h.bindSession(true) {
-			s, _ = status(h.dir)
+			s, _ = Status(h.dir)
 		}
 	}
 	if !h.bound(s) {
@@ -202,17 +202,17 @@ func (h workerHook) lifecycle(s obj) int {
 		_ = h.pulse()
 	case "PreCompact":
 		if h.pulse() == nil {
-			_ = h.withStatus(func(s obj) error {
+			_ = h.withStatus(func(s object) error {
 				if Terminal(s["state"]) {
 					return nil
 				}
-				return event(h.dir, "context.compacting", h.actor, obj{"state": s["state"], "revision": rev(s)})
+				return event(h.dir, "context.compacting", h.actor, object{"state": s["state"], "revision": rev(s)})
 			})
 		}
 	case "PostCompact":
 		if h.pulse() == nil {
 			text := "Context was compacted. Re-read " + h.dir + "/run.json, status.json, progress.md, and the tail of events.jsonl before continuing."
-			data, _ := core.EncodeJSON(obj{"systemMessage": text}, false)
+			data, _ := core.EncodeJSON(object{"systemMessage": text}, false)
 			_, _ = os.Stdout.Write(data)
 		}
 	}
@@ -221,8 +221,8 @@ func (h workerHook) lifecycle(s obj) int {
 
 func (h workerHook) question(inboxCLI string) int {
 	question := h.data["tool_input"]
-	if !truth(question) {
-		question = obj{}
+	if !core.Truth(question) {
+		question = object{}
 	}
 	body := spaced(question)
 	d := display{done: []string{}, evidence: []string{"AskUserQuestion was invoked."}, blockers: []string{body}, decision: body}
@@ -230,8 +230,8 @@ func (h workerHook) question(inboxCLI string) int {
 		return 0
 	}
 	key := ""
-	if id := str(h.data["tool_use_id"]); id != "" {
-		key = "hook:question:" + digest(h.session+"\x00"+id)
+	if id := core.Str(h.data["tool_use_id"]); id != "" {
+		key = "hook:question:" + core.Digest(h.session+"\x00"+id)
 	}
 	if err := h.notice("question", key, body); err != nil {
 		fmt.Fprintln(os.Stderr, "Question could not be saved in the inbox:", clean(err.Error()))
@@ -242,19 +242,21 @@ func (h workerHook) question(inboxCLI string) int {
 }
 
 func (h workerHook) foreground() []string {
-	input := object(h.data["tool_input"])
-	if h.data["tool_name"] != "Bash" || truth(input["run_in_background"]) {
+	input := core.Obj(h.data["tool_input"])
+	if h.data["tool_name"] != "Bash" || core.Truth(input["run_in_background"]) {
 		return nil
 	}
-	return shell.Foreground(str(input["command"]))
+	return shell.Foreground(core.Str(input["command"]))
 }
-func trusted(name string) bool { return name == executable() || name == Resolve(executable()) }
+func trusted(name string) bool {
+	return name == core.Executable() || name == core.RealPath(core.Executable())
+}
 func (h workerHook) handleCommand() bool {
 	argv := h.foreground()
 	if len(argv) == 0 {
 		return false
 	}
-	if len(argv) < 4 || !trusted(argv[0]) || argv[1] != "inbox" || argv[2] != Resolve(h.dir) {
+	if len(argv) < 4 || !trusted(argv[0]) || argv[1] != "inbox" || argv[2] != core.RealPath(h.dir) {
 		return false
 	}
 	if _, ok := Inbox.Child(argv[3]); !ok {
@@ -265,7 +267,7 @@ func (h workerHook) handleCommand() bool {
 		fmt.Fprintln(os.Stderr, "Harness inbox command has invalid options.")
 		return true
 	}
-	v, err := executeInbox(Resolve(h.dir), argv[3], caller{side: "worker", session: h.session}, o)
+	v, err := executeInbox(core.RealPath(h.dir), argv[3], caller{side: "worker", session: h.session}, o)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Harness inbox error:", clean(err.Error()))
 	} else {
@@ -293,8 +295,8 @@ func pastedPrompt(prompt string) string {
 // A pane can outlive the conversation that inherited its environment. Bind
 // only the session that received this assignment, or a verified resume.
 func (h workerHook) bindSession(resume bool) bool {
-	prompt := pastedPrompt(str(h.data["prompt"]))
-	source := str(h.data["source"])
+	prompt := pastedPrompt(core.Str(h.data["prompt"]))
+	source := core.Str(h.data["source"])
 	if h.session == "" {
 		return false
 	}
@@ -310,25 +312,25 @@ func (h workerHook) bindSession(resume bool) bool {
 		return false
 	}
 	defer guard.Close()
-	s, err := status(h.dir)
+	s, err := Status(h.dir)
 	if err != nil || Terminal(s["state"]) || !h.matches(s) || assertWorker(s) != nil {
 		return false
 	}
-	w, b, request := object(s["worker"]), object(s["worker_session"]), object(s["followup_request"])
-	assignment := str(w["assignment_id"])
+	w, b, request := core.Obj(s["worker"]), core.Obj(s["worker_session"]), core.Obj(s["followup_request"])
+	assignment := core.Str(w["assignment_id"])
 	if assignment == "" {
 		return false
 	}
-	binding := obj{"assignment_id": assignment, "session_id": h.session, "bound_at": core.Timestamp()}
-	fields := obj{"assignment_id": assignment, "session_id": h.session}
+	binding := object{"assignment_id": assignment, "session_id": h.session, "bound_at": core.Timestamp()}
+	fields := object{"assignment_id": assignment, "session_id": h.session}
 	kind := "worker.session_bound"
 	if resume {
 		previous := b["session_id"]
-		if w["pane_id"] != h.pane || b["assignment_id"] != assignment || !truth(previous) || previous == h.session {
+		if w["pane_id"] != h.pane || b["assignment_id"] != assignment || !core.Truth(previous) || previous == h.session {
 			return false
 		}
-		if truth(request) {
-			if request["outcome"] != "received" || request["receipt_session"] != str(previous) {
+		if core.Truth(request) {
+			if request["outcome"] != "received" || request["receipt_session"] != core.Str(previous) {
 				return false
 			}
 			request["session_id"], request["receipt_session"], request["previous_session_id"] = h.session, h.session, previous
@@ -340,8 +342,8 @@ func (h workerHook) bindSession(resume bool) bool {
 		if !strings.Contains(prompt, assignment) {
 			return false
 		}
-		if truth(request) {
-			if request["delivery"] == "inbox" || !strings.Contains(prompt, "Request "+str(request["token"])+".") || request["session_id"] != h.session || !bound(s, h.session) || truth(request["receipt_session"]) {
+		if core.Truth(request) {
+			if request["delivery"] == "inbox" || !strings.Contains(prompt, "Request "+core.Str(request["token"])+".") || request["session_id"] != h.session || !bound(s, h.session) || core.Truth(request["receipt_session"]) {
 				return false
 			}
 			request["receipt_session"], request["received_at"], request["outcome"] = h.session, core.Timestamp(), "received"

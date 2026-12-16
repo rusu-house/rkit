@@ -16,9 +16,9 @@ func thread(path, name, cwd string, a args.Args) (object, error) {
 		return nil, errors.New("--seat requires a number")
 	}
 	if t, e := core.Object(path); e == nil {
-		id := str(t["session"])
-		s, e := os.Stat(str(t["cwd"]))
-		kind := str(t["kind"])
+		id := core.Str(t["session"])
+		s, e := os.Stat(core.Str(t["cwd"]))
+		kind := core.Str(t["kind"])
 		resumable := Reopen(kind, id) != ""
 		if e != nil || !s.IsDir() || config.Require(kind) != nil || (resumable && (len(id) > 64 || !slug.MatchString(id))) {
 			return nil, fmt.Errorf("Cannot read advisor thread '%s'. Choose another --thread.", name)
@@ -50,7 +50,7 @@ func record(path string, t object, question, reply string) error {
 			effort = "default"
 		}
 		text = fmt.Sprintf("# Advisor thread %s\n\n- advisor: %s / %s (effort %s)\n", t["name"], t["kind"], t["model"], effort)
-		if cmd := Reopen(str(t["kind"]), str(t["session"])); cmd != "" {
+		if cmd := Reopen(core.Str(t["kind"]), core.Str(t["session"])); cmd != "" {
 			text += fmt.Sprintf("- reopen: \x60%s\x60\n", cmd)
 		}
 	}

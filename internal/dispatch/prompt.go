@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"rkit/internal/config"
 	"rkit/internal/core"
+	"rkit/internal/run"
 	"rkit/internal/shell"
 	"strings"
 )
@@ -25,10 +26,10 @@ func quotedExe() (string, error) {
 }
 
 func history(dir string) string {
-	s, _ := status(dir)
+	s, _ := run.Status(dir)
 	var attempts []object
-	for _, v := range array(s["attempts"]) {
-		if a := obj(v); a != nil {
+	for _, v := range core.Array(s["attempts"]) {
+		if a := core.Obj(v); a != nil {
 			attempts = append(attempts, a)
 		}
 	}
@@ -42,20 +43,20 @@ func history(dir string) string {
 		attempts = attempts[n:]
 	}
 	for _, a := range attempts {
-		w := obj(a["worker"])
+		w := core.Obj(a["worker"])
 		var labels []string
 		for _, key := range []string{"kind", "model", "role"} {
-			if value := str(w[key]); value != "" {
+			if value := core.Str(w[key]); value != "" {
 				labels = append(labels, value)
 			}
 		}
 		who := fallback(strings.Join(labels, "/"), fallback(a["actor"], "不明"))
-		summary := fallback(strings.TrimRight(str(a["summary"]), ".。"), "要約の記録なし")
-		fmt.Fprintf(&out, "- %s 回目の試行（%s）は %s で終わった: %s。", compact(a["attempt"]), who, str(a["state"]), summary)
-		if next := str(a["next_action"]); next != "" {
+		summary := fallback(strings.TrimRight(core.Str(a["summary"]), ".。"), "要約の記録なし")
+		fmt.Fprintf(&out, "- %s 回目の試行（%s）は %s で終わった: %s。", core.Compact(a["attempt"]), who, core.Str(a["state"]), summary)
+		if next := core.Str(a["next_action"]); next != "" {
 			fmt.Fprintf(&out, " 記録された次の対応: %s。", strings.TrimRight(next, ".。"))
 		}
-		if report := str(a["report"]); report != "" {
+		if report := core.Str(a["report"]); report != "" {
 			fmt.Fprintf(&out, " 報告: %s", report)
 			if data, err := os.ReadFile(report); err == nil {
 				var fields []string
@@ -76,10 +77,10 @@ func history(dir string) string {
 }
 
 func roleOf(w, meta object) string {
-	if str(w["role"]) == "" && meta["kind"] == "github-ci" {
+	if core.Str(w["role"]) == "" && meta["kind"] == "github-ci" {
 		return "ci-manager"
 	}
-	return str(w["role"])
+	return core.Str(w["role"])
 }
 func instructions(file string) (string, error) {
 	data, err := os.ReadFile(filepath.Join(assetRoot(), "shared/agents", file))
@@ -94,12 +95,12 @@ func assignmentPrompt(dir string, w, current object, role string) (string, error
 	if err != nil {
 		return "", err
 	}
-	template := fallback(w["brief"], str(current["brief"]))
+	template := fallback(w["brief"], core.Str(current["brief"]))
 	if template == "" {
 		registry, _ := core.Object(filepath.Join(assetRoot(), config.Registry))
-		template = fallback(obj(obj(registry["roles"])[role])["brief"], defaultBrief)
+		template = fallback(core.Obj(core.Obj(registry["roles"])[role])["brief"], defaultBrief)
 	}
-	assignment := str(w["assignment_id"])
+	assignment := core.Str(w["assignment_id"])
 	body := template
 	for _, pair := range [][2]string{{"{assignment_id}", assignment}, {"{run_json}", filepath.Join(dir, "run.json")}, {"{status_json}", filepath.Join(dir, "status.json")}, {"{run_dir}", dir}, {"{hooks_dir}", filepath.Join(assetRoot(), "claude/hooks")}} {
 		body = strings.ReplaceAll(body, pair[0], pair[1])
@@ -109,7 +110,7 @@ func assignmentPrompt(dir string, w, current object, role string) (string, error
 	}
 	guide := ""
 	if role == "ci-manager" {
-		if build := hosts[str(w["kind"])].ciPrompt; build != nil {
+		if build := hosts[core.Str(w["kind"])].ciPrompt; build != nil {
 			note, err := build()
 			if err != nil {
 				return "", err
@@ -122,7 +123,7 @@ func assignmentPrompt(dir string, w, current object, role string) (string, error
 	if w["private_review_copy"] == true {
 		body += "\nこのレビュー専用のチェックアウトでは、手元でテストを実行し、一時的なテストの出力を作ってよい。レビュー対象のソースは変更しない。"
 	}
-	if hosts[str(w["kind"])].reviewerPrompt && role == "reviewer" && str(w["settings"]) == "" {
+	if hosts[core.Str(w["kind"])].reviewerPrompt && role == "reviewer" && core.Str(w["settings"]) == "" {
 		note, err := instructions("code-reviewer.md")
 		if err != nil {
 			return "", err

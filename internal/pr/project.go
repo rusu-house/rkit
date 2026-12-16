@@ -1,10 +1,12 @@
 package pr
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
 	"regexp"
 	"rkit/internal/agent"
+	"rkit/internal/core"
 	"strings"
 
 	"rkit/internal/run"
@@ -17,8 +19,8 @@ type project struct {
 
 func commonDir(path string) string {
 	if stat, err := os.Stat(path); err == nil && stat.IsDir() {
-		if dir := git(path, "rev-parse", "--path-format=absolute", "--git-common-dir"); dir != "" {
-			return run.Resolve(dir)
+		if dir := core.Git(path, "rev-parse", "--path-format=absolute", "--git-common-dir"); dir != "" {
+			return core.RealPath(dir)
 		}
 	}
 	return ""
@@ -28,15 +30,15 @@ var githubRemote = regexp.MustCompile(`^(?:https?://|ssh://)?(?:git@)?github\.co
 
 func currentProject() project {
 	cwd, _ := os.Getwd()
-	path := run.Resolve(fallback(agent.ProjectDir(), cwd))
-	top := git(path, "rev-parse", "--show-toplevel")
-	remote := git(path, "remote", "get-url", "origin")
+	path := core.RealPath(cmp.Or(agent.ProjectDir(), cwd))
+	top := core.Git(path, "rev-parse", "--show-toplevel")
+	remote := core.Git(path, "remote", "get-url", "origin")
 	p := project{root: path}
 	if match := githubRemote.FindStringSubmatch(remote); match != nil {
 		p.key = run.RepoKey(match[1], match[2])
 	}
 	if top != "" {
-		p.root = run.Resolve(top)
+		p.root = core.RealPath(top)
 		p.common = commonDir(path)
 	}
 	p.cache = map[string]string{path: p.common}
@@ -51,7 +53,7 @@ func (p project) origin(dir string) bool {
 // stored under the repository's origin key.
 func (p project) sameRepo(dir, cwd string) bool {
 	if cwd != "" && p.common != "" {
-		path := run.Resolve(cwd)
+		path := core.RealPath(cwd)
 		if _, ok := p.cache[path]; !ok {
 			p.cache[path] = commonDir(path)
 		}
@@ -64,7 +66,7 @@ func (p project) sameRepo(dir, cwd string) bool {
 
 func (p project) owns(dir, cwd string) bool {
 	if cwd != "" {
-		rel, err := filepath.Rel(p.root, run.Resolve(cwd))
+		rel, err := filepath.Rel(p.root, core.RealPath(cwd))
 		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			return true
 		}

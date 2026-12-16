@@ -2,6 +2,7 @@ package install
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,17 +22,17 @@ import (
 const defaultLearnings = "~/.claude/learnings"
 
 func claudeHome(home string) string {
-	return fallback(os.Getenv("CLAUDE_HOME"), fallback(os.Getenv("CLAUDE_CONFIG_DIR"), filepath.Join(home, ".claude")))
+	return cmp.Or(os.Getenv("CLAUDE_HOME"), cmp.Or(os.Getenv("CLAUDE_CONFIG_DIR"), filepath.Join(home, ".claude")))
 }
 func hookManifest(b []byte, binary string) ([]byte, error) {
 	v, err := core.DecodeJSON(b)
 	if err != nil {
 		return nil, err
 	}
-	for _, groups := range obj(obj(v)["hooks"]) {
-		for _, group := range array(groups) {
-			for _, h := range array(obj(group)["hooks"]) {
-				obj(h)["command"] = withBinary(str(obj(h)["command"]), binary)
+	for _, groups := range core.Obj(core.Obj(v)["hooks"]) {
+		for _, group := range core.Array(groups) {
+			for _, h := range core.Array(core.Obj(group)["hooks"]) {
+				core.Obj(h)["command"] = withBinary(core.Str(core.Obj(h)["command"]), binary)
 			}
 		}
 	}
@@ -48,7 +49,7 @@ func restoreFile(p *plan, path string, before any) error {
 		p.remove(path)
 		return p.err
 	}
-	if array(before) == nil {
+	if core.Array(before) == nil {
 		return errors.New("invalid file baseline")
 	}
 	data, err := json.Marshal(before)
@@ -118,7 +119,7 @@ func (req installation) claudeFiles(p *plan, dir string) error {
 			}
 			delete(originals, relative)
 			path := filepath.Join(dir, relative)
-			if !regular(path) {
+			if !core.IsFile(path) {
 				continue
 			}
 			current, err := old(path)
@@ -162,14 +163,14 @@ func personal(current, installed, original any, hadOriginal bool) (any, bool) {
 	if reflect.DeepEqual(current, installed) {
 		return original, hadOriginal
 	}
-	if obj(current) != nil && obj(installed) != nil {
-		result := maps.Clone(obj(current))
-		for key, value := range obj(current) {
-			managed, ok := obj(installed)[key]
+	if core.Obj(current) != nil && core.Obj(installed) != nil {
+		result := maps.Clone(core.Obj(current))
+		for key, value := range core.Obj(current) {
+			managed, ok := core.Obj(installed)[key]
 			if !ok {
 				continue
 			}
-			before, present := obj(original)[key]
+			before, present := core.Obj(original)[key]
 			if own, keep := personal(value, managed, before, present); keep {
 				result[key] = own
 			} else {
@@ -178,10 +179,10 @@ func personal(current, installed, original any, hadOriginal bool) (any, bool) {
 		}
 		return result, true
 	}
-	if array(current) != nil && array(installed) != nil {
+	if core.Array(current) != nil && core.Array(installed) != nil {
 		kept := []any{}
-		for _, value := range array(current) {
-			if !contains(array(installed), value) || contains(array(original), value) {
+		for _, value := range core.Array(current) {
+			if !contains(core.Array(installed), value) || contains(core.Array(original), value) {
 				kept = append(kept, value)
 			}
 		}
@@ -190,11 +191,11 @@ func personal(current, installed, original any, hadOriginal bool) (any, bool) {
 	return current, true
 }
 func merge(base, user any) any {
-	if obj(base) == nil || obj(user) == nil {
+	if core.Obj(base) == nil || core.Obj(user) == nil {
 		return user
 	}
-	out := maps.Clone(obj(base))
-	for key, value := range obj(user) {
+	out := maps.Clone(core.Obj(base))
+	for key, value := range core.Obj(user) {
 		out[key] = merge(out[key], value)
 	}
 	return out
@@ -228,16 +229,16 @@ func (req installation) claude(p *plan) error {
 	original := prefs
 	if hasInstalled {
 		value, _ := personal(prefs, installed, before, true)
-		original = obj(value)
+		original = core.Obj(value)
 		if original == nil {
 			return errors.New("invalid settings baseline")
 		}
 	}
-	withheld := array(baseline["withheld"])
+	withheld := core.Array(baseline["withheld"])
 	if withheld == nil {
 		withheld = []any{}
 	}
-	perms := obj(original["permissions"])
+	perms := core.Obj(original["permissions"])
 	if req.remove {
 		if !exists(record) {
 			return nil
@@ -247,7 +248,7 @@ func (req installation) claude(p *plan) error {
 				perms = object{}
 				original["permissions"] = perms
 			}
-			deny := array(perms["deny"])
+			deny := core.Array(perms["deny"])
 			if deny == nil && perms["deny"] != nil {
 				return invalidPermissions
 			}
@@ -263,10 +264,10 @@ func (req installation) claude(p *plan) error {
 		p.remove(record)
 		return p.err
 	}
-	if hasInstalled && array(perms["deny"]) != nil {
+	if hasInstalled && core.Array(perms["deny"]) != nil {
 		kept := []any{}
-		for _, rule := range array(perms["deny"]) {
-			if slices.Contains(movedToGuard, str(rule)) && !contains(array(baseline["moved"]), rule) {
+		for _, rule := range core.Array(perms["deny"]) {
+			if slices.Contains(movedToGuard, core.Str(rule)) && !contains(core.Array(baseline["moved"]), rule) {
 				if !contains(withheld, rule) {
 					withheld = append(withheld, rule)
 				}
@@ -280,31 +281,31 @@ func (req installation) claude(p *plan) error {
 	if err != nil {
 		return err
 	}
-	defaults := obj(v)
-	line := obj(defaults["statusLine"])
-	line["command"] = withBinary(str(line["command"]), req.binary)
+	defaults := core.Obj(v)
+	line := core.Obj(defaults["statusLine"])
+	line["command"] = withBinary(core.Str(line["command"]), req.binary)
 	source := maps.Clone(original)
-	if status := obj(source["statusLine"]); status["command"] == "$HOME/.claude/statusline.sh" {
+	if status := core.Obj(source["statusLine"]); status["command"] == "$HOME/.claude/statusline.sh" {
 		status = maps.Clone(status)
 		status["command"] = line["command"]
 		source["statusLine"] = status
 	}
-	settings := obj(merge(defaults, source))
-	permissions := obj(settings["permissions"])
+	settings := core.Obj(merge(defaults, source))
+	permissions := core.Obj(settings["permissions"])
 	if permissions == nil {
 		return invalidPermissions
 	}
 	for _, key := range []string{"ask", "allow", "deny"} {
 		rules := map[string]bool{}
 		for _, from := range []object{defaults, source} {
-			items, ok := obj(from["permissions"])[key]
+			items, ok := core.Obj(from["permissions"])[key]
 			if !ok {
 				continue
 			}
-			if array(items) == nil {
+			if core.Array(items) == nil {
 				return invalidPermissions
 			}
-			for _, rule := range array(items) {
+			for _, rule := range core.Array(items) {
 				s, ok := rule.(string)
 				if !ok {
 					return errors.New("invalid permissions rule")
@@ -312,7 +313,7 @@ func (req installation) claude(p *plan) error {
 				rules[s] = true
 			}
 		}
-		permissions[key] = keys(rules)
+		permissions[key] = core.SortedKeys(rules)
 	}
 	existed, ok := baseline["existed"].(bool)
 	if !ok {
@@ -358,10 +359,10 @@ func preparePlugin(home, share, version string) (func() error, error) {
 			return nil, err
 		}
 		value, err := core.DecodeJSON(b)
-		if err != nil || array(value) == nil {
+		if err != nil || core.Array(value) == nil {
 			return nil, errors.New(message)
 		}
-		return array(value), nil
+		return core.Array(value), nil
 	}
 	markets, err := list("Cannot list Claude Code marketplaces", "marketplace", "list", "--json")
 	if err != nil {
@@ -369,11 +370,11 @@ func preparePlugin(home, share, version string) (func() error, error) {
 	}
 	registered := false
 	for _, entry := range markets {
-		m := obj(entry)
+		m := core.Obj(entry)
 		if m["name"] != "rkit" {
 			continue
 		}
-		actual, err := filepath.EvalSymlinks(str(m["path"]))
+		actual, err := filepath.EvalSymlinks(core.Str(m["path"]))
 		if m["source"] != "directory" || err != nil || actual != root {
 			return nil, fmt.Errorf("Check the rkit marketplace. Expected the local directory %s", root)
 		}
@@ -384,7 +385,7 @@ func preparePlugin(home, share, version string) (func() error, error) {
 		if err != nil {
 			return err
 		}
-		if obj(data)["version"] != version {
+		if core.Obj(data)["version"] != version {
 			return errors.New("Bundled Claude plugin version differs from the CLI")
 		}
 		plugins, err := list("Cannot list Claude Code plugins", "list", "--json")
@@ -399,7 +400,7 @@ func preparePlugin(home, share, version string) (func() error, error) {
 		const id = "rkit@rkit"
 		action := "install"
 		for _, item := range plugins {
-			record := obj(item)
+			record := core.Obj(item)
 			if record["id"] == id && record["scope"] == "user" {
 				if record["version"] == version {
 					return nil

@@ -4,33 +4,33 @@ import "testing"
 
 func TestMeasuredTotals(t *testing.T) {
 	var a taskTotals
-	a.add(obj{"state": "completed", "interventions": 0, "outcome": "correct", "cost_usd": 2})
-	a.add(obj{"state": "completed", "interventions": 1, "outcome": "incorrect", "cost_usd": 1})
-	a.add(obj{"state": "failed", "cost_usd": 1})
+	a.add(object{"state": "completed", "interventions": 0, "outcome": "correct", "cost_usd": 2})
+	a.add(object{"state": "completed", "interventions": 1, "outcome": "incorrect", "cost_usd": 1})
+	a.add(object{"state": "failed", "cost_usd": 1})
 	if a.report()["usd_per_success"] != 4.0 || a.unattended.n != 2 || a.unattended.yes != 1 || a.falseDone.n != 2 || a.falseDone.yes != 1 {
 		t.Fatal(a)
 	}
-	a.add(obj{"state": "completed", "interventions": 0})
+	a.add(object{"state": "completed", "interventions": 0})
 	if a.report()["usd_per_success"] != nil || a.correct.n != 3 || a.unattended.n != 2 {
 		t.Fatal(a)
 	}
-	if measuredTask(obj{"kind": "task", "trigger": obj{"type": "delivery.checks"}}) {
+	if measuredTask(object{"kind": "task", "trigger": object{"type": "delivery.checks"}}) {
 		t.Fatal("double counted verification")
 	}
 }
 func TestNativeTotals(t *testing.T) {
-	a := obj{"type": "native.usage", "tokens": 11, "cost_usd": 0.5}
-	b := obj{"type": "native.usage", "tokens": 3}
-	m := measure(nil, nil, []obj{a, b})
+	a := object{"type": "native.usage", "tokens": 11, "cost_usd": 0.5}
+	b := object{"type": "native.usage", "tokens": 3}
+	m := measure(nil, nil, []object{a, b})
 	if m["native_tokens"] != int64(14) || m["native_cost_usd"] != nil || m["tokens"] != nil {
 		t.Fatal(m)
 	}
 }
 
 func TestMixedChecks(t *testing.T) {
-	r := obj{"kind": "task", "objective": "Verify 0123456789012345678901234567890123456789", "trigger": obj{"type": "task"}, "original": "before", "checks": []any{"test"}, "proofs": obj{"test": "regression"}}
-	last := obj{"state": "passed", "fingerprint": "after", "attempt": 0, "exit_code": 0}
-	s := obj{"state": "completed", "verification": obj{"test": last}}
+	r := object{"kind": "task", "objective": "Verify 0123456789012345678901234567890123456789", "trigger": object{"type": "task"}, "original": "before", "checks": []any{"test"}, "proofs": object{"test": "regression"}}
+	last := object{"state": "passed", "fingerprint": "after", "attempt": 0, "exit_code": 0}
+	s := object{"state": "completed", "verification": object{"test": last}}
 	r["trigger"] = "manual"
 	if !measuredTask(r) || currentPass(r, s, "test", "after") {
 		t.Fatal("ordinary success reused")
@@ -38,7 +38,7 @@ func TestMixedChecks(t *testing.T) {
 	if _, missing := checkReport(r, s, "after"); len(missing) != 1 {
 		t.Fatal(missing)
 	}
-	s["baselines"] = obj{"test": obj{"fingerprint": "before", "exit_code": 1}}
+	s["baselines"] = object{"test": object{"fingerprint": "before", "exit_code": 1}}
 	if currentPass(r, s, "test", "after") {
 		t.Fatal("success despite baseline")
 	}
@@ -47,21 +47,21 @@ func TestMixedChecks(t *testing.T) {
 	if !currentPass(r, s, "test", "after") {
 		t.Fatal("expected valid comparison")
 	}
-	log := []obj{{"type": "session.check", "command": "advisory", "result": obj{"state": "failed"}}, {"type": "session.check", "command": "test", "result": last}}
+	log := []object{{"type": "session.check", "command": "advisory", "result": object{"state": "failed"}}, {"type": "session.check", "command": "test", "result": last}}
 	if measure(r, s, log)["recovered"] != nil {
 		t.Fatal("unrelated failure counted as recovery")
 	}
-	log = append(log, obj{"type": "session.check", "command": "advisory", "result": obj{"state": "failed", "retry": true}}, obj{"type": "session.check", "command": "advisory", "result": obj{"state": "passed"}})
+	log = append(log, object{"type": "session.check", "command": "advisory", "result": object{"state": "failed", "retry": true}}, object{"type": "session.check", "command": "advisory", "result": object{"state": "passed"}})
 	if measure(r, s, log)["recovered"] != true {
 		t.Fatal("later success ignored")
 	}
 }
 
 func TestUnidentifiedProbe(t *testing.T) {
-	r, s := obj{}, obj{}
+	r, s := object{}, object{}
 	t.Setenv("PATH", t.TempDir())
 	for _, group := range []string{"verification", "baselines"} {
-		s[group] = obj{"check-fix": obj{"exit_code": 0}}
+		s[group] = object{"check-fix": object{"exit_code": 0}}
 		for _, path := range []string{"/bin/check-fix", "./link"} {
 			if !sameProbe(r, s, "check-fix", []string{path}, "other") {
 				t.Fatal(group, path)
@@ -70,7 +70,7 @@ func TestUnidentifiedProbe(t *testing.T) {
 		if sameProbe(r, s, "check-fix", []string{"oracle", "other"}, "other") {
 			t.Fatal("different args")
 		}
-		s[group] = obj{"check-fix": obj{"launched": false, "program": "", "state": "failed", "exit_code": -1}}
+		s[group] = object{"check-fix": object{"launched": false, "program": "", "state": "failed", "exit_code": -1}}
 		if sameProbe(r, s, "check-fix", []string{"./independent-test"}, "other") {
 			t.Fatal("unavailable check")
 		}
@@ -79,18 +79,18 @@ func TestUnidentifiedProbe(t *testing.T) {
 }
 
 func TestAuditAfterRetries(t *testing.T) {
-	s := obj{"verification": obj{"probe": obj{"launched": false}}}
-	rememberProbe(s, "probe", obj{"program": "first"})
-	rememberProbe(s, "probe", obj{"program": "second"})
-	rememberProbe(s, "probe", obj{"launched": false})
+	s := object{"verification": object{"probe": object{"launched": false}}}
+	rememberProbe(s, "probe", object{"program": "first"})
+	rememberProbe(s, "probe", object{"program": "second"})
+	rememberProbe(s, "probe", object{"launched": false})
 	t.Setenv("PATH", t.TempDir())
 	for _, id := range []string{"first", "second", "third"} {
-		if sameProbe(obj{}, s, "probe", []string{"./oracle"}, id) != (id != "third") {
+		if sameProbe(object{}, s, "probe", []string{"./oracle"}, id) != (id != "third") {
 			t.Fatal(id)
 		}
 	}
-	rememberProbe(s, "probe", obj{"exit_code": 0})
-	if !sameProbe(obj{}, s, "probe", []string{"./oracle"}, "third") {
+	rememberProbe(s, "probe", object{"exit_code": 0})
+	if !sameProbe(object{}, s, "probe", []string{"./oracle"}, "third") {
 		t.Fatal("unknown program")
 	}
 }

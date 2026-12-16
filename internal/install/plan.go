@@ -20,23 +20,6 @@ import (
 
 type object = map[string]any
 
-func obj(v any) object  { x, _ := v.(object); return x }
-func array(v any) []any { x, _ := v.([]any); return x }
-func str(v any) string  { x, _ := v.(string); return x }
-func keys[T any](m map[string]T) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	slices.Sort(out)
-	return out
-}
-func fallback(value, def string) string {
-	if value != "" {
-		return value
-	}
-	return def
-}
 func check(path string) error {
 	for {
 		info, err := os.Lstat(path)
@@ -55,8 +38,7 @@ func check(path string) error {
 		path = parent
 	}
 }
-func exists(path string) bool  { _, err := os.Stat(path); return err == nil }
-func regular(path string) bool { fi, err := os.Stat(path); return err == nil && fi.Mode().IsRegular() }
+func exists(path string) bool { _, err := os.Stat(path); return err == nil }
 func old(path string) (string, error) {
 	if err := check(path); err != nil {
 		return "", err
@@ -81,10 +63,10 @@ func readObject(path string) (object, error) {
 	if err != nil {
 		return nil, err
 	}
-	if obj(v) == nil {
+	if core.Obj(v) == nil {
 		return nil, fmt.Errorf("Config must be a JSON object: %s", path)
 	}
-	return obj(v), nil
+	return core.Obj(v), nil
 }
 func stamp() string {
 	return strings.Replace(time.Now().UTC().Format("20060102-150405.000000000"), ".", "-", 1)
@@ -172,7 +154,7 @@ func (p *plan) remove(path string) {
 		return
 	}
 	if exists(path) {
-		if !regular(path) {
+		if !core.IsFile(path) {
 			p.err = fmt.Errorf("Not a regular file: %s", path)
 			return
 		}

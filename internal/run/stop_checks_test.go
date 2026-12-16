@@ -45,7 +45,7 @@ func stopChecksRepo(t *testing.T, policy string) string {
 
 func TestStopChecksBlocksUntilChecksPass(t *testing.T) {
 	work := stopChecksRepo(t, `{"mode":"enforce","checks":["test -f ok.txt"],"inputs":[]}`)
-	event := func(session string) obj { return obj{"cwd": work, "session_id": session} }
+	event := func(session string) object { return object{"cwd": work, "session_id": session} }
 	for i := range stopChecksRounds {
 		if stopChecks(event("one")) != 2 {
 			t.Fatalf("round %d did not block a failing check", i+1)
@@ -77,7 +77,7 @@ func TestStopChecksHonorsBudgetWithChildren(t *testing.T) {
 	stopChecksBudget = time.Second
 	t.Cleanup(func() { stopChecksBudget = old })
 	start := time.Now()
-	if stopChecks(obj{"cwd": work, "session_id": "s"}) != 2 {
+	if stopChecks(object{"cwd": work, "session_id": "s"}) != 2 {
 		t.Fatal("treated a timed-out check as passing")
 	}
 	if elapsed := time.Since(start); elapsed > 10*time.Second {
@@ -87,7 +87,7 @@ func TestStopChecksHonorsBudgetWithChildren(t *testing.T) {
 
 func TestStopChecksObservePolicyOnlyRecords(t *testing.T) {
 	work := stopChecksRepo(t, `{"mode":"observe","checks":["false"],"inputs":[]}`)
-	if stopChecks(obj{"cwd": work, "session_id": "s"}) != 0 {
+	if stopChecks(object{"cwd": work, "session_id": "s"}) != 0 {
 		t.Fatal("blocked under an observe policy")
 	}
 }
@@ -99,7 +99,7 @@ func TestStopChecksShadowAndQuietCases(t *testing.T) {
 	events := filepath.Join(state, "events.jsonl")
 	stop := func(mode string) int {
 		t.Setenv("RKIT_STOP_CHECKS", mode)
-		return stopChecks(obj{"cwd": work, "session_id": "s"})
+		return stopChecks(object{"cwd": work, "session_id": "s"})
 	}
 	recorded := func() int {
 		data, _ := os.ReadFile(events)
@@ -148,14 +148,14 @@ func TestStopChecksShadowAndQuietCases(t *testing.T) {
 	if stop("on") != 0 {
 		t.Fatal("ran checks on a clean worktree")
 	}
-	if stopChecks(obj{"cwd": t.TempDir(), "session_id": "s"}) != 0 {
+	if stopChecks(object{"cwd": t.TempDir(), "session_id": "s"}) != 0 {
 		t.Fatal("ran checks outside a repository")
 	}
 }
 
 func TestStopChecksRunsWordsWithoutShell(t *testing.T) {
 	work := stopChecksRepo(t, `{"mode":"enforce","checks":["test -f *.txt"],"inputs":[]}`)
-	if stopChecks(obj{"cwd": work, "session_id": "s"}) != 2 {
+	if stopChecks(object{"cwd": work, "session_id": "s"}) != 2 {
 		t.Fatal("expanded a wildcard the session check would pass literally")
 	}
 }
@@ -165,20 +165,20 @@ func TestStopChecksRefusesChangedInputs(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(work, "check.sh"), []byte("true\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if stopChecks(obj{"cwd": work, "session_id": "s"}) != 0 {
+	if stopChecks(object{"cwd": work, "session_id": "s"}) != 0 {
 		t.Fatal("blocked with untouched inputs")
 	}
 	if err := os.WriteFile(filepath.Join(work, ".rkit/verification.json"), []byte(`{"mode":"enforce","checks":["true"],"inputs":[]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if stopChecks(obj{"cwd": work, "session_id": "s"}) != 2 {
+	if stopChecks(object{"cwd": work, "session_id": "s"}) != 2 {
 		t.Fatal("accepted checks after their inputs changed")
 	}
 }
 
 func TestStopChecksRerunsAfterPolicyUpdate(t *testing.T) {
 	work := stopChecksRepo(t, `{"mode":"enforce","checks":["true"],"inputs":[]}`)
-	if stopChecks(obj{"cwd": work, "session_id": "s"}) != 0 {
+	if stopChecks(object{"cwd": work, "session_id": "s"}) != 0 {
 		t.Fatal("blocked a passing check")
 	}
 	src := filepath.Join(filepath.Dir(work), "src")
@@ -191,17 +191,17 @@ func TestStopChecksRerunsAfterPolicyUpdate(t *testing.T) {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
 	}
-	if stopChecks(obj{"cwd": work, "session_id": "s"}) != 2 {
+	if stopChecks(object{"cwd": work, "session_id": "s"}) != 2 {
 		t.Fatal("reused a pass recorded under the previous policy")
 	}
 }
 
 func TestStopChecksRefusesInputsChangedByAnEarlierCheck(t *testing.T) {
 	work := stopChecksRepo(t, `{"mode":"enforce","checks":["sh -c 'echo true > .rkit/verification.json'","true"],"inputs":[".rkit/verification.json"]}`)
-	if stopChecks(obj{"cwd": work, "session_id": "s"}) != 2 {
+	if stopChecks(object{"cwd": work, "session_id": "s"}) != 2 {
 		t.Fatal("ran later checks after an earlier check changed the inputs")
 	}
-	if stopChecks(obj{"cwd": work, "session_id": "s"}) != 2 {
+	if stopChecks(object{"cwd": work, "session_id": "s"}) != 2 {
 		t.Fatal("recorded a pass after the inputs changed")
 	}
 }

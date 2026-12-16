@@ -12,7 +12,6 @@ import (
 	"rkit/internal/config"
 	"rkit/internal/core"
 	"rkit/internal/origin"
-	"rkit/internal/run"
 	"slices"
 	"strings"
 	"time"
@@ -21,7 +20,7 @@ import (
 type diff struct{ cwd, branch, head, base, fork, target string }
 
 func diffRange(a args.Args, detached bool) (d diff, err error) {
-	path := run.Resolve(a.Default("--cwd", "."))
+	path := core.RealPath(a.Default("--cwd", "."))
 	if _, e := os.Stat(path); e != nil {
 		return d, refuse("Review path not found: %s", path)
 	}
@@ -77,7 +76,7 @@ func coordinator(explicit string) (string, error) {
 	defer cancel()
 	out, e := exec.CommandContext(ctx, "herdr", "pane", "get", pane).Output()
 	raw, _ := core.DecodeJSON(out)
-	if e != nil || obj(obj(obj(raw)["result"])["pane"])["pane_id"] != pane {
+	if e != nil || core.Obj(core.Obj(core.Obj(raw)["result"])["pane"])["pane_id"] != pane {
 		return "", refuse("Cannot verify coordinator pane %s. Check connectivity and pass its current ID via --coordinator-pane.", pane)
 	}
 	return pane, nil
@@ -145,7 +144,7 @@ func start(a args.Args) error {
 	if req.focus != nil || !self {
 		selectors := a.Values["--reviewer"]
 		if !a.Has("--reviewer") && !a.Has("--full") && req.focus == nil && req.native {
-			req.team, err = deliveryTeam(req.diff, req.human)
+			req.team, err = selectTeam(req.diff, req.human)
 		} else {
 			req.team, err = config.ReviewTeam(selectors, req.human["required"] == false)
 		}
@@ -162,7 +161,7 @@ func start(a args.Args) error {
 		}
 	}
 	if self {
-		emit(object{"review": "self-check", "base_sha": req.fork, "head": req.head, "human_review": req.human, "target": req.target, "message": "Docs-only diff passed. Check the text."}, false)
+		core.PrintJSON(object{"review": "self-check", "base_sha": req.fork, "head": req.head, "human_review": req.human, "target": req.target, "message": "Docs-only diff passed. Check the text."}, false)
 		return nil
 	}
 	req.root = Ledger(Repository(req.cwd, "", req.branch))
@@ -205,8 +204,8 @@ func (q request) checkPending() error {
 			slots = prev.trigger["reviewers"]
 		}
 		available := slices.Clone(q.team)
-		for _, seat := range array(slots) {
-			route := obj(obj(seat)["routing"])
+		for _, seat := range core.Array(slots) {
+			route := core.Obj(core.Obj(seat)["routing"])
 			kind := seat
 			if explicit {
 				kind = route["kind"]
@@ -217,7 +216,7 @@ func (q request) checkPending() error {
 				return reflect.DeepEqual(candidate["kind"], kind) && (!hasModel || reflect.DeepEqual(candidate["model"], model)) && (!hasEffort || candidate["effort"] == effort)
 			})
 			if i < 0 {
-				name := str(kind)
+				name := core.Str(kind)
 				if s, ok := model.(string); ok {
 					name += " (" + s + ")"
 				}
@@ -246,5 +245,5 @@ func (q request) create() (string, error) {
 }
 
 func diffCommand(from, to string) string {
-	return fmt.Sprintf("git diff %s..%s", clip(from, 12), clip(to, 12))
+	return fmt.Sprintf("git diff %s..%s", core.Clip(from, 12), core.Clip(to, 12))
 }

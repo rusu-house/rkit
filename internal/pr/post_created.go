@@ -1,0 +1,153 @@
+package pr
+
+import (
+	"cmp"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"rkit/internal/core"
+	"rkit/internal/origin"
+	"rkit/internal/run"
+	"rkit/internal/shell"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+type options = map[string][]string
+
+const claimed = "dispatch already claimed"
+
+var pullInOutput = regexp.MustCompile("https://github\\.com/([^\\s/]+)/([^\\s/]+)/pull/([0-9]+)")
+var updated = regexp.MustCompile("(?m)^\\s*[+*]?\\s*(?:\\[new branch\\]|[0-9a-f]+\\.\\.\\.?[0-9a-f]+)\\s+\\S+\\s+->\\s+\\S+")
+
+func self(name string) string {
+	exe, _ := os.Executable()
+	return shell.Quote(cmp.Or(exe, "rkit")) + " " + name
+}
+func readEvent() object {
+	b, _ := io.ReadAll(os.Stdin)
+	v, _ := core.DecodeJSON(b)
+	return core.Obj(v)
+}
+func boundWorker(dir, session string) bool {
+	if dir == "" {
+		return false
+	}
+	for attempt := 0; attempt < 3; attempt++ {
+		s, err := run.Status(dir)
+		if err == nil {
+			id := core.Str(core.At(s, "worker", "assignment_id"))
+			return id == "" || session != "" && core.At(s, "worker_session", "assignment_id") == id && core.At(s, "worker_session", "session_id") == session
+		}
+		if os.IsNotExist(err) {
+			break
+		}
+		if attempt < 2 {
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	return false
+}
+
+type hook struct {
+	cwd, session, command, output string
+	lines                         []string
+}
+
+func (h *hook) add(message string) { h.lines = append(h.lines, message) }
+func post() error {
+	event := readEvent()
+	if event["tool_name"] != "Bash" || boundWorker(os.Getenv("RKIT_RUN_DIR"), core.Str(event["session_id"])) {
+		return nil
+	}
+	cwd, _ := os.Getwd()
+	h := hook{cwd: cmp.Or(core.Str(event["cwd"]), cwd), session: core.Str(event["session_id"]), command: core.Str(core.At(event, "tool_input", "command")), output: core.ToolOutput(event)}
+	err := h.route()
+	if len(h.lines) > 0 {
+		core.PrintJSON(object{"hookSpecificOutput": object{"hookEventName": "PostToolUse", "additionalContext": strings.Join(h.lines, "\n")}}, false)
+	}
+	return err
+}
+func (h *hook) route() error {
+	matches := pullInOutput.FindAllStringSubmatch(h.output, -1)
+	if len(matches) > 0 {
+		watch := "Watch each PR yourself with \x60" + self("pr watch") + " <pr-url>\x60."
+		if shell.CreatesPR(h.command) {
+			for _, m := range matches[1:] {
+				if m[0] != matches[0][0] {
+					h.add("CI monitoring did not start: the output names more than one PR, so which one this command opened is unknown. " + watch)
+					return nil
+				}
+			}
+			if started, err := h.open(matches[0]); started || err != nil {
+				return err
+			}
+		} else if strings.Contains(strings.Join(strings.Fields(h.command), " "), "gh pr create") {
+			h.add("CI monitoring did not start: no command here starts with \x60gh pr create\x60 (wrapped in \x60bash -c\x60, a loop, or an \x60if\x60). " + watch)
+		}
+	}
+	if shell.Foreground(h.command) == nil {
+		if !updated.MatchString(h.output) {
+			return nil
+		}
+		for _, marker := range []string{"[rejected]", "[remote rejected]", "failed to push", "fatal:"} {
+			if strings.Contains(h.output, marker) {
+				return nil
+			}
+		}
+	}
+	if push, ok := shell.ReadPush(h.command); ok && push != nil {
+		h.push(*push)
+	}
+	return nil
+}
+func ledger(found []string) string {
+	return filepath.Join(core.StateRoot(), "runs", run.RepoKey(found[1], found[2]), "github-pr-"+found[3])
+}
+func (h *hook) pane() (string, bool) {
+	pane, err := origin.CoordinatorPane()
+	if err != nil {
+		h.add(err.Error())
+		return "", false
+	}
+	return pane, true
+}
+func (h *hook) open(found []string) (bool, error) {
+	url, num := found[0], found[3]
+	n, err := strconv.ParseUint(num, 10, 64)
+	if err != nil {
+		return false, err
+	}
+	dir := ledger(found)
+	root := cmp.Or(core.Git(h.cwd, "rev-parse", "--show-toplevel"), h.cwd)
+	pane, _ := h.pane()
+	routed := pane != "" && h.session != "" && origin.CallerSession() == h.session && (os.Getenv("HERDR_ENV") == "1" || origin.HasSessionBinding())
+	trigger := object{"type": "github.pr.created", "session_origin": routed, "pr_url": url, "pr_number": n}
+	created, err := run.Init(dir, options{
+		"--run-id": {"github-pr-" + num}, "--kind": {"github-ci"}, "--cwd": {root},
+		"--objective":        {"Monitor CI and review threads for " + url + " and return failure evidence or forward unread reviews when a decision is needed."},
+		"--acceptance":       {"the PR watcher reports \x60settled\x60: checks settled and passed, the review bot finished or was not observed within the grace period, no unreplied thread", "a failed check is diagnosed with evidence and next action; review threads go to the coordinator"},
+		"--coordinator-pane": {pane}, "--session-id": {h.session}, "--trigger-json": {core.Compact(trigger)}, "--max-attempts": {"3"},
+	})
+	if err != nil {
+		// MkdirAll reports ENOTDIR when the final path is a file. The
+		// original hook reported mkdir's EEXIST for that same collision.
+		var path *os.PathError
+		if errors.As(err, &path) && path.Op == "mkdir" && errors.Is(err, syscall.ENOTDIR) {
+			if info, statErr := os.Stat(path.Path); statErr == nil && !info.IsDir() {
+				return false, errors.New("File exists (os error 17)")
+			}
+		}
+		return false, err
+	}
+	if !created {
+		h.add("CI run already exists; use durable state at " + dir)
+		return false, nil
+	}
+	h.add(startMonitor(dir, pane, "started"))
+	return true, nil
+}

@@ -36,15 +36,15 @@ func (r reviewRun) rechecks(head string) ([]recheck, error) {
 		}
 	}
 	var wanted []recheck
-	requests := array(read(r.dir, requestsFile)["requests"])
+	requests := core.Array(read(r.dir, requestsFile)["requests"])
 	for _, rv := range l.Reviewers {
 		if rv.dir == "" {
 			continue
 		}
-		since := str(r.trigger["head"])
+		since := core.Str(r.trigger["head"])
 		heads := r.reach(requests, rv)
 		for i := len(heads) - 1; i >= 0; i-- {
-			if ancestor(str(r.spec["cwd"]), heads[i], head) {
+			if ancestor(core.Str(r.spec["cwd"]), heads[i], head) {
 				since = heads[i]
 				break
 			}
@@ -58,7 +58,7 @@ func (r reviewRun) rechecks(head string) ([]recheck, error) {
 }
 
 func (r reviewRun) rereview(a args.Args) error {
-	cwd, branch := str(r.spec["cwd"]), r.branch()
+	cwd, branch := core.Str(r.spec["cwd"]), r.branch()
 	if r.trigger["native"] == true {
 		if err := nativeCoordinator(); err != nil {
 			return err
@@ -68,9 +68,9 @@ func (r reviewRun) rereview(a args.Args) error {
 	if head == "" {
 		return refuse("Branch %s missing in author worktree: %s", branch, cwd)
 	}
-	start := str(r.trigger["head"])
+	start := core.Str(r.trigger["head"])
 	if !ancestor(cwd, start, head) {
-		return refuse("Review commit %s is not an ancestor of HEAD %s. Run review start again.", clip(start, 12), clip(head, 12))
+		return refuse("Review commit %s is not an ancestor of HEAD %s. Run review start again.", core.Clip(start, 12), core.Clip(head, 12))
 	}
 	wanted, err := r.rechecks(head)
 	if err != nil {
@@ -103,7 +103,7 @@ func (r reviewRun) rereview(a args.Args) error {
 			entry["error"] = core.Sanitize(err.Error(), 300)
 		} else {
 			entry["diff"], entry["brief"], entry["wake"] = check.diff, path, response["wake"]
-			if info := obj(response["external"]); info != nil {
+			if info := core.Obj(response["external"]); info != nil {
 				delete(entry, "wake")
 				for key, v := range info {
 					entry[key] = v
@@ -123,7 +123,7 @@ func (r reviewRun) rereview(a args.Args) error {
 	if r.trigger["native"] == true && result == nil {
 		result = runReviewers(sent)
 	}
-	emit(object{"review_run": r.dir, "head": head, "reviewers": sent}, true)
+	core.PrintJSON(object{"review_run": r.dir, "head": head, "reviewers": sent}, true)
 	return result
 }
 
@@ -133,26 +133,26 @@ func (c recheck) ask(cwd, branch, path, note string, record func(string) error) 
 		return nil, err
 	}
 	defer guard.Close()
-	status, err := core.Object(filepath.Join(c.dir, "status.json"))
+	status, err := run.Status(c.dir)
 	if err != nil {
 		return nil, err
 	}
 	state := status["state"]
 	_, report := status["report_evidence"]
 	answered := state == "completed" || (state == "blocked" || state == "waiting") && report
-	outcome := obj(status["followup_request"])["outcome"]
+	outcome := core.Obj(status["followup_request"])["outcome"]
 	if !answered || outcome == "pending" || outcome == "uncertain" {
 		return nil, errors.New("Reviewer busy or awaiting delivery. Wait for the report before retrying.")
 	}
 	if len(rounds(c.dir))+1 != c.round {
 		return nil, errors.New("Report arrived during preparation. Retry rereview.")
 	}
-	w := obj(status["worker"])
-	trigger := obj(read(c.dir, "run.json")["trigger"])
+	w := core.Obj(status["worker"])
+	trigger := core.Obj(read(c.dir, "run.json")["trigger"])
 	files := ""
 	if w["private_review_copy"] == true && trigger["native"] != true {
-		short := clip(c.head, 12)
-		moved, err := dispatch.Advance(cwd, str(w["cwd"]), c.head)
+		short := core.Clip(c.head, 12)
+		moved, err := dispatch.Advance(cwd, core.Str(w["cwd"]), c.head)
 		if err != nil {
 			return nil, fmt.Errorf("Cannot fetch %s into the review copy: %w", short, err)
 		}
@@ -169,7 +169,7 @@ func (c recheck) ask(cwd, branch, path, note string, record func(string) error) 
 	if err := core.AtomicText(path, []byte(text)); err != nil {
 		return nil, err
 	}
-	brief := fmt.Sprintf("再レビューの依頼。%s を読み、その手順と報告形式に従う。確認対象は `%s`。", run.Resolve(path), c.diff)
+	brief := fmt.Sprintf("再レビューの依頼。%s を読み、その手順と報告形式に従う。確認対象は `%s`。", core.RealPath(path), c.diff)
 	dir, err := filepath.Abs(c.dir)
 	if err != nil {
 		return nil, callerError(err)
@@ -182,14 +182,14 @@ func (c recheck) ask(cwd, branch, path, note string, record func(string) error) 
 		if w["external"] != true || w["private_review_copy"] != true {
 			return nil, errors.New("Restore the external review checkout before retrying")
 		}
-		next, err := externalWorker(dir, str(w["cwd"]), c.head, w)
+		next, err := externalWorker(dir, core.Str(w["cwd"]), c.head, w)
 		if err != nil {
 			return nil, err
 		}
 		next["review_since"] = c.since
 		// A pending request must always have a durable coverage record.
 		// An interrupted preparation without a report cannot establish coverage.
-		if err = record(str(next["report_header"])); err != nil {
+		if err = record(core.Str(next["report_header"])); err != nil {
 			return nil, err
 		}
 		if _, err = run.PrepareExternalReview(dir, rev, brief, next); err != nil {
@@ -197,7 +197,7 @@ func (c recheck) ask(cwd, branch, path, note string, record func(string) error) 
 		}
 		return object{"external": externalInfo(next, path)}, nil
 	}
-	result, err := dispatch.SendFollowup(dir, brief, rev, str(w["assignment_id"]), true)
+	result, err := dispatch.SendFollowup(dir, brief, rev, core.Str(w["assignment_id"]), true)
 	if err != nil {
 		return nil, callerError(err)
 	}

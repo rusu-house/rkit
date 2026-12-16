@@ -15,7 +15,7 @@ var severity = map[rune]string{'🔴': "red", '🟠': "orange", '🟡': "yellow"
 const devin = "devin-ai-integration"
 
 func login(v any) string {
-	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(str(v))), "[bot]")
+	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(core.Str(v))), "[bot]")
 }
 func metadata(body string) object {
 	meta := object{"bot": "devin"}
@@ -24,7 +24,7 @@ func metadata(body string) object {
 		return meta
 	}
 	raw, err := core.DecodeJSON([]byte(matched[1]))
-	if err != nil || obj(raw) == nil {
+	if err != nil || core.Obj(raw) == nil {
 		return meta
 	}
 	clean := strings.TrimSpace(htmlComment.ReplaceAllString(body, ""))
@@ -38,37 +38,37 @@ func metadata(body string) object {
 		meta["title"] = strings.TrimSpace(title[1])
 	}
 	for _, k := range []string{"id", "kind", "file_path", "start_line", "end_line"} {
-		meta[k] = obj(raw)[k]
+		meta[k] = core.Obj(raw)[k]
 	}
 	return meta
 }
 func comment(raw object) object {
-	author := at(raw, "author", "login")
-	body := str(raw["body"])
+	author := core.At(raw, "author", "login")
+	body := core.Str(raw["body"])
 	var meta object
 	if login(author) == devin {
 		meta = metadata(body)
 	}
 	return object{"id": raw["id"], "database_id": raw["databaseId"], "author": author,
-		"is_bot": meta != nil || strings.HasSuffix(str(author), "[bot]"), "created_at": raw["createdAt"],
+		"is_bot": meta != nil || strings.HasSuffix(core.Str(author), "[bot]"), "created_at": raw["createdAt"],
 		"url": raw["url"], "body": body, "bot_meta": meta}
 }
 func thread(raw object, viewer string) object {
 	comments := []object{}
 	var last object
-	for _, node := range array(at(raw, "comments", "nodes")) {
-		if obj(node) == nil {
+	for _, node := range core.Array(core.At(raw, "comments", "nodes")) {
+		if core.Obj(node) == nil {
 			continue
 		}
-		last = comment(obj(node))
+		last = comment(core.Obj(node))
 		comments = append(comments, last)
 	}
-	for _, node := range array(at(raw, "lastComment", "nodes")) {
-		newest := obj(node)
+	for _, node := range core.Array(core.At(raw, "lastComment", "nodes")) {
+		newest := core.Obj(node)
 		if newest == nil {
 			continue
 		}
-		if last == nil || str(last["id"]) != str(newest["id"]) {
+		if last == nil || core.Str(last["id"]) != core.Str(newest["id"]) {
 			last = comment(newest)
 			last["after_omitted_comments"] = true
 			comments = append(comments, last)
@@ -85,9 +85,9 @@ func threadSummary(thread object) object {
 	if comments, _ := thread["comments"].([]object); len(comments) > 0 {
 		first = comments[0]
 	}
-	body := strings.Join(strings.Fields(htmlComment.ReplaceAllString(str(first["body"]), "")), " ")
+	body := strings.Join(strings.Fields(htmlComment.ReplaceAllString(core.Str(first["body"]), "")), " ")
 	if utf8.RuneCountInString(body) > 300 {
-		body = clip(body, 299) + "…"
+		body = core.Clip(body, 299) + "…"
 	}
 	result := object{"url": first["url"], "bot_meta": first["bot_meta"], "excerpt": body}
 	for _, k := range []string{"id", "last_comment_id", "path", "line", "is_outdated", "last_author"} {
@@ -106,14 +106,14 @@ func summarizeThreads(pr object, reported [][2]any) discussion {
 	d := discussion{unread: []object{}, unresolved: []any{}}
 	seen := map[string]bool{}
 	for _, pair := range reported {
-		seen[compact(pair)] = true
+		seen[core.Compact(pair)] = true
 	}
 	threads, _ := pr["threads"].([]object)
 	for _, row := range threads {
 		if row["unreplied"] == true {
 			d.unread = append(d.unread, threadSummary(row))
 			key := [2]any{row["id"], row["last_comment_id"]}
-			if !seen[compact(key)] {
+			if !seen[core.Compact(key)] {
 				d.fresh = append(d.fresh, key)
 			}
 		} else if row["is_resolved"] == false {

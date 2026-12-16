@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"rkit/internal/config"
 	"rkit/internal/core"
@@ -18,26 +17,13 @@ const releaseAfter = 2
 
 type object = map[string]any
 
-func obj(v any) object { m, _ := v.(object); return m }
-func str(v any) string { s, _ := v.(string); return s }
-func git(cwd string, args ...string) string {
-	data, err := exec.Command("git", append([]string{"-C", cwd}, args...)...).Output()
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(data))
-}
-func fired(component, rule, target, mode string) {
-	_ = core.AppendEvent(core.StateRoot(), "component.fired", "hook", object{"component": component, "rule": rule, "target": core.Sanitize(target, 120), "mode": mode}, 0600)
-}
-
 func guard(event object, args []string) int {
-	cmd := str(obj(event["tool_input"])["command"])
+	cmd := core.Str(core.Obj(event["tool_input"])["command"])
 	if cmd == "" {
 		return 0
 	}
 	stop := func(rule, target, reason string) int {
-		fired("pre-bash-guard", rule, target, "on")
+		core.ComponentFired("pre-bash-guard", rule, target, "on")
 		fmt.Fprintln(os.Stderr, "Blocked:", reason)
 		return 2
 	}
@@ -64,15 +50,15 @@ func guard(event object, args []string) int {
 		case "off":
 			return 0
 		case "shadow":
-			fired("pre-bash-guard", rule, rule, "shadow")
+			core.ComponentFired("pre-bash-guard", rule, rule, "shadow")
 			return 0
 		}
 		key := fmt.Sprintf("%s:%x", rule, sha256.Sum256([]byte(strings.TrimSpace(cmd))))
-		if blocks(str(event["session_id"]), key, false) >= releaseAfter {
-			fired("pre-bash-guard", rule, rule, "released")
+		if blocks(core.Str(event["session_id"]), key, false) >= releaseAfter {
+			core.ComponentFired("pre-bash-guard", rule, rule, "released")
 			return 0
 		}
-		blocks(str(event["session_id"]), key, true)
+		blocks(core.Str(event["session_id"]), key, true)
 		return stop(rule, rule, fmt.Sprintf("%s If the user asked for exactly this, say why and run the same command again; after %d blocks of the same command in this session the guard lets it through.", reason, releaseAfter))
 	}
 	if discards(commands, cwd) {
@@ -91,7 +77,7 @@ func guard(event object, args []string) int {
 	dir := push.Tree(cwd)
 	route := func(rule, reason string) int {
 		advice := "Create a branch and open a PR."
-		if git(dir, "config", "--bool", "--get", "rkit.land") == "true" {
+		if core.Git(dir, "config", "--bool", "--get", "rkit.land") == "true" {
 			advice = "Use rkit land from the feature worktree."
 		}
 		return stop(rule, "push", reason+". "+advice)
@@ -125,7 +111,7 @@ func guard(event object, args []string) int {
 		}
 	}
 	if current {
-		if branch := git(dir, "branch", "--show-current"); branch == "main" || branch == "master" {
+		if branch := core.Git(dir, "branch", "--show-current"); branch == "main" || branch == "master" {
 			return route("push-on-main", "Cannot push while on "+branch)
 		}
 	}
@@ -133,11 +119,11 @@ func guard(event object, args []string) int {
 }
 func sandboxed(event object) bool {
 	run := os.Getenv("RKIT_RUN_DIR")
-	if run == "" || obj(event["tool_input"])["dangerouslyDisableSandbox"] == true {
+	if run == "" || core.Obj(event["tool_input"])["dangerouslyDisableSandbox"] == true {
 		return false
 	}
 	settings, err := core.Object(filepath.Join(run, ".role-settings.json"))
-	sandbox := obj(settings["sandbox"])
+	sandbox := core.Obj(settings["sandbox"])
 	return err == nil && sandbox["enabled"] == true && sandbox["failIfUnavailable"] == true && sandbox["allowUnsandboxedCommands"] == false
 }
 

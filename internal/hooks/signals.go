@@ -35,25 +35,25 @@ func learnDir() (string, error) {
 var hexToken = regexp.MustCompile(`\b[A-Fa-f0-9]{32,}\b`)
 
 func capture(name string, event object) error {
-	v := object{"ts": core.Timestamp(), "session": str(event["session_id"]), "cwd": str(event["cwd"])}
+	v := object{"ts": core.Timestamp(), "session": core.Str(event["session_id"]), "cwd": core.Str(event["cwd"])}
 	if name == "capture-correction" {
-		prompt := str(event["prompt"])
+		prompt := core.Str(event["prompt"])
 		cat := correction(prompt)
 		if cat == "" {
 			return nil
 		}
 		v["type"], v["trigger"], v["category"] = "user-correction-signal", "user-correction", cat
-		v["excerpt"] = clip(hexToken.ReplaceAllString(core.Redact(prompt), "[REDACTED_HEX]"), 400)
+		v["excerpt"] = core.Clip(hexToken.ReplaceAllString(core.Redact(prompt), "[REDACTED_HEX]"), 400)
 	} else {
-		cmd := str(obj(event["tool_input"])["command"])
-		out := strings.TrimSpace(responseText(event))
+		cmd := core.Str(core.Obj(event["tool_input"])["command"])
+		out := strings.TrimSpace(core.ToolOutput(event))
 		cat, detail := failure(cmd, out)
 		if cat == "" {
 			return nil
 		}
 		v["type"], v["trigger"], v["category"] = "command-failure-signal", "test-failure", cat
-		v["detail"] = clip(core.Redact(detail), 300)
-		v["command"] = clip(core.Redact(cmd), 300)
+		v["detail"] = core.Clip(core.Redact(detail), 300)
+		v["command"] = core.Clip(core.Redact(cmd), 300)
 		v["output_tail"] = clipTail(core.Redact(out), 300)
 	}
 	dir, err := learnDir()
@@ -63,7 +63,7 @@ func capture(name string, event object) error {
 	if err = os.MkdirAll(dir, 0777); err != nil {
 		return err
 	}
-	cwd := str(event["cwd"])
+	cwd := core.Str(event["cwd"])
 	v["repo_id"] = memory.RepositoryKey(cwd)
 	return core.AppendJSON(filepath.Join(dir, "signals.jsonl"), v, 0666)
 }
@@ -82,7 +82,7 @@ func rows(path string) ([]object, error) {
 	for {
 		line, e := r.ReadBytes('\n')
 		if v, err := core.DecodeJSON(line); err == nil {
-			out = append(out, obj(v))
+			out = append(out, core.Obj(v))
 		}
 		if e != nil {
 			if !errors.Is(e, io.EOF) {
@@ -94,7 +94,7 @@ func rows(path string) ([]object, error) {
 	return out, nil
 }
 func recent(v object, days int) bool {
-	ts := str(v["ts"])
+	ts := core.Str(v["ts"])
 	t, err := time.Parse(time.RFC3339Nano, ts)
 	if err != nil {
 		t, err = time.Parse(time.RFC3339Nano, ts+"Z")
@@ -104,11 +104,11 @@ func recent(v object, days int) bool {
 func reclassify(v object) string {
 	switch v["type"] {
 	case "user-correction-signal":
-		if cat := correction(str(v["excerpt"])); cat != "" {
+		if cat := correction(core.Str(v["excerpt"])); cat != "" {
 			return "correction:" + cat
 		}
 	case "command-failure-signal":
-		cat, _ := failure(str(v["command"]), str(v["output_tail"]))
+		cat, _ := failure(core.Str(v["command"]), core.Str(v["output_tail"]))
 		return cat
 	}
 	return ""
@@ -160,7 +160,7 @@ func reclassifyFile(args []string) (int, error) {
 			path = a
 		}
 	}
-	if !regular(path) {
+	if !core.IsFile(path) {
 		return 1, fmt.Errorf("Signal file not found: %s", path)
 	}
 	events, err := rows(path)
@@ -174,7 +174,7 @@ func reclassifyFile(args []string) (int, error) {
 			continue
 		}
 		total++
-		before[str(v["type"])]++
+		before[core.Str(v["type"])]++
 		cat := reclassify(v)
 		if cat != "" {
 			kept++
@@ -186,9 +186,9 @@ func reclassifyFile(args []string) (int, error) {
 			}
 			text, ok := v["command"].(string)
 			if !ok {
-				text = str(v["excerpt"])
+				text = core.Str(v["excerpt"])
 			}
-			fmt.Printf("%-24s %s %s\n", cat, clip(str(v["ts"]), 10), clip(strings.Join(strings.Fields(text), " "), 120))
+			fmt.Printf("%-24s %s %s\n", cat, core.Clip(core.Str(v["ts"]), 10), core.Clip(strings.Join(strings.Fields(text), " "), 120))
 		}
 	}
 	scope := "全期間"
@@ -200,13 +200,4 @@ func reclassifyFile(args []string) (int, error) {
 		fmt.Println("再分類後の内訳:", counts(after))
 	}
 	return 0, nil
-}
-func realPath(s string) string {
-	path, err := filepath.EvalSymlinks(s)
-	if err == nil {
-		if p, err := filepath.Abs(path); err == nil {
-			return p
-		}
-	}
-	return s
 }

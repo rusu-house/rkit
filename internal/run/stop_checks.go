@@ -20,12 +20,12 @@ const stopChecksRounds = 3
 
 var stopChecksBudget = 25 * time.Minute
 
-func stopChecks(data obj) int {
+func stopChecks(data object) int {
 	mode := config.StopChecks.Mode()
 	if mode == "off" {
 		return 0
 	}
-	cwd := str(data["cwd"])
+	cwd := core.Str(data["cwd"])
 	if cwd == "" {
 		cwd, _ = os.Getwd()
 	}
@@ -33,7 +33,7 @@ func stopChecks(data obj) int {
 	if err != nil || policy == nil || len(p.checks) == 0 {
 		return 0
 	}
-	top := str(policy["root"])
+	top := core.Str(policy["root"])
 	changes, err := core.GitOutput(top, "status", "--porcelain")
 	if err != nil || len(bytes.TrimSpace(changes)) == 0 {
 		return 0
@@ -42,11 +42,11 @@ func stopChecks(data obj) int {
 	if err != nil {
 		return 0
 	}
-	dir, name := filepath.Join(core.StateRoot(), "stop-checks"), digest(top)[:16]
+	dir, name := filepath.Join(core.StateRoot(), "stop-checks"), core.Digest(top)[:16]
 	key := fmt.Sprint(fp, " ", policy["ref"], " ", policy["blob"], " ", policy["inputs"])
 	if mode == "shadow" || p.mode == "observe" {
 		seen := filepath.Join(dir, name+".seen")
-		if last, _ := os.ReadFile(seen); string(last) != key && os.MkdirAll(dir, 0o700) == nil && fired("stop-checks", "unverified", top, "shadow") == nil {
+		if last, _ := os.ReadFile(seen); string(last) != key && os.MkdirAll(dir, 0o700) == nil && core.ComponentFired("stop-checks", "unverified", top, "shadow") == nil {
 			_ = os.WriteFile(seen, []byte(key), 0o600)
 		}
 		return 0
@@ -54,19 +54,19 @@ func stopChecks(data obj) int {
 	path := filepath.Join(dir, name+".json")
 	state, _ := core.Object(path)
 	if state == nil {
-		state = obj{}
+		state = object{}
 	}
 	if state["passed"] == key {
 		return 0
 	}
-	session := str(data["session_id"])
-	failures := object(state["failures"])
+	session := core.Str(data["session_id"])
+	failures := core.Obj(state["failures"])
 	if failures == nil {
-		failures = obj{}
+		failures = object{}
 	}
 	rounds, _ := strconv.Atoi(fmt.Sprint(failures[session]))
 	if session != "" && rounds >= stopChecksRounds {
-		fired("stop-checks", "released", top, "released")
+		core.ComponentFired("stop-checks", "released", top, "released")
 		fmt.Fprintf(os.Stderr, "Required checks still fail after %d rounds. Report what fails and what you tried instead of retrying.\n", stopChecksRounds)
 		return 0
 	}
@@ -82,7 +82,7 @@ func stopChecks(data obj) int {
 		}
 		state["failures"] = failures
 		saveStopChecks(path, state)
-		fired("stop-checks", "failed", check, "on")
+		core.ComponentFired("stop-checks", "failed", check, "on")
 		fmt.Fprintf(os.Stderr, "Required check failed before finishing (round %d of %d): %s\n%s\n", rounds+1, stopChecksRounds, check, out)
 		fmt.Fprintln(os.Stderr, "Fix the cause and finish again. If the failure is unrelated to this change, say so in your report.")
 		return 2
@@ -94,8 +94,8 @@ func stopChecks(data obj) int {
 	return 0
 }
 
-func guardedStopCheck(ctx context.Context, policy obj, top, check string) (string, int) {
-	if issue := policyIssue(obj{"policy": policy, "cwd": top}); issue != nil {
+func guardedStopCheck(ctx context.Context, policy object, top, check string) (string, int) {
+	if issue := policyIssue(object{"policy": policy, "cwd": top}); issue != nil {
 		return issue.Error(), 1
 	}
 	if check == "" {
@@ -133,7 +133,7 @@ func runStopCheck(ctx context.Context, dir, check string) (string, int) {
 	return strings.Join(lines, "\n"), code
 }
 
-func saveStopChecks(path string, state obj) {
+func saveStopChecks(path string, state object) {
 	if os.MkdirAll(filepath.Dir(path), 0o700) == nil {
 		_ = core.AtomicJSON(path, state)
 	}

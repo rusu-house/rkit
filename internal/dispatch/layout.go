@@ -67,11 +67,11 @@ func layout(argv []string) int {
 		if strings.HasPrefix(task, "adhoc-") {
 			return fail(2, "The adhoc- prefix is reserved for manual sessions")
 		}
-		cwd, err := absolute(parsed.Default("--cwd", "."))
+		cwd, err := core.Absolute(parsed.Default("--cwd", "."))
 		if err != nil {
 			return fail(2, err)
 		}
-		if !folder(cwd) {
+		if !core.IsDir(cwd) {
 			return fail(2, "Working directory "+cwd+" does not exist")
 		}
 		kind := parsed.Get("--agent")
@@ -80,7 +80,7 @@ func layout(argv []string) int {
 			if err != nil {
 				return fail(2, err)
 			}
-			kind = str(config.Orchestrator(local)["agent"])
+			kind = core.Str(config.Orchestrator(local)["agent"])
 		}
 		if err := topic.CheckRequired(parsed); err != nil {
 			return fail(2, err)
@@ -91,7 +91,7 @@ func layout(argv []string) int {
 		}
 		return emit(result, false)
 	case "close":
-		dir := str(ledger(task)["run_dir"])
+		dir := core.Str(ledger(task)["run_dir"])
 		if dir == "" {
 			return fail(2, "Task "+task+" has no session record")
 		}
@@ -120,7 +120,7 @@ func layout(argv []string) int {
 		code := 0
 		for _, data := range all {
 			checked := checkTask(data)
-			if !has(str(checked["verdict"]), "継続可能", "終了済み") {
+			if !has(core.Str(checked["verdict"]), "継続可能", "終了済み") {
 				code = 1
 			}
 			result = append(result, checked)
@@ -154,7 +154,7 @@ func openTask(task, kind, cwd string, o args.Args) (object, error) {
 			return nil, err
 		}
 	}
-	workspace := str(owner["workspace_id"])
+	workspace := core.Str(owner["workspace_id"])
 	data := ledger(task)
 	created := data == nil
 	if created {
@@ -168,9 +168,9 @@ func openTask(task, kind, cwd string, o args.Args) (object, error) {
 	} else if data["workspace_id"] != workspace {
 		return nil, errors.New("Task ID belongs to another Space. Resume there.")
 	}
-	id := obj(data["coordinator"])
+	id := core.Obj(data["coordinator"])
 	name := "orch-" + task
-	if !truth(id["agent"]) {
+	if !core.Truth(id["agent"]) {
 		if err := startCoordinator(data, name, kind); err != nil {
 			return nil, err
 		}
@@ -179,8 +179,8 @@ func openTask(task, kind, cwd string, o args.Args) (object, error) {
 			return nil, err
 		}
 	}
-	dir := str(data["run_dir"])
-	if prompt := o.Get("--prompt"); prompt != "" && !truth(data["prompt_sent_at"]) {
+	dir := core.Str(data["run_dir"])
+	if prompt := o.Get("--prompt"); prompt != "" && !core.Truth(data["prompt_sent_at"]) {
 		if _, err := herdr("agent", "prompt", name, prompt+"\n\n作業セッション: "+dir+"（目的と完了条件は run.json）。"); err != nil {
 			return nil, err
 		}
@@ -198,7 +198,7 @@ func beginTask(task, workspace, cwd string, o args.Args) (object, error) {
 	}
 	objective := o.Get("--objective")
 	trigger := object{"type": "task-open", "task_id": task}
-	_, err := run.Init(dir, options{"--run-id": {"task-" + task}, "--kind": {"task"}, "--objective": {objective}, "--cwd": {cwd}, "--acceptance": o.Values["--acceptance"], "--trigger-json": {compact(trigger)}, "--max-attempts": {"1"}})
+	_, err := run.Init(dir, options{"--run-id": {"task-" + task}, "--kind": {"task"}, "--objective": {objective}, "--cwd": {cwd}, "--acceptance": o.Values["--acceptance"], "--trigger-json": {core.Compact(trigger)}, "--max-attempts": {"1"}})
 	if err != nil {
 		return nil, err
 	}
@@ -206,9 +206,9 @@ func beginTask(task, workspace, cwd string, o args.Args) (object, error) {
 	if err != nil {
 		return nil, err
 	}
-	id := obj(created["root_pane"])
-	tab := str(obj(created["tab"])["tab_id"])
-	if str(id["pane_id"]) == "" || tab == "" || id["workspace_id"] != workspace || id["tab_id"] != tab {
+	id := core.Obj(created["root_pane"])
+	tab := core.Str(core.Obj(created["tab"])["tab_id"])
+	if core.Str(id["pane_id"]) == "" || tab == "" || id["workspace_id"] != workspace || id["tab_id"] != tab {
 		return nil, errors.New("Cannot identify the Space for the task tab")
 	}
 	data := newLedger(task, id, objective, dir)
@@ -219,18 +219,18 @@ func beginTask(task, workspace, cwd string, o args.Args) (object, error) {
 	return data, err
 }
 func startCoordinator(data object, name, kind string) error {
-	id := obj(data["coordinator"])
-	pane, tab, terminal := str(id["pane_id"]), str(id["tab_id"]), str(id["terminal_id"])
+	id := core.Obj(data["coordinator"])
+	pane, tab, terminal := core.Str(id["pane_id"]), core.Str(id["tab_id"]), core.Str(id["terminal_id"])
 	actual, err := get("pane", pane)
 	if err != nil {
 		return fmt.Errorf("Cannot verify coordinator pane %s: %w", pane, err)
 	}
 	if actual["workspace_id"] != data["workspace_id"] || actual["tab_id"] != tab || terminal != "" && actual["terminal_id"] != terminal {
-		return fmt.Errorf("Pane %s now uses a different terminal. Check ledger %s.", pane, ledgerPath(str(data["task_id"])))
+		return fmt.Errorf("Pane %s now uses a different terminal. Check ledger %s.", pane, ledgerPath(core.Str(data["task_id"])))
 	}
 	running, _ := get("agent", name)
 	if len(running) > 0 && running["pane_id"] != pane {
-		return fmt.Errorf("Agent name %s is in use by pane %s", name, str(running["pane_id"]))
+		return fmt.Errorf("Agent name %s is in use by pane %s", name, core.Str(running["pane_id"]))
 	}
 	if _, err := herdr("tab", "rename", tab, "orchestrator"); err != nil {
 		return err
@@ -253,70 +253,70 @@ func startCoordinator(data object, name, kind string) error {
 }
 
 func checkTask(data object) object {
-	workspace := str(data["workspace_id"])
+	workspace := core.Str(data["workspace_id"])
 	var panes, tabs []any
 	if p, err := herdr("pane", "list", "--workspace", workspace); err == nil {
 		if t, err := herdr("tab", "list", "--workspace", workspace); err == nil {
-			panes = array(p["panes"])
-			tabs = array(t["tabs"])
+			panes = core.Array(p["panes"])
+			tabs = core.Array(t["tabs"])
 		}
 	}
-	id := obj(data["coordinator"])
+	id := core.Obj(data["coordinator"])
 	state, actual := lookup(panes, "pane_id", id["pane_id"])
 	if state == "present" {
-		if truth(id["terminal_id"]) && actual["terminal_id"] != id["terminal_id"] {
+		if core.Truth(id["terminal_id"]) && actual["terminal_id"] != id["terminal_id"] {
 			state = "replaced"
-		} else if !truth(actual["agent"]) {
+		} else if !core.Truth(actual["agent"]) {
 			state = "no-agent"
 		}
 	}
 	items := []object{{"what": "coordinator", "id": id["pane_id"], "state": state}}
-	for _, raw := range array(data["tabs"]) {
-		tab := obj(raw)
+	for _, raw := range core.Array(data["tabs"]) {
+		tab := core.Obj(raw)
 		state, actual := lookup(tabs, "tab_id", tab["tab_id"])
-		if state == "present" && truth(tab["label"]) && actual["label"] != tab["label"] {
+		if state == "present" && core.Truth(tab["label"]) && actual["label"] != tab["label"] {
 			state = "label-changed"
 		}
-		items = append(items, object{"what": "tab " + str(tab["role"]), "id": tab["tab_id"], "state": state, "informational": true})
+		items = append(items, object{"what": "tab " + core.Str(tab["role"]), "id": tab["tab_id"], "state": state, "informational": true})
 	}
 	open := 0
-	for _, assignment := range array(data["assignments"]) {
-		dir := str(obj(assignment)["run_dir"])
+	for _, assignment := range core.Array(data["assignments"]) {
+		dir := core.Str(core.Obj(assignment)["run_dir"])
 		item := object{"what": "run " + filepath.Base(dir), "id": dir, "state": "unreadable"}
-		if s, err := status(dir); err == nil {
+		if s, err := run.Status(dir); err == nil {
 			if run.Terminal(s["state"]) {
-				item["state"] = "done:" + str(s["state"])
+				item["state"] = "done:" + core.Str(s["state"])
 			} else {
-				worker := obj(s["worker"])
+				worker := core.Obj(s["worker"])
 				observed, pane := lookup(panes, "pane_id", worker["pane_id"])
-				if !truth(worker["pane_id"]) {
+				if !core.Truth(worker["pane_id"]) {
 					observed = "absent"
 				}
 				if observed == "present" {
-					if truth(worker["name"]) && pane["display_agent"] != nil && pane["display_agent"] != "wk:"+str(worker["name"]) {
+					if core.Truth(worker["name"]) && pane["display_agent"] != nil && pane["display_agent"] != "wk:"+core.Str(worker["name"]) {
 						observed = "replaced"
-					} else if !truth(pane["agent"]) {
+					} else if !core.Truth(pane["agent"]) {
 						observed = "no-agent"
 					}
 				}
 				item["state"], item["run_state"], item["pane_id"] = observed, s["state"], worker["pane_id"]
 			}
 		}
-		if !strings.HasPrefix(str(item["state"]), "done:") {
+		if !strings.HasPrefix(core.Str(item["state"]), "done:") {
 			open++
 		}
 		items = append(items, item)
 	}
 	finished := false
-	if dir := str(data["run_dir"]); dir != "" {
-		s, _ := status(dir)
+	if dir := core.Str(data["run_dir"]); dir != "" {
+		s, _ := run.Status(dir)
 		finished = run.Terminal(s["state"])
 	}
 	unknown, recover := false, false
 	for _, item := range items {
 		if item["informational"] != true {
-			unknown = unknown || has(str(item["state"]), "unknown", "unreadable")
-			recover = recover || has(str(item["state"]), "absent", "replaced", "no-agent")
+			unknown = unknown || has(core.Str(item["state"]), "unknown", "unreadable")
+			recover = recover || has(core.Str(item["state"]), "absent", "replaced", "no-agent")
 		}
 	}
 	verdict := "継続可能"

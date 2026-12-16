@@ -11,7 +11,7 @@ import (
 const lineLimit = 1000
 
 func sourceFile(name string) bool {
-	return strings.HasSuffix(name, ".go") || strings.HasSuffix(name, ".rs")
+	return strings.HasSuffix(name, ".go")
 }
 
 func testScript(root, path, mode string) bool {

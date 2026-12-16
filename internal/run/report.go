@@ -14,7 +14,7 @@ import (
 type result struct {
 	value, headline string
 	missing         []string
-	fields          obj
+	fields          object
 }
 
 func readResult(report string) result {
@@ -33,7 +33,7 @@ func readResult(report string) result {
 	if len(lines) == 0 {
 		return out
 	}
-	out.fields = obj{"verified": strings.Contains(report, "確かめたこと")}
+	out.fields = object{"verified": strings.Contains(report, "確かめたこと")}
 	for i, line := range lines {
 		if strings.Contains(line, "未検証") {
 			out.fields["unverified"] = core.Sanitize(strings.Join(shown[i:min(i+2, len(shown))], " "), 160)
@@ -81,12 +81,12 @@ func (r result) prompt() string {
 
 const continueLimit = 3
 
-func continued(s obj, key string) int {
-	c := object(s["stop_continued"])
+func continued(s object, key string) int {
+	c := core.Obj(s["stop_continued"])
 	if c["key"] != key {
 		return 0
 	}
-	return int(number(c["count"], 0))
+	return int(core.Int(c["count"], 0))
 }
 
 func continuation(n int, criteria []string) string {
@@ -122,8 +122,8 @@ func (r result) handoff() (string, string) {
 func replaceReport(dir, contents string) error {
 	path := filepath.Join(dir, "report.md")
 	if old, err := os.ReadFile(path); err == nil && string(old) != contents {
-		previous := filepath.Join(dir, "reports", digest(string(old))[:16]+".md")
-		if !regular(previous) {
+		previous := filepath.Join(dir, "reports", core.Digest(string(old))[:16]+".md")
+		if !core.IsFile(previous) {
 			if err := core.AtomicText(previous, old); err != nil {
 				return err
 			}
@@ -134,15 +134,15 @@ func replaceReport(dir, contents string) error {
 
 var requestToken = regexp.MustCompile("^[a-f0-9]{32}$")
 
-func evidencePath(dir string, s obj, report string) string {
+func evidencePath(dir string, s object, report string) string {
 	path := filepath.Join(dir, "report.md")
 	if report == "" {
 		return path
 	}
-	request := object(s["followup_request"])
-	token := str(request["token"])
+	request := core.Obj(s["followup_request"])
+	token := core.Str(request["token"])
 	if request["delivery"] == "inbox" && request["outcome"] == "received" && requestToken.MatchString(token) {
-		brief := str(request["brief"])
+		brief := core.Str(request["brief"])
 		contents := fmt.Sprintf("# Follow-up exchange\n\n## Request\n\n%s\n\n## Response\n\n%s\n", core.Sanitize(brief, -1), core.Sanitize(report, -1))
 		if saved := exchange(dir, token, contents); saved != "" {
 			path = saved
@@ -155,11 +155,11 @@ func evidencePath(dir string, s obj, report string) string {
 func exchange(dir, token, contents string) string {
 	folder := filepath.Join(dir, "followups", token)
 	path := filepath.Join(folder, "exchange.md")
-	hash := digest(contents)
+	hash := core.Digest(contents)
 	if prior, err := os.ReadFile(path); err == nil && string(prior) != contents {
 		path = filepath.Join(folder, "exchange-"+hash+".md")
 	}
-	if regular(path) {
+	if core.IsFile(path) {
 		return path
 	}
 	if err := core.AtomicText(path, []byte(contents)); err == nil {
@@ -168,7 +168,7 @@ func exchange(dir, token, contents string) string {
 		fmt.Fprintln(os.Stderr, "Could not save the exchange under followups:", clean(err.Error()))
 	}
 	fallback := filepath.Join(dir, "exchange-"+token+"-"+hash+".md")
-	if !regular(fallback) {
+	if !core.IsFile(fallback) {
 		if err := core.AtomicText(fallback, []byte(contents)); err != nil {
 			fmt.Fprintln(os.Stderr, "Could not save a fallback exchange:", clean(err.Error()))
 			return ""
@@ -176,11 +176,11 @@ func exchange(dir, token, contents string) string {
 	}
 	return fallback
 }
-func reportNotice(dir string, s obj, path string) bool {
+func reportNotice(dir string, s object, path string) bool {
 	suffix := strconv.FormatInt(rev(s), 10)
 	if filepath.Base(path) != "report.md" {
 		relative, _ := filepath.Rel(dir, path)
-		suffix = digest(relative)
+		suffix = core.Digest(relative)
 	}
 	_, added, err := Store(s, "worker", "report", "hook:report:"+suffix, "Read "+path+".", "")
 	if err == nil && added {

@@ -36,17 +36,17 @@ func hook() int {
 		return stop("too-long", "command", "Blocked: command too long to inspect. Pass long text via --body-file or -F.")
 	}
 	raw, _ := core.DecodeJSON(data)
-	event := obj(raw)
+	event := core.Obj(raw)
 	if tool := event["tool_name"]; tool != nil && tool != "Bash" {
 		return 0
 	}
-	cmd := str(obj(event["tool_input"])["command"])
-	cwd := str(event["cwd"])
+	cmd := core.Str(core.Obj(event["tool_input"])["command"])
+	cwd := core.Str(event["cwd"])
 	if cwd == "" {
 		cwd, _ = os.Getwd()
 	}
 	for _, s := range sites(cmd, cwd) {
-		if rule, reason := s.check(cmd, str(event["session_id"])); rule != "" {
+		if rule, reason := s.check(cmd, core.Str(event["session_id"])); rule != "" {
 			return stop(rule, s.verb, reason)
 		}
 	}
@@ -72,7 +72,7 @@ func skippedBefore(ledger, head string) bool {
 	lines := bufio.NewScanner(f)
 	for lines.Scan() {
 		row, _ := core.DecodeJSON(lines.Bytes())
-		if obj(row)["head"] == head {
+		if core.Obj(row)["head"] == head {
 			return true
 		}
 	}
@@ -179,9 +179,9 @@ func (s site) openPR(repo string) (bool, string) {
 	if e != nil {
 		return false, "gh pr view returned invalid JSON"
 	}
-	pr := obj(raw)
-	owner, name := str(obj(pr["headRepositoryOwner"])["login"]), str(obj(pr["headRepository"])["name"])
-	return strings.EqualFold(str(pr["state"]), "OPEN") && (name == "" || owner == "" || strings.EqualFold(repo, owner+"/"+name)), ""
+	pr := core.Obj(raw)
+	owner, name := core.Str(core.Obj(pr["headRepositoryOwner"])["login"]), core.Str(core.Obj(pr["headRepository"])["name"])
+	return strings.EqualFold(core.Str(pr["state"]), "OPEN") && (name == "" || owner == "" || strings.EqualFold(repo, owner+"/"+name)), ""
 }
 func (s site) blocked(head, miss, failure string) string {
 	short := head[:min(7, len(head))]
@@ -192,7 +192,7 @@ func (s site) blocked(head, miss, failure string) string {
 	if miss != "" {
 		text += "\n  Review: " + miss
 	}
-	exe := shell.Quote(executable())
+	exe := shell.Quote(core.Executable())
 	return text + "\n  Coordinator: run " + exe + " review start. Resolve findings and finish before retrying." +
 		"\n  Workers: report back without pushing. Skipping review requires user approval."
 }

@@ -39,7 +39,7 @@ func Run(name string, args []string) int {
 	case "memory-failure", "post-edit-format", "pre-bash-guard", "stop-verify", "capture-correction", "capture-failure":
 		data, _ := io.ReadAll(os.Stdin)
 		raw, _ := core.DecodeJSON(data)
-		event := obj(raw)
+		event := core.Obj(raw)
 		switch name {
 		case "capture-correction", "capture-failure":
 			if err := capture(name, event); err != nil {
@@ -48,7 +48,7 @@ func Run(name string, args []string) int {
 		case "memory-failure":
 			emitMemory("PostToolUseFailure", failureMemory(event))
 		case "post-edit-format":
-			path := str(obj(event["tool_input"])["file_path"])
+			path := core.Str(core.Obj(event["tool_input"])["file_path"])
 			format(path)
 			if path != "" {
 				emitMemory("PostToolUse", memoryContext(event, path, ""))
@@ -63,9 +63,8 @@ func Run(name string, args []string) int {
 	}
 	return 0
 }
-func regular(path string) bool { st, err := os.Stat(path); return err == nil && st.Mode().IsRegular() }
 func format(path string) {
-	if !regular(path) {
+	if !core.IsFile(path) {
 		return
 	}
 	var argv []string
@@ -75,7 +74,7 @@ func format(path string) {
 	case ".py":
 		argv = []string{"black", "-q"}
 		for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
-			if regular(filepath.Join(dir, "ruff")) {
+			if core.IsFile(filepath.Join(dir, "ruff")) {
 				argv = []string{"ruff", "format"}
 				break
 			}
@@ -115,19 +114,4 @@ func verify(event object) int {
 	lines := strings.Split(strings.TrimSuffix(strings.ReplaceAll(out.String()+stderr.String(), "\r\n", "\n"), "\n"), "\n")
 	fmt.Fprintln(os.Stderr, strings.Join(lines[max(0, len(lines)-30):], "\n"))
 	return 2
-}
-func responseText(event object) string {
-	var parts []string
-	add := func(v any) {
-		if s, ok := v.(string); ok {
-			parts = append(parts, s)
-		}
-	}
-	r := event["tool_response"]
-	add(r)
-	for _, key := range []string{"stdout", "stderr", "output", "error"} {
-		add(obj(r)[key])
-	}
-	add(event["error"])
-	return strings.Join(parts, "\n")
 }

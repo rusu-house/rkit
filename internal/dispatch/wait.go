@@ -80,13 +80,13 @@ func waitTargets(given []string) ([]string, []string, error) {
 			return nil, nil, errors.New("Unknown conversation. Use rkit worker wait DIR.")
 		}
 		for _, dir := range allRuns() {
-			s, _ := status(dir)
-			w := obj(s["worker"])
+			s, _ := run.Status(dir)
+			w := core.Obj(s["worker"])
 			if w["coordinator_session"] != id || w["role"] == "ci-manager" {
 				continue
 			}
 			add(&runs, dir)
-			meta, _ := spec(dir)
+			meta, _ := run.Spec(dir)
 			if p, err := run.ParentDir(dir, meta); err == nil && p != "" {
 				add(&parents, p)
 			}
@@ -94,21 +94,21 @@ func waitTargets(given []string) ([]string, []string, error) {
 		return runs, parents, nil
 	}
 	for _, path := range given {
-		dir, err := absolute(path)
+		dir, err := core.Absolute(path)
 		if err != nil {
 			return nil, nil, err
 		}
-		meta, _ := spec(dir)
+		meta, _ := run.Spec(dir)
 		if meta["mode"] == "coordination" {
-			if s, err := status(dir); err == nil {
-				children := obj(s["children"])
+			if s, err := run.Status(dir); err == nil {
+				children := core.Obj(s["children"])
 				var names []string
 				for id := range children {
 					names = append(names, id)
 				}
 				slices.Sort(names)
 				for _, id := range names {
-					add(&runs, str(obj(children[id])["run_dir"]))
+					add(&runs, core.Str(core.Obj(children[id])["run_dir"]))
 				}
 				add(&parents, dir)
 				continue
@@ -129,7 +129,7 @@ func observe(items []observed) []string {
 	states := make([]string, len(items))
 	if os.Getenv("HERDR_ENV") == "1" || origin.HasSessionBinding() {
 		for i, item := range items {
-			if w := obj(item.status["worker"]); str(w["name"]) != "" {
+			if w := core.Obj(item.status["worker"]); core.Str(w["name"]) != "" {
 				states[i] = stallAgent(w)
 			}
 		}

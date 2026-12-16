@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os/exec"
 	"rkit/internal/agent"
+	"rkit/internal/core"
 	"time"
 )
 
@@ -29,18 +30,18 @@ func validateRunDir(dir, repo, target string, worktree bool) error {
 	if worktree {
 		return errors.New("Codex CI manager does not accept a worktree")
 	}
-	cwd, err := absolute(target)
+	cwd, err := core.Absolute(target)
 	if err != nil {
 		return err
 	}
 	if cwd != dir {
 		return errors.New("Set the Codex CI manager's cwd to the session directory")
 	}
-	repo, err = absolute(repo)
+	repo, err = core.Absolute(repo)
 	if err != nil {
 		return err
 	}
-	if within(repo, dir) {
+	if core.Within(repo, dir) {
 		return errors.New("Keep the Codex CI manager's session directory outside the repository")
 	}
 	return nil

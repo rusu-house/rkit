@@ -2,7 +2,6 @@
 package memory
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,8 +12,6 @@ import (
 	"strings"
 	"syscall"
 )
-
-func digest(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) }
 
 type project struct{ root, key string }
 
@@ -76,7 +73,7 @@ func locate(cwd string) (project, error) {
 	if !ok || !st.IsDir() {
 		return p, errors.New("invalid repository identity")
 	}
-	p.key = digest(fmt.Sprintf("%s/%d/%d", common, info.Dev, info.Ino))
+	p.key = core.Digest(fmt.Sprintf("%s/%d/%d", common, info.Dev, info.Ino))
 	return p, nil
 }
 

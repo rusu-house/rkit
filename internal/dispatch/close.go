@@ -23,11 +23,11 @@ func allRuns() []string {
 }
 
 func pendingRequest(s object) bool {
-	return truth(s["followup_request"]) && obj(s["followup_request"])["outcome"] != "received"
+	return core.Truth(s["followup_request"]) && core.Obj(s["followup_request"])["outcome"] != "received"
 }
 
 func verifyPane(w object, states []string) error {
-	name, pane := str(w["name"]), str(w["pane_id"])
+	name, pane := core.Str(w["name"]), core.Str(w["pane_id"])
 	if name == "" || pane == "" {
 		return errors.New("Missing worker name or pane")
 	}
@@ -45,7 +45,7 @@ func verifyPane(w object, states []string) error {
 	if agent["name"] != name || agent["pane_id"] != pane || agent["terminal_id"] != terminal {
 		return errors.New("Pane kept. Its occupant changed.")
 	}
-	if state := str(agent["agent_status"]); !has(state, states...) {
+	if state := core.Str(agent["agent_status"]); !has(state, states...) {
 		return fmt.Errorf("Pane kept. Agent state: %s", state)
 	}
 	info, err := get("pane", pane)
@@ -55,12 +55,12 @@ func verifyPane(w object, states []string) error {
 	if info["display_agent"] != "wk:"+name {
 		return errors.New("Pane does not belong to a harness worker")
 	}
-	workspace := str(info["workspace_id"])
+	workspace := core.Str(info["workspace_id"])
 	siblings, err := herdr("pane", "list", "--workspace", workspace)
 	if err != nil {
 		return errors.New("Pane kept. Cannot verify workspace panes.")
 	}
-	if workspace == "" || len(array(siblings["panes"])) < 2 {
+	if workspace == "" || len(core.Array(siblings["panes"])) < 2 {
 		return errors.New("Cannot close the last pane in the workspace")
 	}
 	return nil
@@ -68,11 +68,11 @@ func verifyPane(w object, states []string) error {
 
 func claimedElsewhere(w object) bool {
 	for _, dir := range allRuns() {
-		s, err := status(dir)
+		s, err := run.Status(dir)
 		if err != nil || run.Terminal(s["state"]) {
 			continue
 		}
-		other := obj(s["worker"])
+		other := core.Obj(s["worker"])
 		if other["pane_id"] == w["pane_id"] && !reflect.DeepEqual(other["assignment_id"], w["assignment_id"]) && recordedTerminal(other) == recordedTerminal(w) {
 			return true
 		}
@@ -82,7 +82,7 @@ func claimedElsewhere(w object) bool {
 
 // Repeat the live identity checks while holding the same locks as dispatch.
 func closeVerified(dir, reason, actor string, states []string, before object) (object, error) {
-	w := obj(before["worker"])
+	w := core.Obj(before["worker"])
 	if err := verifyPane(w, states); err != nil {
 		return nil, err
 	}
@@ -98,7 +98,7 @@ func closeVerified(dir, reason, actor string, states []string, before object) (o
 		return nil, err
 	}
 	defer guard.Close()
-	current, err := status(dir)
+	current, err := run.Status(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -111,7 +111,7 @@ func closeVerified(dir, reason, actor string, states []string, before object) (o
 	if err := verifyPane(w, states); err != nil {
 		return nil, err
 	}
-	pane := str(w["pane_id"])
+	pane := core.Str(w["pane_id"])
 	if _, err := herdr("pane", "close", pane); err != nil {
 		return nil, fmt.Errorf("Herdr failed to close pane %s", pane)
 	}
@@ -125,11 +125,11 @@ func closeWorker(dir, reason string) (object, error) {
 	if strings.TrimSpace(reason) == "" {
 		return nil, errors.New("Provide a close reason with --reason")
 	}
-	s, err := status(dir)
+	s, err := run.Status(dir)
 	if err != nil {
 		return nil, err
 	}
-	state := str(s["state"])
+	state := core.Str(s["state"])
 	if !has(state, "completed", "cancelled", "failed", "blocked") {
 		return nil, fmt.Errorf("Worker active (%s). Wait or cancel the session before closing.", state)
 	}

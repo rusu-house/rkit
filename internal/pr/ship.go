@@ -1,6 +1,7 @@
 package pr
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -43,7 +44,7 @@ func ship(a args.Args) error {
 	if err != nil {
 		return err
 	}
-	if run.Resolve(".") != l.cwd {
+	if core.RealPath(".") != l.cwd {
 		return errors.New("Run pr ship at the repository root")
 	}
 	lock, err := lockWorktree(l.cwd)
@@ -61,10 +62,10 @@ func ship(a args.Args) error {
 		}
 	}
 	s.base, err = gitText(l.cwd, "rev-parse", "--verify", "refs/remotes/origin/main")
-	if err != nil || s.base == s.head || git(l.cwd, "merge-base", s.base, s.head) != s.base {
+	if err != nil || s.base == s.head || core.Git(l.cwd, "merge-base", s.base, s.head) != s.base {
 		return errors.New("Update the feature branch with origin/main first")
 	}
-	if ref := git(l.cwd, "symbolic-ref", "-q", "refs/remotes/origin/HEAD"); ref != "" && ref != "refs/remotes/origin/main" {
+	if ref := core.Git(l.cwd, "symbolic-ref", "-q", "refs/remotes/origin/HEAD"); ref != "" && ref != "refs/remotes/origin/main" {
 		return errors.New("pr ship requires main as the default branch")
 	}
 	risk, err := review.Assess(l.cwd, s.base, s.head)
@@ -72,14 +73,14 @@ func ship(a args.Args) error {
 		return err
 	}
 	s.human = risk["required"] == true && risk["enforced"] == true
-	s.verification, err = run.VerifyDelivery(s.head, a.Values["--check"])
+	s.verification, err = run.VerifyShip(s.head, a.Values["--check"])
 	if err != nil {
 		return err
 	}
 	if err = s.current(); err != nil {
 		return err
 	}
-	s.approval, err = review.Delivery(l.cwd, l.branch, s.base, s.head, s.repo, a.Get("--context"), risk)
+	s.approval, err = review.ForShip(l.cwd, l.branch, s.base, s.head, s.repo, a.Get("--context"), risk)
 	if err != nil {
 		return err
 	}
@@ -87,7 +88,7 @@ func ship(a args.Args) error {
 		return err
 	}
 	if !a.Has("--publish") {
-		emit(object{"head": s.head, "review": s.approval, "verification": s.verification, "human_review": risk, "published": false}, true)
+		core.PrintJSON(object{"head": s.head, "review": s.approval, "verification": s.verification, "human_review": risk, "published": false}, true)
 		return nil
 	}
 	p, err := s.publish(a)
@@ -142,17 +143,17 @@ func (s shipment) current() error {
 	if err != nil {
 		return err
 	}
-	if now.head != s.head || now.branch != s.branch || git(s.cwd, "rev-parse", "refs/remotes/origin/main") != s.base {
+	if now.head != s.head || now.branch != s.branch || core.Git(s.cwd, "rev-parse", "refs/remotes/origin/main") != s.base {
 		return errors.New("Branch or base changed. Rerun pr ship")
 	}
 	if err = s.origin(); err != nil {
 		return err
 	}
-	if err = run.CheckDelivery(s.verification); err != nil {
+	if err = run.CheckShip(s.verification); err != nil {
 		return err
 	}
 	if s.approval != "" {
-		return review.CheckDelivery(s.approval, s.cwd, s.branch, s.base, s.head, s.repo)
+		return review.CheckShip(s.approval, s.cwd, s.branch, s.base, s.head, s.repo)
 	}
 	return nil
 }
@@ -178,7 +179,7 @@ func (s shipment) pushBranch() error {
 }
 
 func (s shipment) publish(a args.Args) (pull, error) {
-	title := a.Default("--title", git(s.cwd, "log", "-1", "--format=%s", s.head))
+	title := a.Default("--title", core.Git(s.cwd, "log", "-1", "--format=%s", s.head))
 	body := "Local checks and independent review passed for " + s.head + "."
 	if a.Has("--body-file") {
 		data, err := os.ReadFile(a.Get("--body-file"))
@@ -204,7 +205,7 @@ func (s shipment) publish(a args.Args) (pull, error) {
 		if row["isCrossRepository"] != false || row["headRefName"] != s.branch || row["baseRefName"] != "main" {
 			return pull{}, errors.New("Existing PR does not match this branch and base")
 		}
-		url = str(row["url"])
+		url = core.Str(row["url"])
 	}
 	if err = s.current(); err != nil {
 		return pull{}, err
@@ -228,13 +229,13 @@ func (s shipment) publish(a args.Args) (pull, error) {
 // GitHub may omit the aggregate decision when the branch does not require
 // approvals. Comments do not supersede a requested change or approval.
 func (s shipment) reviewDecisions(pr object) error {
-	reviews := array(pr["reviews"])
+	reviews := core.Array(pr["reviews"])
 	if reviews == nil || pr["complete_reviews"] != true {
 		return errors.New("Review history is incomplete")
 	}
 	latest := map[string]object{}
 	for _, raw := range reviews {
-		row := obj(raw)
+		row := core.Obj(raw)
 		switch row["state"] {
 		case "COMMENTED", "PENDING", "DISMISSED":
 			continue
@@ -242,8 +243,8 @@ func (s shipment) reviewDecisions(pr object) error {
 		default:
 			return errors.New("Unknown GitHub review state")
 		}
-		who := strings.ToLower(str(at(row, "author", "login")))
-		if who == "" || str(at(row, "commit", "oid")) == "" {
+		who := strings.ToLower(core.Str(core.At(row, "author", "login")))
+		if who == "" || core.Str(core.At(row, "commit", "oid")) == "" {
 			return errors.New("Missing review author or commit")
 		}
 		latest[who] = row
@@ -253,7 +254,7 @@ func (s shipment) reviewDecisions(pr object) error {
 		if row["state"] == "CHANGES_REQUESTED" {
 			return fmt.Errorf("Resolve changes requested by %s", who)
 		}
-		if at(row, "author", "__typename") == "User" && !strings.HasSuffix(who, "[bot]") && at(row, "commit", "oid") == s.head && !strings.EqualFold(who, str(pr["author"])) {
+		if core.At(row, "author", "__typename") == "User" && !strings.HasSuffix(who, "[bot]") && core.At(row, "commit", "oid") == s.head && !strings.EqualFold(who, core.Str(pr["author"])) {
 			approved = true
 		}
 	}
@@ -286,7 +287,7 @@ func (s shipment) ready(pr object, checks []object, allowEmpty bool) (bool, erro
 	for _, c := range checks {
 		switch c["bucket"] {
 		case "pass":
-			ci = ci || !reviewBot(c) && strings.EqualFold(str(c["workflow"]), fallback(s.workflow, "ci"))
+			ci = ci || !reviewBot(c) && strings.EqualFold(core.Str(c["workflow"]), cmp.Or(s.workflow, "ci"))
 		case "pending":
 			pending = true
 		default:

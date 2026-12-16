@@ -27,13 +27,6 @@ func env(key, fallback string) string {
 	return fallback
 }
 
-func executable() string {
-	name, err := os.Executable()
-	if err != nil {
-		return "rkit"
-	}
-	return name
-}
 func Guide(args []string) int {
 	dir := os.Getenv("RKIT_RUN_DIR")
 	if len(args) == 1 && !strings.HasPrefix(args[0], "-") {
@@ -42,12 +35,12 @@ func Guide(args []string) int {
 		fmt.Fprintln(os.Stderr, guideUsage)
 		return 2
 	}
-	s, err := status(dir)
+	s, err := Status(dir)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 2
 	}
-	role := str(object(s["worker"])["role"])
+	role := core.Str(core.Obj(s["worker"])["role"])
 	if role == "" {
 		role = env("RKIT_ROLE", "worker")
 	}
@@ -56,14 +49,14 @@ func Guide(args []string) int {
 }
 func paths(v any) []string {
 	var list []string
-	for _, item := range array(v) {
-		if p := str(item); p != "" {
+	for _, item := range core.Array(v) {
+		if p := core.Str(item); p != "" {
 			list = append(list, p)
 		}
 	}
 	return list
 }
-func scopeLines(scope obj) []string {
+func scopeLines(scope object) []string {
 	if scope == nil {
 		return nil
 	}
@@ -90,7 +83,7 @@ func scopeLines(scope obj) []string {
 	if len(refused) > 0 {
 		lines = append(lines, "  拒否される操作: "+strings.Join(refused, "、"))
 	}
-	read := object(scope["read"])
+	read := core.Obj(scope["read"])
 	if read["web"] == true {
 		open := []string{"Web の検索と取得"}
 		servers := paths(read["mcp"])
@@ -99,7 +92,7 @@ func scopeLines(scope obj) []string {
 		} else if len(servers) > 0 {
 			open = append(open, "次の MCP サーバーの読み取りツール（"+strings.Join(servers, ", ")+"）")
 		}
-		if repo := str(read["github"]); repo != "" {
+		if repo := core.Str(read["github"]); repo != "" {
 			open = append(open, "rkit の gh_read ツールで読める "+repo+" の PR、Issue、CI の実行")
 		}
 		lines = append(lines, "  読み取りに使えるもの: "+strings.Join(open, "、")+"。実際に何が合意されたかといった事実の確認に使う。何かを送ったり変えたりするツールは拒否される。")
@@ -113,10 +106,10 @@ func scopeLines(scope obj) []string {
 	return append(lines, "  この範囲の中では、名指しで禁じている操作はない。テスト、リンター、スクリプト、同じプロセスの中のサブエージェントを使ってよい。ほかの Herdr のワーカーは起動しない。")
 }
 func clockLine(dir string) string {
-	s, _ := status(dir)
-	at := str(object(s["worker"])["assignment_sent_at"])
+	s, _ := Status(dir)
+	at := core.Str(core.Obj(s["worker"])["assignment_sent_at"])
 	if at == "" {
-		at = str(object(s["worker_session"])["bound_at"])
+		at = core.Str(core.Obj(s["worker_session"])["bound_at"])
 	}
 	start := ParseTime(at)
 	if start.IsZero() {
@@ -132,7 +125,7 @@ func clockLine(dir string) string {
 	return "経過時間: 割り当てを受けた " + at + " から " + spent + "。この run には期限もトークンの上限もない。依頼文が速さを求めていなければ、受け入れ基準に必要なだけ時間を使う。"
 }
 func renderGuide(dir, role string) string {
-	exe, run := shell.Quote(executable()), shell.Quote(Resolve(dir))
+	exe, run := shell.Quote(core.Executable()), shell.Quote(core.RealPath(dir))
 	watcher := role == "ci-manager"
 	messaging := "進行役への連絡と相談役への質問は、委譲に当たらない。役に立つときはいつでも使う。"
 	if watcher {
@@ -150,7 +143,7 @@ func renderGuide(dir, role string) string {
 		lines = append(lines, "割り当ての外の判断は進行役に聞く。権限による拒否は迂回しない。")
 	}
 	report := "報告: " + reportFormat + " 報告は report.md に保存される。"
-	if slices.Contains(paths(scope["write"]), filepath.Join(Resolve(dir), "artifacts")) {
+	if slices.Contains(paths(scope["write"]), filepath.Join(core.RealPath(dir), "artifacts")) {
 		report += " 大きな証拠は " + run + "/artifacts の下に置く。"
 	}
 	if !watcher {

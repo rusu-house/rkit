@@ -53,11 +53,11 @@ func markPane(args []string) error {
 	if err != nil {
 		return err
 	}
-	agents, _ := obj(data["result"])["agents"].([]any)
+	agents, _ := core.Obj(data["result"])["agents"].([]any)
 	name := ""
 	for _, a := range agents {
-		if obj(a)["pane_id"] == pane {
-			name = str(obj(a)["name"])
+		if core.Obj(a)["pane_id"] == pane {
+			name = core.Str(core.Obj(a)["name"])
 			break
 		}
 	}
@@ -90,11 +90,11 @@ func coordinator(agents []any, id string) object {
 	var chosen object
 	var lowest uint64
 	for _, item := range agents {
-		a := obj(item)
-		if a["workspace_id"] != id || a["agent"] != agent.HookHost().Herdr || str(a["name"]) != "" {
+		a := core.Obj(item)
+		if a["workspace_id"] != id || a["agent"] != agent.HookHost().Herdr || core.Str(a["name"]) != "" {
 			continue
 		}
-		pane := str(a["pane_id"])
+		pane := core.Str(a["pane_id"])
 		n, err := strconv.ParseUint(pane[strings.LastIndex(pane, "p")+1:], 10, 64)
 		if err != nil {
 			n = ^uint64(0)
@@ -116,14 +116,14 @@ func cellWidth(c rune) int {
 	return 1
 }
 func proposed(ws, current, written object, agents []any) string {
-	id, label := str(ws["workspace_id"]), str(ws["label"])
+	id, label := core.Str(ws["workspace_id"]), core.Str(ws["label"])
 	auto := written[id] == label
 	for _, a := range agents {
-		if obj(a)["workspace_id"] != id {
+		if core.Obj(a)["workspace_id"] != id {
 			continue
 		}
 		for _, k := range []string{"cwd", "foreground_cwd"} {
-			if p := str(obj(a)[k]); p != "" && filepath.Base(p) == label {
+			if p := core.Str(core.Obj(a)[k]); p != "" && filepath.Base(p) == label {
 				auto = true
 			}
 		}
@@ -131,9 +131,9 @@ func proposed(ws, current, written object, agents []any) string {
 	if !auto {
 		return ""
 	}
-	title := str(current["terminal_title_stripped"])
+	title := core.Str(current["terminal_title_stripped"])
 	if title == "" {
-		title = str(current["terminal_title"])
+		title = core.Str(current["terminal_title"])
 	}
 	title = strings.Join(strings.Fields(titlePrefix.ReplaceAllString(strings.TrimSpace(title), "")), " ")
 	if title == "" {
@@ -191,7 +191,7 @@ func labelWorkspace(all, write bool) error {
 	if err != nil {
 		return err
 	}
-	agents, ok := obj(data["result"])["agents"].([]any)
+	agents, ok := core.Obj(data["result"])["agents"].([]any)
 	if !ok {
 		return errors.New("invalid agents")
 	}
@@ -208,13 +208,13 @@ func labelWorkspace(all, write bool) error {
 	}
 	path := filepath.Join(root, "herdr-workspace-labels.json")
 	written, _ := core.Object(path)
-	workspaces, ok := obj(spaces["result"])["workspaces"].([]any)
+	workspaces, ok := core.Obj(spaces["result"])["workspaces"].([]any)
 	if !ok {
 		return errors.New("invalid workspaces")
 	}
 	for _, item := range workspaces {
-		ws := obj(item)
-		id := str(ws["workspace_id"])
+		ws := core.Obj(item)
+		id := core.Str(ws["workspace_id"])
 		agent := coordinator(agents, id)
 		if agent == nil || !all && (id != own || agent["pane_id"] != pane) {
 			continue
@@ -224,7 +224,7 @@ func labelWorkspace(all, write bool) error {
 			continue
 		}
 		if all {
-			fmt.Printf("%s: %s -> %s\n", id, str(ws["label"]), label)
+			fmt.Printf("%s: %s -> %s\n", id, core.Str(ws["label"]), label)
 		}
 		if write {
 			if _, err := origin.Herdr("workspace", "rename", id, label); err != nil {
