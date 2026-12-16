@@ -408,6 +408,7 @@ func TestPushNeedsWholeTeam(t *testing.T) {
 	}
 	parent := core.Str(core.Obj(decode(t, s.review(t, 0, "start")))["review_run"])
 	s.review(t, 0, "finish", parent, "--summary", "verified")
+	s.moveMain(t, "auth/other.txt", "from main\n")
 	push(0)
 	s.commitFile(t, "auth/login.txt", "changed\n")
 	s.review(t, 0, "rereview", parent)
@@ -448,7 +449,12 @@ func TestShipStopsAfterThreeRounds(t *testing.T) {
 	ship(0)
 	s.asked(t)
 	s.commitFile(t, "auth/login.txt", "third\n")
-	if msg := ship(1); !strings.Contains(msg, "Review limit reached (3/3)") || s.asked(t) != "codex" {
+	ship(0)
+	if got := s.asked(t); got != "codex claude" {
+		t.Fatal("asked", got)
+	}
+	s.commit(t, "fourth")
+	if msg := ship(1); !strings.Contains(msg, "Review limit reached (3/3)") || s.asked(t) != "" {
 		t.Fatal(msg)
 	}
 }

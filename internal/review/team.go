@@ -26,12 +26,12 @@ func selectTeam(human object, all bool) ([]object, error) {
 
 // shortTeam reports whether the change came to need more reviewers than the
 // review started with.
-func shortTeam(cwd string, trigger object, head string) bool {
+func shortTeam(cwd string, trigger object, base, head string) bool {
 	slots, explicit := trigger["reviewer_slots"]
 	if !explicit {
 		return false
 	}
-	human, err := Assess(cwd, core.Str(trigger["base_sha"]), head)
+	human, err := Assess(cwd, base, head)
 	if err != nil {
 		return true
 	}
