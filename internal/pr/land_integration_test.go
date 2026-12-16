@@ -95,7 +95,7 @@ func TestLand(t *testing.T) {
 test "$1" = --settings && test -f "$2" && test "$3" = -c || exit 2
 test -z "$GH_TOKEN" && test "$TMPDIR" = "$CLAUDE_CODE_TMPDIR" || exit 3
 echo "$4"
-if test "$4" = generate; then echo generated > README.md; rm .git; exit; fi
+if test "$4" = generate; then echo generated > README.md; : > .git; exit; fi
 test "$4" = "make 'two words'" || test "$4" = "make lint"
 `
 	testkit.Command(t, filepath.Join(root, "srt"), stub)
