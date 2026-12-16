@@ -126,8 +126,9 @@ func (r reviewRun) collectNative(ctx context.Context, header string) error {
 // removeWorkspace keeps the report and the session record. The next round makes
 // a new checkout.
 func (r reviewRun) removeWorkspace() {
-	tree := filepath.Join(r.dir, "checkout")
-	for _, path := range []string{tree, filepath.Join(r.dir, "home"), filepath.Join(r.dir, "cache"), worker.ReviewTemp(core.RealPath(tree))} {
+	dir := core.RealPath(r.dir)
+	tree := filepath.Join(dir, "checkout")
+	for _, path := range []string{tree, filepath.Join(dir, "home"), filepath.Join(dir, "cache"), worker.ReviewTemp(tree)} {
 		if err := removeTree(path); err != nil {
 			fmt.Fprintf(os.Stderr, "Cannot remove %s: %v\n", path, err)
 		}

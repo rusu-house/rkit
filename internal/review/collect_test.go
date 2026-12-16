@@ -113,6 +113,9 @@ func TestNativeReview(t *testing.T) {
 			t.Fatal("removed the report")
 		}
 	}
+	if left, _ := filepath.Glob(filepath.Join(s.root, "rkit-review-*")); len(left) != 0 {
+		t.Fatal("left temporary directories", left)
+	}
 	if len(pending()) != 0 {
 		t.Fatal("still pending")
 	}
