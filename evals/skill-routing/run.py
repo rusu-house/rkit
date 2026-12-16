@@ -138,6 +138,10 @@ def commands(text):
             if ch == quote:
                 quote = None
             current += ch
+        elif ch == "#" and (not current or current[-1].isspace()):
+            while i < len(text) and text[i] != "\n":
+                i += 1
+            continue
         elif ch in "'\"":
             quote = ch
             current += ch
@@ -153,6 +157,8 @@ def commands(text):
             current += ch
         i += 1
     parts.append(current)
+    if quote:
+        parts = re.split(r"&&|\|\||[;|\n]", text)
     parts = [p.strip() for p in parts]
     return [p for p in parts if p and not re.search(r"(^|\s)(--help|-h)(\s|$)", p)]
 

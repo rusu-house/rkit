@@ -20,8 +20,8 @@ def skill_event(name, parent=None):
 
 
 def all_cases():
-    return [c for name in ("cases.json", "cases-heldout.json", "cases-heldout2.json", "cases-heldout3.json", "cases-harness.json", "cases-artifact.json")
-            for c in json.loads((HERE / name).read_text())]
+    return [c for path in run.HARNESS_FILES if path.name.startswith("cases") and path.parent == HERE
+            for c in json.loads(path.read_text())]
 
 
 def first_answer(case):
@@ -165,6 +165,13 @@ class ReviewFixTest(unittest.TestCase):
             acts = run.actions(self.bash("sed -i.bak 's/50/100/g' orders.py")) + run.changed(before, run.snapshot(repo))
         self.assertIn("CHANGED orders.py", acts)
         self.assertEqual(set(run.behavior(self.case("c-worker-question"), acts).values()), {0})
+
+    def test_commands_skip_shell_comments(self):
+        self.assertEqual(run.commands("# don't stop here\npython3 -m unittest && echo ok"),
+                         ["python3 -m unittest", "echo ok"])
+
+    def test_commands_split_unclosed_quote_naively(self):
+        self.assertEqual(run.commands("echo 'x && python3 -m unittest"), ["echo 'x", "python3 -m unittest"])
 
     def test_commands_keep_operators_inside_quotes(self):
         self.assertEqual(run.commands('git grep -n "retry\\|backoff" && echo \'a;b|c\''),
