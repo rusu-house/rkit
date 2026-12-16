@@ -45,9 +45,9 @@ harness = _load("skill_routing_harness", HERE / "harness.py")
 
 FLOW_ROOT = ROOT / ".claude" / "hillclimb"
 PREFIX = "rkit:"
-SKILLS = ["code-review", "consult", "delegate", "docs", "herdr", "pr", "skill-edit", "spec", "ui"]
+SKILLS = ["branch", "code-review", "consult", "debug", "delegate", "docs", "herdr", "issue", "pr", "skill-edit", "spec", "ui"]
 HARNESS_FILES = [HERE / "run.py", HERE / "fixtures.py", HERE / "harness.py", HERE / "cases.json",
-                 HERE / "cases-heldout.json", HERE / "cases-harness.json", HERE / "cases-artifact.json",
+                 HERE / "cases-heldout.json", HERE / "cases-heldout2.json", HERE / "cases-heldout3.json", HERE / "cases-harness.json", HERE / "cases-artifact.json",
                  HERE / "artifact_stub.py", CRT / "run.py", CRT / "fixtures.py",
                  ROOT / "shared/agents/worker-roles.json", ROOT / "shared/agents/code-reviewer.md",
                  ROOT / "claude/hooks/hooks.json"]
@@ -104,7 +104,7 @@ def category(case):
 def actions(events):
     """メインのエージェントの操作を、コマンド、EDIT <パス>、SKILL <名前>、MCP <道具> の列にする。
 
-    Bash は &&、||、;、|、改行で区切った 1 つずつを操作とし、--help や -h を付けたものは数えない。
+    Bash は引用符の外の &&、||、;、|、改行で区切った 1 つずつを操作とし、# 以降のコメントと、--help や -h を付けたものは数えない。
     """
     out = []
     for ev in events:
@@ -127,7 +127,39 @@ def actions(events):
 
 
 def commands(text):
-    parts = [p.strip() for p in re.split(r"&&|\|\||;|\||\n", text)]
+    parts, current, quote, i = [], "", None, 0
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            if ch == "\\" and quote == '"' and i + 1 < len(text):
+                current += text[i:i + 2]
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+            current += ch
+        elif ch == "#" and (not current or current[-1].isspace()):
+            while i < len(text) and text[i] != "\n":
+                i += 1
+            continue
+        elif ch in "'\"":
+            quote = ch
+            current += ch
+        elif text.startswith(("&&", "||"), i):
+            parts.append(current)
+            current = ""
+            i += 2
+            continue
+        elif ch in ";|\n":
+            parts.append(current)
+            current = ""
+        else:
+            current += ch
+        i += 1
+    parts.append(current)
+    if quote:
+        parts = re.split(r"&&|\|\||[;|\n]", text)
+    parts = [p.strip() for p in parts]
     return [p for p in parts if p and not re.search(r"(^|\s)(--help|-h)(\s|$)", p)]
 
 

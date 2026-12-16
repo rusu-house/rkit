@@ -58,16 +58,22 @@ evals/results/
 !shared/rules/**
 # 個人用スキルを除外するため、配布するディレクトリを個別に指定する。
 !shared/skills/
+!shared/skills/branch/
+!shared/skills/branch/**
 !shared/skills/code-review/
 !shared/skills/code-review/**
 !shared/skills/consult/
 !shared/skills/consult/**
+!shared/skills/debug/
+!shared/skills/debug/**
 !shared/skills/delegate/
 !shared/skills/delegate/**
 !shared/skills/docs/
 !shared/skills/docs/**
 !shared/skills/herdr/
 !shared/skills/herdr/**
+!shared/skills/issue/
+!shared/skills/issue/**
 !shared/skills/pr/
 !shared/skills/pr/**
 !shared/skills/retro/
