@@ -128,7 +128,7 @@ func TestPolicy(t *testing.T) {
 	if err != nil || !p.matches("routine", "ui/menu.txt") || p.matches("routine", "ui2/menu.txt") || !p.matches("protected", "ui/cart/submit.go") {
 		t.Fatalf("policy: %v %v", p, err)
 	}
-	for _, path := range []string{"docs/.private/a.md", "docs/AGENTS.override.md", "docs/skill.md", "docs/login.md", "services/billing-test.rs"} {
+	for _, path := range []string{"docs/.private/a.md", "docs/AGENTS.override.md", "docs/skill.md", "docs/login.md", "REVIEW.md", "services/billing-test.rs"} {
 		if !sensitive(path) {
 			t.Errorf("missed %q", path)
 		}

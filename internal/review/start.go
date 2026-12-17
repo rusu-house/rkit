@@ -165,6 +165,9 @@ func newRequest(a args.Args) (request, error) {
 	if err != nil {
 		return req, err
 	}
+	if _, err := criteria(req.cwd, req.target); err != nil {
+		return req, err
+	}
 	req.human, err = Assess(req.cwd, req.target, req.head)
 	return req, err
 }
