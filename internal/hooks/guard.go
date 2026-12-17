@@ -81,8 +81,12 @@ func withoutScratchDeletes(cmd string) string {
 	for {
 		m := scratchDelete.FindStringSubmatchIndex(cmd)
 		if m == nil || slices.ContainsFunc(strings.Fields(cmd[m[4]:m[5]]), func(arg string) bool {
-			name := strings.Trim(arg, `"${}`)
-			return strings.Contains(arg, "$") && !temporary(cmd, name, m[0])
+			name := strings.Trim(arg, `'"${}`)
+			if strings.Contains(arg, "$") {
+				return !temporary(cmd, name, m[0])
+			}
+			dir, err := filepath.EvalSymlinks(filepath.Dir(name))
+			return err == nil && !scratchpad.MatchString(dir)
 		}) {
 			return cmd
 		}

@@ -1,6 +1,10 @@
 package hooks
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestGuardScratchDeletes(t *testing.T) {
 	guardHome(t)
@@ -31,6 +35,10 @@ func TestGuardScratchDeletes(t *testing.T) {
 		"D=$(mktemp -d); find src | xargs rm -f $D":               2,
 		"rm -rf " + pad + "/..":                                   2,
 		"rm -rf " + pad + "/a/.":                                  2,
+		"rm -rf '" + pad + "/clone'":                              0,
+		"D=$(mktemp -d -t demo.XXXX); rm -rf $D":                  0,
+		"D=$(mktemp -d \"build cache.XXXX\"); rm -rf $D":          2,
+		"D=$(mktemp -d); rm -rf $D' ' src":                        2,
 		"rm -rf $D":                                               2,
 		"D=$(mktemp -d); D=src; rm -rf $D":                        2,
 		"D=$(mktemp -d); read -r D; rm -rf $D":                    2,
@@ -53,6 +61,28 @@ func TestGuardScratchDeletes(t *testing.T) {
 	for cmd, want := range cases {
 		if got := guard(object{"session_id": cmd, "cwd": t.TempDir(), "tool_input": object{"command": cmd}}, nil); got != want {
 			t.Errorf("%q: %d, want %d", cmd, got, want)
+		}
+	}
+}
+
+func TestGuardScratchDeleteThroughLink(t *testing.T) {
+	guardHome(t)
+	root, err := os.MkdirTemp("/tmp", "claude-0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(root) })
+	pad := filepath.Join(root, "project/session/scratchpad")
+	if err := os.MkdirAll(filepath.Join(pad, "clone/out"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(t.TempDir(), filepath.Join(pad, "linked")); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]int{"clone/out": 0, "linked": 0, "linked/.git": 2} {
+		cmd := "rm -rf " + filepath.Join(pad, path)
+		if got := guard(object{"session_id": path, "cwd": t.TempDir(), "tool_input": object{"command": cmd}}, nil); got != want {
+			t.Errorf("%s: %d, want %d", path, got, want)
 		}
 	}
 }

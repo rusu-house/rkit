@@ -32,12 +32,15 @@ var readerImport = regexp.MustCompile(`\b(?:from\s+` + readerModule + `\s+import
 var quotedWord = regexp.MustCompile(`\\?["'][\w-]+\\?["']`)
 var runsCode = regexp.MustCompile(`\b(?:import|exec|eval|breakpoint|__import__)\b`)
 
-const makesTemporary = `\$\(mktemp\b[^()\n;&|]*\)`
-const scratchFile = `(?:/private)?/tmp/claude-\d+/[\w-]+/[\w-]+/scratchpad(?:/\.?\w[\w.-]*)+`
-const scratchTarget = `\$\w+|\$\{\w+\}|"\$\w+"|"\$\{\w+\}"|` + scratchFile + `|"` + scratchFile + `"`
+const makesTemporary = `\$\(mktemp(?:[ \t]+(?:[\w./+-]+|"[\w./+-]+"))*\)`
+const scratchRoot = `(?:/private)?/tmp/claude-\d+/[\w-]+/[\w-]+/scratchpad`
+const scratchFile = scratchRoot + `(?:/\.?\w[\w.-]*)+`
+const scratchTarget = `\$\w+|\$\{\w+\}|"\$\w+"|"\$\{\w+\}"|` + scratchFile + `|"` + scratchFile + `"|'` + scratchFile + `'`
+
+var scratchpad = regexp.MustCompile(`^` + scratchRoot + `(?:/|$)`)
 
 // Groups: the command, then its targets. A command given more targets at run time, as by xargs, does not match.
-var scratchDelete = regexp.MustCompile(`(?:^|[;&|\n]\s*|\btrap\s+')(rm(?:\s+-[a-zA-Z]+)*)((?:[ \t]+(?:` + scratchTarget + `))+)[ \t]*(?:2>/dev/null[ \t]*)?(?:[;&|)\n]|$|'\s)`)
+var scratchDelete = regexp.MustCompile(`(?:^|[;&|\n]\s*)(rm(?:\s+-[a-zA-Z]+)*)((?:[ \t]+(?:` + scratchTarget + `))+)[ \t]*(?:2>/dev/null[ \t]*)?(?:[;&|)\n]|$)`)
 
 // The beginning of a command includes shell keywords, assignments, redirections,
 // wrappers and command strings passed to an interpreter.
