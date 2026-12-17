@@ -90,10 +90,10 @@ func TestLedger(t *testing.T) {
 	}
 	root := filepath.Dir(r.dir)
 	stats := collect(root, "2026-10-12")
-	if stats["max_rounds"] != 3 || !reflect.DeepEqual(stats["must_fix"], map[string]int{"fixed_confirmed": 1, "fixed_unconfirmed": 1}) {
+	if !reflect.DeepEqual(stats["rounds"], map[int]int{3: 1}) || !reflect.DeepEqual(stats["must_fix"], map[string]int{"fixed_confirmed": 1, "fixed_unconfirmed": 1}) {
 		t.Fatal(stats)
 	}
-	if collect(root, "2026-10-13")["max_rounds"] != 0 {
+	if len(collect(root, "2026-10-13")["rounds"].(map[int]int)) != 0 {
 		t.Fatal("included earlier review")
 	}
 }

@@ -33,7 +33,7 @@ func collect(root, since string) object {
 	reviews, findings, fixes := map[string]int{}, map[string]int{}, map[string]int{}
 	verdicts := map[string]map[string]int{}
 	unverified, skips := []object{}, []object{}
-	maxRounds := 0
+	rounds := map[int]int{}
 	teams := map[int]*teamStats{}
 	entries, _ := os.ReadDir(root)
 	for _, entry := range entries {
@@ -71,10 +71,9 @@ func collect(root, since string) object {
 			}
 			verdicts[kind][first]++
 		}
-		if most > 1 {
-			reviews["rereviewed"]++
+		if most > 0 {
+			rounds[most]++
 		}
-		maxRounds = max(maxRounds, most)
 		for _, f := range l.Findings {
 			findings[f.Severity]++
 			if f.Severity != must {
@@ -112,7 +111,7 @@ func collect(root, since string) object {
 			skips = append(skips, object{"command": cmd, "at": row["at"], "branch": row["branch"], "reason": row["reason"]})
 		}
 	}
-	return object{"ledger": root, "since": since, "reviews": reviews, "max_rounds": maxRounds, "first_verdicts": verdicts, "findings": findings, "must_fix": fixes, "unverified": unverified, "skips": skips, "by_team_size": teams}
+	return object{"ledger": root, "since": since, "reviews": reviews, "rounds": rounds, "first_verdicts": verdicts, "findings": findings, "must_fix": fixes, "unverified": unverified, "skips": skips, "by_team_size": teams}
 }
 
 // Compare first reports on the same commit, in configured order. A shared
