@@ -67,6 +67,7 @@ const results = await pipeline(
   (d) =>
     agent(
       `\`${DIFF_CMD}\` を実行して変更内容をレビューする。観点: ${d.prompt}\n` +
+        'リポジトリの直下に REVIEW.md があれば、その基準で重大度と報告の範囲を決める。' +
         '根拠が明確な指摘だけを findings に含める。指摘がなければ空配列を返す。',
       { label: `review:${d.key}`, phase: 'Review', schema: FINDINGS }
     ),

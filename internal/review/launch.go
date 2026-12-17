@@ -162,12 +162,16 @@ func (q request) launchChild(parent, id string, i int, scope string) (object, er
 	if q.context != "" {
 		objective += " 依頼書は " + core.RealPath(context) + " を読む。"
 	}
+	rules, err := criteria(q.cwd, q.base)
+	if err != nil {
+		return nil, err
+	}
 	trigger := q.trigger()
 	trigger["worker_routing"], trigger["focus"] = q.team[i], q.focus[i]
 	if q.external {
 		trigger["external"] = true
 	}
-	err := q.init(id, filepath.Join(q.root, parent), objective, "報告の先頭（終了ステータスを 1 行目に書く場合はその次の行）に判定（合格・要修正・判定不能）があり、指摘ごとに ID・重大度・path:line・証拠がある報告", trigger)
+	err = q.init(id, filepath.Join(q.root, parent), objective, "報告の先頭（終了ステータスを 1 行目に書く場合はその次の行）に判定（合格・要修正・判定不能）があり、指摘ごとに ID・重大度・path:line・証拠がある報告", trigger)
 	if err != nil {
 		return nil, err
 	}
@@ -180,7 +184,7 @@ func (q request) launchChild(parent, id string, i int, scope string) (object, er
 	if q.focus[i] == "run" {
 		focus = "動作検証エージェント"
 	}
-	if err := core.AtomicText(guide, []byte("重点: "+focus+"\n\n"+playbook("first-review"))); err != nil {
+	if err := core.AtomicText(guide, []byte("重点: "+focus+"\n\n"+playbook("first-review")+rules)); err != nil {
 		return nil, err
 	}
 	if q.external {

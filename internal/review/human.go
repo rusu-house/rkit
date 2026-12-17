@@ -13,31 +13,51 @@ import (
 	"unicode/utf8"
 )
 
-const policyFile = ".rkit/review.json"
+const (
+	policyFile   = ".rkit/review.json"
+	criteriaFile = "REVIEW.md"
+)
 
 type policy map[string][]string
 
-// Policy comes exclusively from the destination tree, before applying the change.
-// Decode keys explicitly so duplicate, misspelled and null rules are rejected.
-func readPolicy(cwd, base string) (policy, error) {
-	bad := errors.New("Cannot read .rkit/review.json on the target branch")
-	entry, err := git(cwd, "ls-tree", "-z", base, "--", policyFile)
+// targetFile reads from the destination tree, so that a change cannot relax the
+// rules it is reviewed under.
+func targetFile(cwd, target, path string) (data []byte, found bool, err error) {
+	bad := fmt.Errorf("Cannot read %s on the target branch", path)
+	entry, err := git(cwd, "ls-tree", "-z", target, "--", path)
 	if err != nil {
-		return nil, bad
+		return nil, false, bad
 	}
 	if len(entry) == 0 {
-		return nil, nil
+		return nil, false, nil
 	}
 	if !bytes.HasPrefix(entry, []byte("100644 blob ")) {
-		return nil, bad
+		return nil, false, bad
 	}
-	data, err := git(cwd, "cat-file", "blob", base+":"+policyFile)
-	if err != nil || !bytes.HasPrefix(bytes.TrimLeft(data, " \t\r\n"), []byte("{")) {
-		return nil, bad
+	if data, err = git(cwd, "cat-file", "blob", target+":"+path); err != nil {
+		return nil, false, bad
+	}
+	return data, true, nil
+}
+
+func readPolicy(cwd, target string) (policy, error) {
+	data, found, err := targetFile(cwd, target, policyFile)
+	if err != nil || !found {
+		return nil, err
 	}
 	return parsePolicy(data)
 }
 
+// criteria returns the repository's own review rules as a section of the playbook.
+func criteria(cwd, target string) (string, error) {
+	data, found, err := targetFile(cwd, target, criteriaFile)
+	if err != nil || !found {
+		return "", err
+	}
+	return "\n## このリポジトリの基準\n\nマージ先の `REVIEW.md` の内容。重大度の判断、重点、報告しないものは、上の説明よりこちらを優先する。報告形式は変えない。\n\n" + strings.TrimSpace(string(data)) + "\n", nil
+}
+
+// Decode keys explicitly so duplicate, misspelled and null rules are rejected.
 func parsePolicy(data []byte) (policy, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	invalid := func() error {
@@ -100,6 +120,9 @@ func (p policy) matches(key, path string) bool {
 var sensitiveWord = regexp.MustCompile(`(?i)(^|[^a-z0-9])(auth|authn|authz|authentication|authorization|login|oauth|billing|payments?|permissions?|credentials?|secrets?|security|migrations?|codeowners|publish|releases?|deploy|deployments?)([^a-z0-9]|$)`)
 
 func sensitive(path string) bool {
+	if path == criteriaFile {
+		return true
+	}
 	for _, part := range strings.Split(path, "/") {
 		if strings.HasPrefix(part, ".") || instruction(part) {
 			return true

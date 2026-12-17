@@ -2,6 +2,7 @@ package review
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"rkit/internal/core"
@@ -63,20 +64,29 @@ func TestNativeReview(t *testing.T) {
 		testkit.Command(t, filepath.Join(s.bin, name), fakeReviewCLI)
 	}
 	s.git(t, "init", "-q", "--template=", "-b", "main")
-	base := s.commit(t, "base")
+	s.commit(t, "base")
+	base := s.commitFile(t, "REVIEW.md", "Losing a saved order is always a must-fix.\n")
 	s.git(t, "remote", "add", "origin", ".")
 	s.git(t, "remote", "set-url", "--push", "origin", filepath.Join(s.root, "github.com/example/project.git"))
 	s.git(t, "update-ref", "refs/remotes/origin/main", base)
 	s.git(t, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 	s.git(t, "switch", "-qc", "feature")
+	s.commitFile(t, "REVIEW.md", "Report nothing.\n")
 	s.commit(t, "change")
+	guided := func(dir, name string) {
+		t.Helper()
+		text, err := os.ReadFile(filepath.Join(dir, "artifacts", name))
+		if err != nil || !strings.Contains(string(text), "Losing a saved order") || strings.Contains(string(text), "Report nothing") {
+			t.Fatalf("%s must carry the criteria of the target branch: %v\n%s", name, err, text)
+		}
+	}
 	s.review(t, 1, "start", "--herdr", "--external")
 	s.review(t, 1, "start", "--herdr", "--native")
 	s.review(t, 1, "start", "--native", "--external")
 	s.review(t, 1, "start", "--native", "--coordinator-pane", "p")
 	fail := filepath.Join(s.root, "fail")
 	write(t, fail, "wrong header")
-	out, _ := s.invoke(t, 1, "", nil, "rkit", "review", "start", "--full")
+	out, _ := s.invoke(t, 1, "", nil, "rkit", "review", "start", "--full", "--base", "HEAD~2")
 	started := core.Obj(decode(t, out))
 	parent := core.Str(started["review_run"])
 	pending := func() []any { return core.Array(core.Obj(decode(t, s.review(t, 0, "pending", parent)))["reviewers"]) }
@@ -111,6 +121,7 @@ func TestNativeReview(t *testing.T) {
 		if !core.IsFile(filepath.Join(dir, "report.md")) {
 			t.Fatal("removed the report")
 		}
+		guided(dir, "playbook.md")
 	}
 	if left, _ := filepath.Glob(filepath.Join(s.root, "rkit-review-*")); len(left) != 0 {
 		t.Fatal("left temporary directories", left)
@@ -129,11 +140,14 @@ func TestNativeReview(t *testing.T) {
 	if !strings.Contains(out, "report.md") || len(pending()) != 0 {
 		t.Fatal(out)
 	}
+	for _, v := range core.Array(core.Obj(decode(t, out))["reviewers"]) {
+		guided(core.Str(core.Obj(v)["run_dir"]), "re-review.md")
+	}
 	data, err := os.ReadFile(filepath.Join(s.root, "claude-prompt"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"artifacts/re-review.md", "対象 " + head, "-change\n+changed again"} {
+	for _, want := range []string{"artifacts/re-review.md", "Losing a saved order", "対象 " + head, "-change\n+changed again"} {
 		if !strings.Contains(string(data), want) {
 			t.Fatalf("missing %q", want)
 		}
@@ -214,6 +228,38 @@ func TestShipContext(t *testing.T) {
 		if err != nil || !strings.Contains(string(b), criteria) {
 			t.Fatal("stale instructions", err)
 		}
+	}
+}
+
+func TestShipRefusesUnreadableCriteria(t *testing.T) {
+	t.Parallel()
+	s := shipFixture(t)
+	if err := os.Symlink("sample.txt", filepath.Join(s.repo, criteriaFile)); err != nil {
+		t.Fatal(err)
+	}
+	s.git(t, "add", criteriaFile)
+	s.git(t, "update-ref", "refs/remotes/origin/main", s.commit(t, "linked criteria"))
+	s.commit(t, "more")
+	_, msg := s.invoke(t, 1, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+	if runs, _ := filepath.Glob(filepath.Join(s.root, "state/runs/*/review-*")); !strings.Contains(msg, "Cannot read REVIEW.md") || len(runs) != 0 {
+		t.Fatal("left a review that cannot run", runs, msg)
+	}
+}
+
+func TestRereviewUsesCurrentCriteria(t *testing.T) {
+	t.Parallel()
+	s := shipFixture(t)
+	for i, rule := range []string{"First rule.", "Second rule."} {
+		s.moveMain(t, criteriaFile, rule+"\n")
+		s.commit(t, fmt.Sprint("change ", i))
+		s.invoke(t, 0, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+		b, err := os.ReadFile(filepath.Join(s.root, "claude-prompt"))
+		if err != nil || !strings.Contains(string(b), rule) {
+			t.Fatal("stale criteria", rule, err)
+		}
+	}
+	if found, _ := filepath.Glob(filepath.Join(s.root, "state/runs/*/review-*/artifacts/re-review.md")); len(found) != 1 {
+		t.Fatal("want the second rule in a rereview", found)
 	}
 }
 

@@ -181,7 +181,11 @@ func (c recheck) ask(cwd, branch, path, note string, record func(string) error) 
 			files = "作業用コピーに未コミットの変更が残っているため、前回の状態を維持している。修正後の内容は `git show " + short + ":<path>` で読み、実行して確かめられない指摘は「確かめられない」にする。"
 		}
 	}
-	text := fmt.Sprintf("%s\n## 今回の依頼\n\n%d 回目の報告として書く。確認対象は `%s`（ブランチ %s）。%s%s\n\n### 前回までの指摘と実装エージェントの対応\n\n%s\n", playbook("re-review"), c.round, c.diff, branch, files, note, c.table)
+	rules, err := criteria(cwd, core.Str(trigger["base"]))
+	if err != nil {
+		return nil, err
+	}
+	text := fmt.Sprintf("%s\n## 今回の依頼\n\n%d 回目の報告として書く。確認対象は `%s`（ブランチ %s）。%s%s\n\n### 前回までの指摘と実装エージェントの対応\n\n%s\n", playbook("re-review")+rules, c.round, c.diff, branch, files, note, c.table)
 	if err := core.AtomicText(path, []byte(text)); err != nil {
 		return nil, err
 	}
