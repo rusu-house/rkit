@@ -29,6 +29,8 @@ func TestReadPushIgnoresProse(t *testing.T) {
 		"cat > run.sh <<'E'\n" + push + "\nE\nchmod +x run.sh; ./run.sh",
 		"cat > run.sh <<'E'\n" + push + "\nE\n./run.sh",
 		"cat > Makefile <<'E'\nrelease:\n\t" + push + "\nE\nmake release",
+		"cat > CMakeLists.txt <<'E'\nexecute_process(COMMAND " + push + ")\nE\ncmake -B build",
+		"sh -s \\\ncat > a.md <<'E'\n" + push + "\nE",
 		"cat > main.go <<'E'\n" + push + "\nE\ngo run .",
 		"cat > guide.md <<OUT\ncat > version.txt <<'E'\n$(" + push + ")\nE\nOUT",
 		"bash <<X && cat > a.md <<'E'\n" + push + "\nX\nnote\nE",

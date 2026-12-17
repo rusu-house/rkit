@@ -15,6 +15,10 @@ func WithoutProse(command string) string {
 	var kept []string
 	for i := 0; i < len(lines); i++ {
 		m := writesProse.FindStringSubmatch(lines[i])
+		// CMake runs its .txt files, and a continued line may not start with cat.
+		if strings.Contains(lines[i], "CMakeLists.txt") || i > 0 && strings.HasSuffix(lines[i-1], "\\") {
+			m = nil
+		}
 		if m == nil && strings.Contains(lines[i], "<<") {
 			return strings.Join(append(kept, lines[i:]...), "\n")
 		}
