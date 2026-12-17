@@ -1,6 +1,7 @@
 package hooks
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"fmt"
 	"os"
@@ -40,16 +41,21 @@ func guard(event object, args []string) int {
 	}
 	var pushes []pushed
 	moved := map[string]string{}
+	tree := func(dir string) string { return cmp.Or(core.Git(dir, "rev-parse", "--show-toplevel"), dir) }
 	forced := false
 	for _, g := range calls {
 		if to := g.movesTo(); to != "" && g.dir != "" {
-			moved[g.dir] = to
+			moved[tree(g.dir)] = to
 		}
 		if g.name != "push" {
 			continue
 		}
 		if p := shell.PushOf(g.args); !p.DryRun {
-			pushes = append(pushes, pushed{p, g.dir, moved[g.dir]})
+			branch := ""
+			if len(moved) > 0 && g.dir != "" {
+				branch = moved[tree(g.dir)]
+			}
+			pushes = append(pushes, pushed{p, g.dir, branch})
 			forced = forced || p.Force
 		}
 	}
