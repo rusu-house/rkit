@@ -27,6 +27,7 @@ func TestParse(t *testing.T) {
 		`a '#b' \#c d#e`:                     `a|#b|#c|d#e`,
 		`a 1 >f 2>'out file' 3 2>&1; b`:      `a|1|3; b`,
 		`a 1 >f&&b &>f <<<"x y" c`:           `a|1; b|c`,
+		`a 1&>f; b 1>f`:                      `a|1; b`,
 		"a \"$(b c)\" \"`d e`\"":             `a|$_|$_(b|c)(d|e)`,
 		`a "$(b "it's")" $'c\'d' && e`:       `a|$_|$c'd(b|it's); e`,
 		`a $(b ')' "(" \)) && c`:             `a|$_(b|)|(|)); c`,

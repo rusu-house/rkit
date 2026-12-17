@@ -47,6 +47,13 @@ func TestGuardBlocksDiscardsExceptNamedFiles(t *testing.T) {
 	cases := map[string]int{
 		`git checkout HEAD staged`:                                 2,
 		`git checkout HEAD a.go`:                                   0,
+		`git checkout 2025&>log`:                                   2,
+		`git checkout 2025 &>log`:                                  2,
+		`git checkout main 2>log`:                                  0,
+		`git checkout --conflict merge main`:                       0,
+		`git checkout --conflict=merge main`:                       0,
+		`git checkout --conflict merge src`:                        2,
+		`git restore --conflict merge a.go`:                        0,
 		`echo $(sed 's/)//' a.go); git reset --hard`:               2,
 		`v=$(awk -F')' '{print $1}' a.go); git reset --hard`:       2,
 		`n=$(echo ")"); git stash clear`:                           2,

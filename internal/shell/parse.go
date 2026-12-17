@@ -84,15 +84,12 @@ func (p *parser) script(end byte) []Command {
 		case end != 0 && c == end:
 			finish()
 			return out
-		case strings.HasPrefix(rest, "$(") || c == '`':
-			p.substitution(&word, &command)
-			started, quoted = true, true
-		case strings.HasPrefix(rest, "<(") || strings.HasPrefix(rest, ">("):
+		case c == '`' || strings.HasPrefix(rest, "$(") || strings.HasPrefix(rest, "<(") || strings.HasPrefix(rest, ">("):
 			p.substitution(&word, &command)
 			started, quoted = true, true
 		case c == '<' || c == '>' || strings.HasPrefix(rest, "&>"):
-			// The number in 2>file is not a word.
-			if !quoted && strings.Trim(word.String(), "0123456789") == "" {
+			// The number in 2>file is not a word. &> takes no number.
+			if c != '&' && !quoted && strings.Trim(word.String(), "0123456789") == "" {
 				started = false
 			}
 			flush()

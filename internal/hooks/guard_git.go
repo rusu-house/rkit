@@ -121,7 +121,7 @@ func readGit(words []string, dir string) gitCall {
 			g.dashes = true
 		case strings.HasPrefix(w, "-"):
 			g.flags = append(g.flags, w)
-			if w == "-s" || w == "--source" {
+			if w == "-s" || w == "--source" || w == "--conflict" {
 				i++
 			}
 		default:
