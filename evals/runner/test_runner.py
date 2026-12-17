@@ -394,6 +394,11 @@ class ExecuteTest(unittest.TestCase):
 
         class Interrupting(real):
             submitted = 0
+            pools = []
+
+            def __init__(self, *a, **k):
+                super().__init__(*a, **k)
+                Interrupting.pools.append(self)
 
             def submit(self, *a, **k):
                 Interrupting.submitted += 1
@@ -405,6 +410,8 @@ class ExecuteTest(unittest.TestCase):
                 self.quiet(execute.start, ["fake"], self.arms, dict(self.opts, jobs=1))
             self.assertTrue(claude.STOPPED.is_set())
         finally:
+            for pool in Interrupting.pools:
+                pool.shutdown()
             claude.STOPPED.clear()
 
     def test_shared_declared_without_value_is_read_from_the_assignment(self):
