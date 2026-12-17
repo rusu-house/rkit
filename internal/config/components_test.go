@@ -13,7 +13,8 @@ func TestComponentPolicy(t *testing.T) {
 	t.Setenv("RKIT_BASH_GUARD", "off")
 	for _, test := range []struct{ input, reap, guard string }{
 		{`{}`, "off", "off"},
-		{`{"components":{"worker-reap":"on","bash-guard":"shadow"}}`, "on", "shadow"},
+		{`{"components":{}}`, "off", "off"},
+		{`{"components":{"worker-reap":"on","bash-guard":"on"}}`, "on", "on"},
 		{`{"components":{"worker-reap":"off"},"workers":false}`, "off", "off"},
 		{`{"components":{"worker-reap":"shadow","bash-guard":"off"}}`, "on", "on"},
 		{`{"components":{"review-gate":"off"}}`, "on", "on"},

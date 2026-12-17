@@ -130,7 +130,11 @@ func AppendEvent(dir, kind, actor string, fields map[string]any, mode os.FileMod
 
 // ComponentFired records an enforcement decision for later measurement.
 func ComponentFired(component, rule, target, mode string) error {
-	return AppendEvent(StateRoot(), "component.fired", "hook", map[string]any{"component": component, "rule": rule, "target": Sanitize(target, 120), "mode": mode}, 0600)
+	root := StateRoot()
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return err
+	}
+	return AppendEvent(root, "component.fired", "hook", map[string]any{"component": component, "rule": rule, "target": Sanitize(target, 120), "mode": mode}, 0600)
 }
 
 func DecodeJSON(data []byte) (any, error) {
