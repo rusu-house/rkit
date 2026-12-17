@@ -159,4 +159,4 @@ python3 evals/review-playbook/run.py --rkit <rkit のパス> --variant new --con
 
 ## 課題を足す
 
-レビューを通ったあとで直した問題は、その変更の `base` と `head`、`kind: harm`、問題の一文を [cases.json](cases.json) に足す。レビューの手順やエージェントを変えるときは、足した課題も含めて測り直す。
+レビューを通ったあとで直した問題は、[cases.json](cases.json) に `id`（課題の名前）、その変更の `base` と `head`、`kind: harm`、`known`（問題の一文）を足す。レビューの手順やエージェントを変えるときは、足した課題も含めて測り直す。
