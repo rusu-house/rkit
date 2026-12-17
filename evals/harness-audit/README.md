@@ -104,7 +104,7 @@ python3 evals/harness-audit/measure.py
 | `launch`、`config`、`codex-hook`、`codex-ready`、Claude Code の hook 配線 | 残す | 実行環境と必須 hook の確認。Codex の起動確認のモデル呼び出しも費用に含める。確認を省いた条件では比べない |
 | `pre-bash-guard`、`worker-write-gate`、`mcp-read-gate`、秘密の伏せ字、サンドボックス | 残す | 書き込み、外部操作、秘密の保護はモデルの判断だけに委ねない |
 | 外部 MCP サーバーの同梱 | 外す | 利用者が選ぶ。ワーカーの読み取り許可は既定で空にし、`worker-tools` は別に管理する |
-| `post-edit-format`、`stop-verify` | 測る | 編集ごとの整形と変更完了時の一括整形を比較。後者の hook は任意。既存の検査と同じコマンドを重ねない |
+| `stop-verify` | 測る | 変更完了時の検査。hook は任意。既存の検査と同じコマンドを重ねない |
 | `statusline`、`herdr-mark-pane`、`herdr-label-workspace`、`layout` | 外す範囲は無人実行 | 手元の表示とペイン管理に限定。経過時間と費用の記録は両方で残す |
 
 </details>
@@ -135,7 +135,7 @@ python3 evals/harness-audit/measure.py
 | `post-pr-created`、`pr-monitor`、`pr`、`ci-manager` | 残す | PR を扱うときの追跡と再開。状態の監視で足りる間はモデルを起こさない案を測る |
 | `pr` の指摘対応 | 残す | [却下・見送りを人が覆した記録](../../shared/skills/pr/references/feedback.md)がある。無人で許可されない返信は送らず、未解決のまま返す |
 | `pr` の解説、`docs`、`ui` | 測る | 求められた成果物だけを作る。要点の欠落・読み返し・操作の成功で比較。外部公開には別途権限が必要 |
-| `capture-correction`、`capture-failure`、`signals-reclassify`、`retro` | 測る | 訂正の記録と再発防止に使えた割合を分ける。失敗の自動収集は任意。記録範囲と保存先は維持 |
+| `capture-failure`、`signals-reclassify`、`retro` | 測る | 再発防止に使えた割合を見る。失敗の自動収集は任意。記録範囲と保存先は維持 |
 | `skill-edit`、`skill-smith` | 残す範囲は保守作業 | 提案と採用を分離。実行中のエージェントが自分を判定する基準を書き換えない |
 | `make check`、`make check-public`、リリース検査 | 残す | 開発・配布側で実行する。別のプロジェクトにこのリポジトリの検査手順を強制しない |
 

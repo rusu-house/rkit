@@ -86,34 +86,11 @@ trap tree true type uniq unset unzip vi vim wait wc wget
 whereis which xargs xxd yarn yq zip zsh claude codex fake-agent
 `)
 
-var corrections = []struct {
-	category string
-	pattern  *regexp.Regexp
-}{
-	{"wrong-target", regexp.MustCompile(`(?:そっち|それ|こっち|そこ|これ)じゃな[くい]`)},
-	{"wrong-target", regexp.MustCompile(`^(?:(?:あ|あっ|あー|いや|いやー|いやいや|うーん|ごめん|えっ|え|ちょっと|まって|待って)[、,。!！\s]*)*(?:そうじゃな|そうではな)`)},
-	{"wrong-target", regexp.MustCompile(`別の?(?:セッション|プロジェクト|リポジトリ|リポ|[Ii]ssue|イシュー|ブランチ|PR)`)},
-	{"negation", regexp.MustCompile(`^(?:(?:あ|あっ|あー|いや|いやー|いやいや|うーん|ごめん|えっ|え|ちょっと|まって|待って)[、,。!！\s]*)*(?:違う|ちがう|違います|違くて)`)},
-	{"negation", regexp.MustCompile(`^(?:(?:あ|あっ|あー|いや|いやー|いやいや|うーん|ごめん|えっ|え|ちょっと|まって|待って)[、,。!！\s]*)*いや.{0,40}じゃなくて`)},
-	{"negation", regexp.MustCompile(`(?:ちょっと|全然|まったく|全く)違う(?:な|ね|よ|って|$)`)},
-	{"negation", regexp.MustCompile(`(?:これ|それ|あれ|そっち|こっち|そこ|(?:その|この|今の)[^。、\s]{1,12})(?:は|も|って|、)?\s*(?:違う|違います|ちがう)`)},
-	{"negation", regexp.MustCompile(`間違(?:って|えて)(?:る|いる|ます|います)(?:よ|ね|じゃ|って|[。、!！?？\s]|$)`)},
-	{"revert", regexp.MustCompile(`元に戻して|戻して`)},
-	{"redo", regexp.MustCompile(`やり直し|やりなおし`)},
-	{"negation", regexp.MustCompile(`(?i)that'?s wrong|you broke|not what i|don'?t do that`)},
-	{"revert", regexp.MustCompile(`(?i)undo (?:this|that|it)`)},
-	{"wrong-target", regexp.MustCompile(`(?i)wrong (?:file|repo|repository|project|issue|branch|session)|not that one`)},
-}
-
 var testScript = regexp.MustCompile(`(^|/)(tests?|spec)/[^ ]+\.(py|sh|js|mjs|ts)$|(^|[-_./])(tests?|specs?)([-_.][^/ ]*)?\.(py|sh|js|mjs|ts)$`)
 
 var missing = regexp.MustCompile("(?m:(?:^|\\s)(?:zsh|\\(eval\\):\\d+|[^\\s:\"'`()]+:\\d+): command not found: (\\S.*?)\\s*$)|command not found: ([^\\s\"'`]+)|(?:^|\\s)(?:-?(?:[^\\s:]*/)?(?:ba|a|k|mk)?sh(?:: line \\d+)?|[^\\s:\"'`()]+: line \\d+): [ \\t]*([^\\s:](?:[^:\\n]|:\\S)*?)[ \\t]*: (?:command )?not found|(?:^|\\s)(?:[^\\s:]*/)?(?:sh|dash|ash|[^\\s:/]+\\.sh): \\d+: [ \\t]*([^\\s:](?:[^:\\n]|:\\S)*?)[ \\t]*: not found|(?m:(?:^[ \\t]*|:[ \\t]*)([^\\s:`'\"()<>|;&$\\\\]+): command not found\\s*$)")
 
 var failureEvidence = regexp.MustCompile(`(?i)(\bFAIL(ED|URE)?\b|\berror[: ]|\berrors?\b|\bnpm ERR!|Traceback|panic:|assertion|✗|❌|exit (code|status) [1-9]|tests? failed|cannot find|not found|ELIFECYCLE|Error \d)`)
-
-var mechanical = regexp.MustCompile(`^(?:<[a-z][a-z0-9_-]*[\s>/]|\[HERDR-WORKER\]|\[Subagent|\[Request interrupted|Another Claude session sent a message|This session is being continued from a previous conversation|A durable run needs attention|Caveat: The messages below|/[A-Za-z][\w:-]*(?:\s|$))`)
-
-var differenceQuestion = regexp.MustCompile(`(?:何|なに|どこ|どう|どれ|どの)[^。]{0,8}(?:違う|違い|ちが)|違い(?:は|が|って)|違う(?:の|んだっけ|んですか|か)(?:[？?]|$|な|ね[？?])|違います?か[？?]?|違う[？?]|(?:^|[^っ])と(?:は|も)?違う`)
 
 var wrapperValues = map[string][]string{
 	"env":        strings.Fields("--chdir --split-string --unset -C -S -u"),

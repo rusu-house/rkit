@@ -14,15 +14,6 @@
       {
         "hooks": [
           {
-            "command": "\"$HOME/.local/bin/rkit\" post-edit-format",
-            "type": "command"
-          }
-        ],
-        "matcher": "Edit|Write|MultiEdit"
-      },
-      {
-        "hooks": [
-          {
             "command": "\"$HOME/.local/bin/rkit\" run-lifecycle",
             "type": "command"
           },
@@ -39,10 +30,6 @@
     "PostToolUseFailure": [
       {
         "hooks": [
-          {
-            "command": "\"$HOME/.local/bin/rkit\" memory-failure",
-            "type": "command"
-          },
           {
             "command": "\"$HOME/.local/bin/rkit\" run-lifecycle",
             "type": "command"
@@ -140,10 +127,6 @@
         "hooks": [
           {
             "command": "\"$HOME/.local/bin/rkit\" run-lifecycle",
-            "type": "command"
-          },
-          {
-            "command": "\"$HOME/.local/bin/rkit\" capture-correction",
             "type": "command"
           }
         ]

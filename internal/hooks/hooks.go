@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"rkit/internal/core"
 	"slices"
 	"strings"
@@ -36,22 +35,14 @@ func Run(name string, args []string) int {
 			fmt.Fprintln(os.Stderr, err)
 		}
 		return code
-	case "memory-failure", "post-edit-format", "pre-bash-guard", "stop-verify", "capture-correction", "capture-failure":
+	case "pre-bash-guard", "stop-verify", "capture-failure":
 		data, _ := io.ReadAll(os.Stdin)
 		raw, _ := core.DecodeJSON(data)
 		event := core.Obj(raw)
 		switch name {
-		case "capture-correction", "capture-failure":
-			if err := capture(name, event); err != nil {
+		case "capture-failure":
+			if err := capture(event); err != nil {
 				fmt.Fprintln(os.Stderr, "Cannot record signal:", err)
-			}
-		case "memory-failure":
-			emitMemory("PostToolUseFailure", failureMemory(event))
-		case "post-edit-format":
-			path := core.Str(core.Obj(event["tool_input"])["file_path"])
-			format(path)
-			if path != "" {
-				emitMemory("PostToolUse", memoryContext(event, path, ""))
 			}
 		case "pre-bash-guard":
 			return guard(event, args)
@@ -62,33 +53,6 @@ func Run(name string, args []string) int {
 		return 2
 	}
 	return 0
-}
-func format(path string) {
-	if !core.IsFile(path) {
-		return
-	}
-	var argv []string
-	switch filepath.Ext(path) {
-	case ".ts", ".tsx", ".js", ".jsx", ".json", ".css", ".md":
-		argv = []string{"prettier", "--write"}
-	case ".py":
-		argv = []string{"black", "-q"}
-		for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
-			if core.IsFile(filepath.Join(dir, "ruff")) {
-				argv = []string{"ruff", "format"}
-				break
-			}
-		}
-	case ".go":
-		argv = []string{"gofmt", "-w"}
-	case ".rs":
-		argv = []string{"rustfmt"}
-	case ".sh":
-		argv = []string{"shfmt", "-w"}
-	default:
-		return
-	}
-	_ = exec.Command(argv[0], append(argv[1:], path)...).Run()
 }
 func verify(event object) int {
 	if event["stop_hook_active"] == true {

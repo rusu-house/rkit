@@ -4,40 +4,13 @@ import (
 	"cmp"
 	"path/filepath"
 	"regexp"
-	"rkit/internal/core"
 	"rkit/internal/shell"
 	"slices"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 )
 
 func clipTail(text string, n int) string { r := []rune(text); return string(r[max(0, len(r)-n):]) }
-func correction(prompt string) string {
-	text := strings.TrimSpace(prompt)
-	if text == "" || utf8.RuneCountInString(text) >= 400 || mechanical.MatchString(text) {
-		return ""
-	}
-	line, _, _ := strings.Cut(text, "\n")
-	head := core.Clip(strings.TrimSuffix(line, "\r"), 200)
-	question := differenceQuestion.MatchString(head)
-	for _, rule := range corrections {
-		for _, m := range rule.pattern.FindAllStringIndex(head, -1) {
-			found := head[m[0]:m[1]]
-			if found == "戻して" {
-				rest := head[m[1]:]
-				if strings.HasPrefix(rest, "ある") || strings.HasPrefix(rest, "お") || strings.HasPrefix(rest, "も") {
-					continue
-				}
-			}
-			if question && rule.category == "negation" && strings.Contains(found, "違") && !strings.HasPrefix(rule.pattern.String(), "^") {
-				break
-			}
-			return rule.category
-		}
-	}
-	return ""
-}
 func failure(command, output string) (string, string) {
 	if m := missing.FindStringSubmatch(output); m != nil {
 		for _, s := range m[1:] {
