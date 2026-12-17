@@ -31,7 +31,7 @@ func (c Component) Mode() string {
 			}
 		}
 	}
-	if err != nil && (c == BashGuard || c == StopChecks) {
+	if err != nil && c == StopChecks {
 		fmt.Fprintf(os.Stderr, "%v\n  %s stays in shadow until you fix the configuration.\n", err, c)
 		return "shadow"
 	}
