@@ -338,7 +338,7 @@ class ExecuteTest(unittest.TestCase):
             {"id": "note", "record_only": True, "answers": answers("x", "y")},
         ]))
         (evals / "fake" / "cases-heldout.json").write_text(json.dumps([
-            {"id": "h1", "want": "ok", "answers": answers("ng", "ng")}]))
+            {"id": "heldout-1", "want": "ok", "answers": answers("ng", "ng")}]))
         self.patches = [mock.patch.object(execute, "EVALS", evals),
                         mock.patch.object(execute, "FLOW_ROOT", root / "flow"),
                         mock.patch.object(execute, "APPROVED", root / "flow" / "approved.json"),
@@ -449,13 +449,13 @@ class ExecuteTest(unittest.TestCase):
         self.assertEqual({(r["arm"], r["pass"]) for r in fixed}, {("before", False), ("after", True)})
         self.assertEqual({r["checks"]["短い"] for r in results if r["case"] == "long"}, {False})
         self.assertEqual({r["pass"] for r in results if r["case"] == "note"}, {None})
-        self.assertEqual({r["split"] for r in results if r["case"] == "h1"}, {"heldout"})
+        self.assertEqual({r["split"] for r in results if r["case"] == "heldout-1"}, {"heldout"})
         flaky = [e for e in errors if e["case"] == "flaky"]
         self.assertEqual(len(flaky), 3 * 2 * 2)
         self.assertEqual({e["kind"] for e in errors if e["case"] == "crash"}, {"eval_error"})
         self.assertEqual(len([e for e in errors if e["case"] == "crash"]), 2 * 2)
         self.assertEqual({e["kind"] for e in errors if e["case"] == "bad-grade"}, {"eval_error"})
-        self.assertNotIn("h1", printed)
+        self.assertNotIn("heldout-1", printed)
         self.assertIn("fake after 保留ケース 不合格", printed)
         self.assertEqual({k for k in ("usage_partial", "turn_cap_hit", "models", "tool_calls") if k in results[0]},
                          {"usage_partial", "turn_cap_hit", "models", "tool_calls"})
@@ -465,11 +465,11 @@ class ExecuteTest(unittest.TestCase):
         self.assertIn("| 学習用 | before | 2/6（33%）", text)
         self.assertIn("| 学習用 | after | 4/6（67%）", text)
         self.assertIn("判定不能（実行環境の失敗が多い）", text)
-        self.assertNotIn("h1", printed.replace(text, ""))
+        self.assertNotIn("heldout-1", printed.replace(text, ""))
         self.assertIn("| 保留 | after | 0/2（0%）", text)
         self.assertIn("| 正解 | 4/6 | 6/6 |", text)
         self.assertIn("fixed 0/2→2/2", text)
-        self.assertNotIn("h1", text)
+        self.assertNotIn("heldout-1", text)
         self.assertIn("- 8 回", text)
         conditions = json.loads((out / "conditions.json").read_text())
         self.assertEqual(conditions["arms"]["after"]["sha"], "sha-rkit-after")
@@ -496,10 +496,10 @@ class ExecuteTest(unittest.TestCase):
 
     def test_heldout_ids_given_to_only_stay_out_of_the_report(self):
         self.quiet(execute.approve, ["fake"])
-        out, printed = self.quiet(execute.start, ["fake"], self.arms, dict(self.opts, only={"fixed", "h1", "missing"}, reps=1))
+        out, printed = self.quiet(execute.start, ["fake"], self.arms, dict(self.opts, only={"fixed", "heldout-1", "missing"}, reps=1))
         text = (out / "report.md").read_text()
         self.assertIn("ケースを絞った: id=fixed（ほかに保留ケース 1 件）", text)
-        self.assertNotIn("h1", printed)
+        self.assertNotIn("heldout-1", printed)
 
     def test_usage_counts_failed_attempts(self):
         ok = {"arm": "a", "usage": {"input_tokens": 10, "output_tokens": 1}, "cost_usd": 0.5, "latency_s": 2,

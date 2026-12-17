@@ -29,8 +29,18 @@ const readerModule = `(?:base64|collections|csv|datetime|html|itertools|json|mat
 const readerName = readerModule + `(?:\s+as\s+\w+)?`
 
 var readerImport = regexp.MustCompile(`\b(?:from\s+` + readerModule + `\s+import\b|import\s+` + readerName + `(?:\s*,\s*` + readerName + `)*\s*(?:[;\n'"]|$))`)
-var quotedWord = regexp.MustCompile(`\\?["']\w+\\?["']`)
+var quotedWord = regexp.MustCompile(`\\?["'][\w-]+\\?["']`)
 var runsCode = regexp.MustCompile(`\b(?:import|exec|eval|breakpoint|__import__)\b`)
+
+const makesTemporary = `\$\(mktemp(?:[ \t]+(?:[\w./+-]+|"[\w./+-]+"))*\)`
+const scratchRoot = `(?:/private)?/tmp/claude-\d+/[\w-]+/[\w-]+/scratchpad`
+const scratchFile = scratchRoot + `(?:/\.?\w[\w.-]*)+`
+const scratchTarget = `\$\w+|\$\{\w+\}|"\$\w+"|"\$\{\w+\}"|` + scratchFile + `|"` + scratchFile + `"|'` + scratchFile + `'`
+
+var scratchpad = regexp.MustCompile(`^` + scratchRoot + `(?:/|$)`)
+
+// Groups: the command, then its targets. A command given more targets at run time, as by xargs, does not match.
+var scratchDelete = regexp.MustCompile(`(?:^|[;&|\n]\s*)(rm(?:\s+-[a-zA-Z]+)*)((?:[ \t]+(?:` + scratchTarget + `))+)[ \t]*(?:2>/dev/null[ \t]*)?(?:[;&|)\n]|$)`)
 
 // The beginning of a command includes shell keywords, assignments, redirections,
 // wrappers and command strings passed to an interpreter.

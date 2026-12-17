@@ -18,6 +18,7 @@ func TestGuardResponseReaders(t *testing.T) {
 		"\\\n  python3 -c 'print(input())'",
 		`python3 -c 'import re,sys; print(re.compile("id").findall(sys.stdin.read()))'`,
 		`python3 -c 'import json,sys; print(json.load(sys.stdin)["import"])'`,
+		`python3 -c 'import json,sys; d = json.load(sys.stdin); print(d["exec-time"], d["eval-score"])'`,
 		`python3 -c "import json,sys; print(json.load(sys.stdin)[\"exec\"].get('eval'))"`,
 		"python3 -m json.tool",
 		"python3 -m json.tool | head",

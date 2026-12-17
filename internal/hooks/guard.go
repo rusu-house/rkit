@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"rkit/internal/config"
 	"rkit/internal/core"
 	"rkit/internal/shell"
@@ -50,7 +51,7 @@ func guard(event object, args []string) int {
 			return code
 		}
 	}
-	if !slices.Contains(args, "--allow-delete") && deletes.MatchString(commands) && !sandboxed(event) {
+	if !slices.Contains(args, "--allow-delete") && deletes.MatchString(withoutScratchDeletes(commands)) && !sandboxed(event) {
 		if code := stopRepeatable(session, cmd, "delete", "File deletion cannot be undone."); code != 0 {
 			return code
 		}
@@ -72,6 +73,36 @@ func withoutResponseReaders(cmd string) string {
 		}
 		return " " + responseReader.FindStringSubmatch(pipe)[1]
 	})
+}
+
+// withoutScratchDeletes drops deletions of files the agent made for itself:
+// a directory from mktemp in the same command, or files in its own scratchpad.
+func withoutScratchDeletes(cmd string) string {
+	for {
+		m := scratchDelete.FindStringSubmatchIndex(cmd)
+		if m == nil || slices.ContainsFunc(strings.Fields(cmd[m[4]:m[5]]), func(arg string) bool {
+			name := strings.Trim(arg, `'"${}`)
+			if strings.Contains(arg, "$") {
+				return !temporary(cmd, name, m[0])
+			}
+			dir, err := filepath.EvalSymlinks(filepath.Dir(name))
+			return err == nil && !scratchpad.MatchString(dir)
+		}) {
+			return cmd
+		}
+		cmd = cmd[:m[2]] + ":" + cmd[m[5]:]
+	}
+}
+
+// temporary reports whether the variable only ever holds the output of mktemp.
+// One that is already set keeps its old value if the assignment does not run.
+func temporary(cmd, name string, before int) bool {
+	if _, set := os.LookupEnv(name); set {
+		return false
+	}
+	changes := regexp.MustCompile(`\b`+name+`\+?=|\b(?:read|for)\b[^\n;&|]*\b`+name+`\b`).FindAllStringIndex(cmd, -1)
+	made := regexp.MustCompile(`(?:^|;|\n|&&)\s*(?:(?:export|local)\s+)?` + name + `=(?:` + makesTemporary + `|"` + makesTemporary + `")[ \t]*(?:;|\n|&&|\|\||$)`).FindStringIndex(cmd)
+	return len(changes) == 1 && made != nil && made[1] <= before+1
 }
 
 func stop(rule, target, reason string) int {
