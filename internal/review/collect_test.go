@@ -2,6 +2,7 @@ package review
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"rkit/internal/core"
@@ -227,6 +228,38 @@ func TestShipContext(t *testing.T) {
 		if err != nil || !strings.Contains(string(b), criteria) {
 			t.Fatal("stale instructions", err)
 		}
+	}
+}
+
+func TestShipRefusesUnreadableCriteria(t *testing.T) {
+	t.Parallel()
+	s := shipFixture(t)
+	if err := os.Symlink("sample.txt", filepath.Join(s.repo, criteriaFile)); err != nil {
+		t.Fatal(err)
+	}
+	s.git(t, "add", criteriaFile)
+	s.git(t, "update-ref", "refs/remotes/origin/main", s.commit(t, "linked criteria"))
+	s.commit(t, "more")
+	_, msg := s.invoke(t, 1, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+	if runs, _ := filepath.Glob(filepath.Join(s.root, "state/runs/*/review-*")); !strings.Contains(msg, "Cannot read REVIEW.md") || len(runs) != 0 {
+		t.Fatal("left a review that cannot run", runs, msg)
+	}
+}
+
+func TestRereviewUsesCurrentCriteria(t *testing.T) {
+	t.Parallel()
+	s := shipFixture(t)
+	for i, rule := range []string{"First rule.", "Second rule."} {
+		s.moveMain(t, criteriaFile, rule+"\n")
+		s.commit(t, fmt.Sprint("change ", i))
+		s.invoke(t, 0, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+		b, err := os.ReadFile(filepath.Join(s.root, "claude-prompt"))
+		if err != nil || !strings.Contains(string(b), rule) {
+			t.Fatal("stale criteria", rule, err)
+		}
+	}
+	if found, _ := filepath.Glob(filepath.Join(s.root, "state/runs/*/review-*/artifacts/re-review.md")); len(found) != 1 {
+		t.Fatal("want the second rule in a rereview", found)
 	}
 }
 

@@ -162,7 +162,7 @@ func (q request) launchChild(parent, id string, i int, scope string) (object, er
 	if q.context != "" {
 		objective += " 依頼書は " + core.RealPath(context) + " を読む。"
 	}
-	rules, err := criteria(q.cwd, q.target)
+	rules, err := criteria(q.cwd, q.base)
 	if err != nil {
 		return nil, err
 	}

@@ -181,7 +181,7 @@ func (c recheck) ask(cwd, branch, path, note string, record func(string) error) 
 			files = "作業用コピーに未コミットの変更が残っているため、前回の状態を維持している。修正後の内容は `git show " + short + ":<path>` で読み、実行して確かめられない指摘は「確かめられない」にする。"
 		}
 	}
-	rules, err := criteria(cwd, core.Str(trigger["target"]))
+	rules, err := criteria(cwd, core.Str(trigger["base"]))
 	if err != nil {
 		return nil, err
 	}
