@@ -86,7 +86,7 @@ func TestNativeReview(t *testing.T) {
 	s.review(t, 1, "start", "--native", "--coordinator-pane", "p")
 	fail := filepath.Join(s.root, "fail")
 	write(t, fail, "wrong header")
-	out, _ := s.invoke(t, 1, "", nil, "rkit", "review", "start", "--full")
+	out, _ := s.invoke(t, 1, "", nil, "rkit", "review", "start", "--full", "--base", "HEAD~2")
 	started := core.Obj(decode(t, out))
 	parent := core.Str(started["review_run"])
 	pending := func() []any { return core.Array(core.Obj(decode(t, s.review(t, 0, "pending", parent)))["reviewers"]) }

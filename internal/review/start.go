@@ -45,6 +45,10 @@ func diffRange(a args.Args, detached bool) (d diff, err error) {
 		}
 		return d, refuse("No common ancestor between base (%s) and HEAD. Specify --base.", base)
 	}
+	// HEAD~2 would name another commit in the next round.
+	if value(d.cwd, "rev-parse", "--symbolic-full-name", d.base) == "" {
+		d.base = d.target
+	}
 	if d.fork == d.head {
 		return d, refuse("Nothing to review. HEAD is already in %s.", d.base)
 	}
