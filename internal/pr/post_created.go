@@ -98,7 +98,7 @@ func (h *hook) route() error {
 			}
 		}
 	}
-	if push, ok := shell.ReadPush(h.command); ok && push != nil {
+	if push := shell.ReadPush(h.command); push != nil {
 		h.push(*push)
 	}
 	return nil

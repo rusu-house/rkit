@@ -31,6 +31,11 @@ func withoutInertDocuments(command string) string {
 			delimiter := m[1] + m[2] + m[3]
 			for j := i; j < len(lines); j++ {
 				if strings.TrimSpace(lines[j]) == delimiter {
+					if m[3] != "" && !strings.Contains(m[0], "\\") {
+						for _, run := range substitutions(strings.Join(lines[i:j], "\n")) {
+							kept = append(kept, ": "+run)
+						}
+					}
 					i = j + 1
 					break
 				}
@@ -56,4 +61,37 @@ func withoutInertDocuments(command string) string {
 		}
 	}
 	return rest
+}
+
+// substitutions returns what the shell runs in a document whose delimiter is
+// not quoted. A backtick pair may span lines, as a Markdown code fence does.
+func substitutions(body string) []string {
+	var out []string
+	for i := 0; i < len(body); i++ {
+		switch {
+		case body[i] == '\\':
+			i++
+		case body[i] == '`':
+			end := strings.IndexByte(body[i+1:], '`')
+			if end < 0 {
+				return append(out, body[i:])
+			}
+			out = append(out, body[i:i+end+2])
+			i += end + 1
+		case strings.HasPrefix(body[i:], "$("):
+			depth, j := 0, i+1
+			for ; j < len(body); j++ {
+				if body[j] == '(' {
+					depth++
+				} else if body[j] == ')' {
+					if depth--; depth == 0 {
+						break
+					}
+				}
+			}
+			out = append(out, body[i:min(j+1, len(body))])
+			i = j
+		}
+	}
+	return out
 }

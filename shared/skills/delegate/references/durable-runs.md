@@ -63,7 +63,7 @@ rkit worker resolve --profile implement
    rkit worker start <run-dir> --role investigator
    ```
 
-   設定済みのレビューは、push の前に `rkit review start` で始める（[[code-review]] を参照）。push 前のゲートが数えるのは、このコマンドで作ったレビューだけである。実装では、既存の作業ツリーなら `--cwd` を、書き込むワーカーに専用の作業ツリーを渡すなら `--worktree <path>` を付ける。`herdr pane split` と `herdr agent start` で手順を自分で組まない。順序の保証はディスパッチャーにあり、自分の記憶にはない。
+   設定済みのレビューは `rkit review start` で始める（[[code-review]] を参照）。`rkit land` が数えるのは、このコマンドで作ったレビューだけである。実装では、既存の作業ツリーなら `--cwd` を、書き込むワーカーに専用の作業ツリーを渡すなら `--worktree <path>` を付ける。`herdr pane split` と `herdr agent start` で手順を自分で組まない。順序の保証はディスパッチャーにあり、自分の記憶にはない。
 
    配置はディスパッチャーに任せる。既定では、ワーカーは役割ごとのタブに入る。[worker-routing.md](worker-routing.md#役割ごとのタブ) を参照。
 3. どれか 1 つを待つ前に、すべてのレーンを起動し、すべてのワーカーが同時に動き始めるようにする。

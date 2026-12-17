@@ -14,7 +14,7 @@ func guardHome(t *testing.T) string {
 	t.Setenv("RKIT_CONFIG", "")
 	t.Setenv("RKIT_RUN_DIR", "")
 	t.Setenv("RKIT_STATE_DIR", home)
-	t.Setenv("RKIT_BASH_GUARD", "")
+	t.Setenv("RKIT_BASH_GUARD", "on")
 	return home
 }
 
@@ -271,13 +271,14 @@ func TestGuardReleasesAfterRepeatedBlocks(t *testing.T) {
 }
 
 func TestGuardShadowRecordsWithoutBlocking(t *testing.T) {
-	home := guardHome(t)
-	t.Setenv("RKIT_BASH_GUARD", "shadow")
+	state := filepath.Join(guardHome(t), "state")
+	t.Setenv("RKIT_STATE_DIR", state)
+	t.Setenv("RKIT_BASH_GUARD", "")
 	event := object{"cwd": t.TempDir(), "tool_input": object{"command": "rm tmp_run1.json"}}
 	if guard(event, nil) != 0 {
 		t.Fatal("shadow blocked a delete")
 	}
-	data, err := os.ReadFile(filepath.Join(home, "events.jsonl"))
+	data, err := os.ReadFile(filepath.Join(state, "events.jsonl"))
 	if err != nil || !strings.Contains(string(data), `"shadow"`) {
 		t.Fatalf("shadow did not record: %v", err)
 	}

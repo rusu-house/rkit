@@ -195,7 +195,7 @@ func TestPluginGuardBlocksRecordedCommands(t *testing.T) {
 			for _, h := range chain {
 				event := sampleEvent(h.event, h.matcher, dir)
 				event["tool_input"] = fixture["tool_input"]
-				got := runHook(t, home, dir, h, event)
+				got := runHook(t, home, dir, h, event, "RKIT_BASH_GUARD=on")
 				if got.code == 2 && strings.TrimSpace(got.stderr) != "" {
 					blocked = true
 				} else if got.code != 0 {
@@ -206,40 +206,6 @@ func TestPluginGuardBlocksRecordedCommands(t *testing.T) {
 				t.Fatalf("blocked=%v", blocked)
 			}
 		})
-	}
-}
-
-func TestPluginReviewGateBlocksUnreviewedPR(t *testing.T) {
-	t.Parallel()
-	dir := repo(t)
-	home := installed(t)
-	for _, args := range [][]string{
-		{"remote", "add", "origin", "https://github.com/example/project.git"},
-		{"update-ref", "refs/remotes/origin/main", "HEAD"},
-		{"symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"},
-		{"switch", "-qc", "feature"},
-	} {
-		if _, err := git(dir, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	for _, args := range [][]string{{"add", "main.go"}, {"-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "change"}} {
-		if _, err := git(dir, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	gate := onlyHook(t, "PreToolUse", "Bash", "review-gate")
-	event := sampleEvent("PreToolUse", "Bash", dir)
-	event["tool_input"] = map[string]any{"command": "gh pr create --fill"}
-	got := runHook(t, home, dir, gate, event)
-	if got.code != 2 || !strings.Contains(got.stderr, "review incomplete") {
-		t.Fatalf("%+v", got)
-	}
-	if got := runHook(t, home, dir, gate, event, "RKIT_REVIEW_GATE=0"); got.code != 0 {
-		t.Fatalf("gate off: %+v", got)
 	}
 }
 

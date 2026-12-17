@@ -20,6 +20,7 @@ func TestRecordedEvents(t *testing.T) {
 	t.Setenv("PATH", home)
 	t.Setenv("RKIT_RUN_DIR", "")
 	t.Setenv("RKIT_STATE_DIR", home)
+	t.Setenv("RKIT_BASH_GUARD", "on")
 	for _, name := range []string{"pre-bash-guard", "capture-failure", "capture-correction"} {
 		files, err := filepath.Glob(filepath.Join("../../tests/fixtures", name, "*.json"))
 		if err != nil || len(files) == 0 {
@@ -60,6 +61,7 @@ func TestSandboxedDeleteRequiresConfinement(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("RKIT_STATE_DIR", dir)
 	t.Setenv("RKIT_RUN_DIR", dir)
+	t.Setenv("RKIT_BASH_GUARD", "on")
 	input := object{"command": "rm generated.txt"}
 	event := object{"tool_input": input}
 	settings := object{"enabled": true, "allowUnsandboxedCommands": false, "failIfUnavailable": true}

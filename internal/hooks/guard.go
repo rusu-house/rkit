@@ -1,6 +1,7 @@
 package hooks
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"fmt"
 	"os"
@@ -24,19 +25,6 @@ func guard(event object, args []string) int {
 	if cmd == "" {
 		return 0
 	}
-	push, ok := shell.ReadPush(cmd)
-	if !ok {
-		return stop("unreadable-push", "push", shell.UnreadablePush)
-	}
-	for _, rule := range guardRules {
-		checked := cmd
-		if rule.id == "pipe-to-shell" {
-			checked = withoutResponseReaders(cmd)
-		}
-		if rule.pattern == nil && push != nil && push.Force || rule.pattern != nil && rule.pattern.MatchString(checked) {
-			return stop(rule.id, rule.operation, rule.reason)
-		}
-	}
 	commands := withoutInertDocuments(cmd)
 	if strings.Count(commands, "$(")+strings.Count(commands, "`") > 2000 {
 		fmt.Fprintln(os.Stderr, "Blocked: command too long to inspect. Pass long text via --body-file or -F.")
@@ -46,8 +34,42 @@ func guard(event object, args []string) int {
 	if !ok {
 		cwd, _ = os.Getwd()
 	}
+	calls := gitScript(commands, cwd)
+	type pushed struct {
+		shell.Push
+		dir, branch string
+	}
+	var pushes []pushed
+	moved := map[string]string{}
+	tree := func(dir string) string { return cmp.Or(core.Git(dir, "rev-parse", "--show-toplevel"), dir) }
+	forced := false
+	for _, g := range calls {
+		if to := g.movesTo(); to != "" && g.dir != "" {
+			moved[tree(g.dir)] = to
+		}
+		if g.name != "push" {
+			continue
+		}
+		if p := shell.PushOf(g.args); !p.DryRun {
+			branch := ""
+			if len(moved) > 0 && g.dir != "" {
+				branch = moved[tree(g.dir)]
+			}
+			pushes = append(pushes, pushed{p, g.dir, branch})
+			forced = forced || p.Force
+		}
+	}
+	for _, rule := range guardRules {
+		checked := cmd
+		if rule.id == "pipe-to-shell" {
+			checked = withoutResponseReaders(cmd)
+		}
+		if rule.pattern == nil && forced || rule.pattern != nil && rule.pattern.MatchString(checked) {
+			return stop(rule.id, rule.operation, rule.reason)
+		}
+	}
 	session := core.Str(event["session_id"])
-	if discards(commands, cwd) {
+	if slices.ContainsFunc(calls, gitCall.discards) {
 		if code := stopRepeatable(session, command, "discard", "Command would discard uncommitted changes, a stash or a branch."); code != 0 {
 			return code
 		}
@@ -57,10 +79,12 @@ func guard(event object, args []string) int {
 			return code
 		}
 	}
-	if push == nil {
-		return 0
+	for _, p := range pushes {
+		if code := guardPush(p.Push, p.dir, p.branch); code != 0 {
+			return code
+		}
 	}
-	return guardPush(push, push.Tree(cwd))
+	return 0
 }
 
 // withoutResponseReaders drops pipes into Python code that only reads its input,
@@ -153,7 +177,7 @@ func stopRepeatable(session, cmd, rule, reason string) int {
 	return stop(rule, rule, fmt.Sprintf("%s If the user asked for exactly this, say why and run the same command again; after %d blocks of the same command in this session the guard lets it through.", reason, releaseAfter))
 }
 
-func guardPush(push *shell.Push, dir string) int {
+func guardPush(push shell.Push, dir, branch string) int {
 	route := func(rule, reason string) int {
 		advice := "Create a branch and open a PR."
 		if core.Git(dir, "config", "--bool", "--get", "rkit.land") == "true" {
@@ -175,9 +199,13 @@ func guardPush(push *shell.Push, dir string) int {
 		case "head":
 			current = true
 		}
+		current = current || strings.ContainsAny(spec, "$`")
 	}
-	if current {
-		if branch := core.Git(dir, "branch", "--show-current"); branch == "main" || branch == "master" {
+	if current && dir != "" {
+		if branch == "" {
+			branch = core.Git(dir, "branch", "--show-current")
+		}
+		if branch == "main" || branch == "master" {
 			return route("push-on-main", "Cannot push while on "+branch)
 		}
 	}

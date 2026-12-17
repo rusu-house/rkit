@@ -10,7 +10,6 @@ import (
 type Component string
 
 const (
-	ReviewGate      Component = "review-gate"
 	CoordinatorStop Component = "coordinator-stop"
 	WorkerReap      Component = "worker-reap"
 	BashGuard       Component = "bash-guard"
@@ -40,25 +39,15 @@ func (c Component) Mode() string {
 		fmt.Fprintf(os.Stderr, "%v\n  %s stays on until you fix the configuration.\n", err, c)
 		return "on"
 	}
-	var off bool
-	switch c {
-	case ReviewGate:
-		off = os.Getenv("RKIT_REVIEW_GATE") == "0"
-	case CoordinatorStop:
-		off = os.Getenv("RKIT_COORDINATOR_STOP") == "off"
-	case WorkerReap:
-		off = os.Getenv("RKIT_WORKER_REAP") == "off"
-	case BashGuard:
-		if mode := os.Getenv("RKIT_BASH_GUARD"); mode == "off" || mode == "shadow" {
-			return mode
-		}
-	case StopChecks:
-		if mode := os.Getenv("RKIT_STOP_CHECKS"); mode == "on" || mode == "off" {
+	env := map[Component]string{CoordinatorStop: "RKIT_COORDINATOR_STOP", WorkerReap: "RKIT_WORKER_REAP", BashGuard: "RKIT_BASH_GUARD", StopChecks: "RKIT_STOP_CHECKS"}[c]
+	mode := os.Getenv(env)
+	if c == BashGuard || c == StopChecks {
+		if mode == "on" || mode == "off" {
 			return mode
 		}
 		return "shadow"
 	}
-	if off {
+	if mode == "off" {
 		return "off"
 	}
 	return "on"
@@ -71,9 +60,9 @@ func validateComponents(v any) error {
 	}
 	for _, id := range core.SortedKeys(m) {
 		switch Component(id) {
-		case ReviewGate, CoordinatorStop, WorkerReap, BashGuard, StopChecks:
+		case CoordinatorStop, WorkerReap, BashGuard, StopChecks:
 		default:
-			return fmt.Errorf("Unknown setting components.%s. Remove it. Use review-gate, coordinator-stop, worker-reap, bash-guard, or stop-checks.", id)
+			return fmt.Errorf("Unknown setting components.%s. Remove it. Use coordinator-stop, worker-reap, bash-guard, or stop-checks.", id)
 		}
 		switch m[id] {
 		case "on", "off":

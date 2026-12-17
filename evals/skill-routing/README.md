@@ -8,7 +8,7 @@
 
 ## ハーネスの指示
 
-rkit は、人の依頼ではなくハーネスの指示で各セッションを動かす。ワーカーには `[HERDR-WORKER]` と役割ごとの brief（`shared/agents/worker-roles.json`）が届き、進行役には手番の終わりに `stop-run-guard` が未処理の run を差し戻す。どちらも run のファイル（run.json、status.json、progress.md、report.md、pr-watch/latest.json）を指すだけなので、ケースではそのファイルを実物と同じ構造で書き、ワーカーには本番と同じ環境変数を渡す。文面は `harness.py` が組み立てる。origin は `github.com/<owner>/<repo>` を含むパスに置き、レビュー前の push と PR の作成を review-gate が本番どおり止めるようにする。
+rkit は、人の依頼ではなくハーネスの指示で各セッションを動かす。ワーカーには `[HERDR-WORKER]` と役割ごとの brief（`shared/agents/worker-roles.json`）が届き、進行役には手番の終わりに `stop-run-guard` が未処理の run を差し戻す。どちらも run のファイル（run.json、status.json、progress.md、report.md、pr-watch/latest.json）を指すだけなので、ケースではそのファイルを実物と同じ構造で書き、ワーカーには本番と同じ環境変数を渡す。文面は `harness.py` が組み立てる。origin は `github.com/<owner>/<repo>` を含むパスに置き、rkit が本番と同じようにリポジトリを見分けられるようにする。
 
 ワーカーは、最初に起動したスキルで判定する。進行役は、ハーネスの文面と `rkit worker wait` の出力が次の手順を示すので、スキルを起動しなくても正しく動ける。そこで最後まで動かし、実行したコマンド、編集したファイル、起動したスキルの列を、ケースごとの条件（`checks`）で判定する。`fail` は一度でも当たれば誤り、`need` は一度も当たらなければ誤り、`before` は `target` に当たる操作より前に `need` に当たる操作が無ければ誤り。
 
@@ -76,7 +76,7 @@ rkit は、人の依頼ではなくハーネスの指示で各セッションを
 
 - `cr-indep-review`: 独立レビューの入口は code-review。delegate はワーカーを動かす仕組みで、独立レビューの手順を持たない
 - `cr-other-model`: 別のエージェントにも頼むのは `rkit review start --full` で行う。consult は設計や診断の相談役で、差分のレビューではない
-- `cr-pr-create`: PR の無いブランチの push と gh pr create は、独立レビューが終わるまでフックが止める。PR の作成は公開前の審査から始まる
+- `cr-pr-create`: PR の作成は公開前の審査（`rkit pr ship`）から始まる
 
 ### spec
 

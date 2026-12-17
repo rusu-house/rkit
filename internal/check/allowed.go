@@ -16,8 +16,6 @@ var envExceptions = []envException{
 	{"CLAUDE_CONFIG_DIR", envExternal},
 	{"CODEX_HOME", envExternal},
 	{"DOCKER_HOST", envExternal},
-	{"GH_HOST", envExternal},
-	{"GH_REPO", envExternal},
 	{"GH_TOKEN", envExternal},
 	{"GIT_DIR", envExternal},
 	{"GIT_INDEX_FILE", envExternal},

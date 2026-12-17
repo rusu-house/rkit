@@ -36,7 +36,7 @@ func steps(event object, cwd string) []step {
 	case "PreToolUse":
 		names = []string{"run-lifecycle"}
 		if bash {
-			names = []string{"pre-bash-guard", "review-gate", "run-lifecycle", "advisor-hook"}
+			names = []string{"pre-bash-guard", "run-lifecycle", "advisor-hook"}
 		}
 	case "PostToolUse":
 		names = []string{"run-lifecycle"}

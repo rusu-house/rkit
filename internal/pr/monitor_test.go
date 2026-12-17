@@ -63,8 +63,8 @@ func TestPushTarget(t *testing.T) {
 		{"origin refs/tags/v1", "", "", false},
 		{"origin one two", "", "", false},
 	} {
-		p, ok := shell.ReadPush("git push " + tc.args)
-		if !ok || p == nil {
+		p := shell.ReadPush("git push " + tc.args)
+		if p == nil {
 			t.Fatalf("cannot parse %q", tc.args)
 		}
 		remote, branch, ok := pushTarget(*p)
