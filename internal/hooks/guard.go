@@ -38,7 +38,7 @@ func guard(event object, args []string) int {
 		}
 	}
 	commands := withoutInertDocuments(cmd)
-	if strings.Count(commands, "$(") > 40000 {
+	if strings.Count(commands, "$(") > 1000 {
 		fmt.Fprintln(os.Stderr, "Blocked: command too long to inspect. Pass long text via --body-file or -F.")
 		return 2
 	}
@@ -48,7 +48,7 @@ func guard(event object, args []string) int {
 	}
 	session := core.Str(event["session_id"])
 	if discards(commands, cwd) {
-		if code := stopRepeatable(session, command, "discard", "Command would discard worktree or branch changes."); code != 0 {
+		if code := stopRepeatable(session, command, "discard", "Command would discard uncommitted changes, a stash or a branch."); code != 0 {
 			return code
 		}
 	}
@@ -225,73 +225,4 @@ func blocks(session, rule string, add bool) int {
 		}
 	}
 	return int(n)
-}
-
-func namedFiles(paths []string, cwd string) bool {
-	if len(paths) == 0 || cwd == "" {
-		return false
-	}
-	for _, p := range paths {
-		p = strings.Trim(p, `'"`)
-		if p == "" || p == "." || strings.ContainsAny(p, "*?[:\\$`~") || strings.HasPrefix(p, "-") {
-			return false
-		}
-		info, err := os.Lstat(filepath.Join(cwd, p))
-		if err != nil || !info.Mode().IsRegular() {
-			return false
-		}
-	}
-	return true
-}
-
-func restorePaths(args string) []string {
-	var paths []string
-	fields := strings.Fields(args)
-	for i := 0; i < len(fields); i++ {
-		f := fields[i]
-		switch {
-		case f == "-s" || f == "--source":
-			i++
-		case f == "--":
-			return append(paths, fields[i+1:]...)
-		case strings.HasPrefix(f, "-"):
-		default:
-			paths = append(paths, f)
-		}
-	}
-	return paths
-}
-
-func discards(commands, cwd string) bool {
-	for _, m := range gitOperation.FindAllStringSubmatch(commands, -1) {
-		args := m[2]
-		relocated := relocate.MatchString(m[0]) || indirect.MatchString(commands) || pathspecFile.MatchString(args)
-		switch strings.ToLower(m[1]) {
-		case "clean":
-			if !dryClean.MatchString(args) {
-				return true
-			}
-		case "reset":
-			if hard.MatchString(args) {
-				return true
-			}
-		case "checkout":
-			if loc := checkout.FindStringIndex(args); loc != nil && (relocated || !namedFiles(strings.Fields(args[loc[1]:]), cwd)) {
-				return true
-			}
-		case "restore":
-			if (!staged.MatchString(args) || worktree.MatchString(args)) && (relocated || !namedFiles(restorePaths(args), cwd)) {
-				return true
-			}
-		case "branch":
-			if deleteBranch.MatchString(args) || removeBranch.MatchString(args) && force.MatchString(args) {
-				return true
-			}
-		case "worktree":
-			if removeWorktree.MatchString(args) && force.MatchString(args) {
-				return true
-			}
-		}
-	}
-	return false
 }

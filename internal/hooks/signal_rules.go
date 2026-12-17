@@ -6,7 +6,7 @@ import (
 )
 
 var wrappers = strings.Fields(`
-caffeinate command env exec gtimeout nice nohup sudo time timeout
+builtin caffeinate command env exec gtimeout nice noglob nohup stdbuf sudo time timeout
 `)
 
 var makeValueOpts = strings.Fields(`
