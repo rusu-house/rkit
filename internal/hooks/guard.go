@@ -78,6 +78,7 @@ func withoutResponseReaders(cmd string) string {
 // withoutScratchDeletes drops deletions of files the agent made for itself:
 // a directory from mktemp in the same command, or files in its own scratchpad.
 func withoutScratchDeletes(cmd string) string {
+	cmd = withScratchPath(cmd)
 	for {
 		m := scratchDelete.FindStringSubmatchIndex(cmd)
 		if m == nil || slices.ContainsFunc(strings.Fields(cmd[m[4]:m[5]]), func(arg string) bool {
@@ -93,6 +94,27 @@ func withoutScratchDeletes(cmd string) string {
 		}
 		cmd = cmd[:m[2]] + ":" + cmd[m[5]:]
 	}
+}
+
+// withScratchPath writes out the variable in a deletion that directly follows
+// its assignment. Anything later may run in a shell that does not have it.
+func withScratchPath(cmd string) string {
+	assigned := scratchAssignment.FindStringSubmatch(cmd)
+	if assigned == nil {
+		return cmd
+	}
+	start := len(assigned[0])
+	m := scratchDelete.FindStringSubmatchIndex(cmd[start:])
+	if m == nil || m[0] != 0 {
+		return cmd
+	}
+	targets := os.Expand(cmd[start+m[4]:start+m[5]], func(name string) string {
+		if name == assigned[1] {
+			return strings.Trim(assigned[2], `'"`)
+		}
+		return "$" + name
+	})
+	return cmd[:start+m[4]] + targets + cmd[start+m[5]:]
 }
 
 // temporary reports whether the variable only ever holds the output of mktemp.
