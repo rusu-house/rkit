@@ -8,8 +8,7 @@ import (
 	"strings"
 )
 
-// Manual recall and hook encounters use the same eligibility and diff checks.
-func (p project) matchingRules(personal bool, failure, file string) (map[string]rule, error) {
+func (p project) matchingRules(personal bool, failure string) (map[string]rule, error) {
 	matched := map[string]rule{}
 	err := p.store(personal, false, func(s *state) error {
 		byPath := map[string][]string{}
@@ -21,7 +20,7 @@ func (p project) matchingRules(personal bool, failure, file string) (map[string]
 				if r.Path == "" && r.Failure == failure {
 					matched[id] = r
 				}
-			} else if r.Failure == "" && r.Path != "" && (file == "" || core.Digest(file) == r.Path) {
+			} else if r.Failure == "" && r.Path != "" {
 				byPath[r.Path] = append(byPath[r.Path], id)
 			}
 		}

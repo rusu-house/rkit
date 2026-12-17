@@ -24,7 +24,7 @@
 
 同じ条件に該当した依頼は、自動では記録しません。対策の前後を比べるときは、下の `rkit memory observe` で手動で記録します。
 
-`rkit memory export` の該当行の `task_id` を `hash:` に続けて `observe` または `retro` の `--task-id` に指定すると、同じ行を更新できます。結果を確認するまでは未判定のまま残します。未判定を含む期間は再発率が `null` になります。失敗時だけ発火する条件では成功例を自動収集できないため、比較にはパス条件を使うか、対象の成功例も手動で記録してください。
+`rkit memory export` の該当行の `task_id` を `hash:` に続けて `observe` または `retro` の `--task-id` に指定すると、同じ行を更新できます。結果を確認するまでは未判定のまま残します。未判定を含む期間は再発率が `null` になります。比較には、成功した依頼も `observe` で記録してください。
 
 対策を適用する前から、失敗の有無にかかわらず同じ条件に該当した依頼を記録します。条件の識別子と期間は、結果を見る前に決めます。遭遇時に `rkit memory observe --issue stale-check --task-id task1 --outcome pending` を実行し、確認後に同じ ID で `--outcome pass --seconds 45` または `--outcome incident --seconds 45` に更新します。最初の記録時刻が採用されます。失敗は retro での確認が必要です。比較の中央日時には `rkit memory status` の承認日時を使います。対策の変更や停止をまたぐ期間は分けてください。
 

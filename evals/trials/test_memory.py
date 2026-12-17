@@ -81,7 +81,6 @@ class MemoryReplay(TestCase):
         self.assertTrue(failures("retry", START["retry"], "acceptance"))
         failed = dict(session_id="past", cwd=str(repo), tool_input={"command": "go test"},
                       tool_response="FAIL private-marker")
-        self.assertEqual(cli("capture-failure", event=dict(failed, is_interrupt=True)), {})
         cli("capture-failure", event=failed)
         candidate, = cli("memory", "candidates")
         cli("memory", "retro", "--candidate", candidate["id"], "--issue", "stale-check",

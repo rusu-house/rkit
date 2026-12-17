@@ -20,7 +20,7 @@ import (
 
 type step struct{ handler string }
 
-func steps(event object, cwd string) []step {
+func steps(event object) []step {
 	bash := event["tool_name"] == "Bash"
 	var names []string
 	switch event["hook_event_name"] {
@@ -145,7 +145,7 @@ func serial(exe string, args []string, event object) ([]string, string, error) {
 		return nil, ciRefusal, nil
 	}
 	contexts := registerTerminal(event)
-	for _, s := range steps(event, cwd) {
+	for _, s := range steps(event) {
 		code, out, stderr, err := s.invoke(exe, cwd, args, event)
 		switch {
 		case err != nil:

@@ -40,7 +40,7 @@ var Topic = args.Topic{Name: "memory", Summary: "Review local candidates and rec
 		{Name: "disable", Summary: "Suspend one rule", Values: "--issue", Required: "--issue", Switches: "--personal", Example: "rkit memory disable --issue compatibility"},
 		{Name: "delete", Summary: "Remove a rule, keeping evaluation records", Values: "--issue", Required: "--issue", Switches: "--personal", Example: "rkit memory delete --issue compatibility"},
 		{Name: "recall", Summary: "Show only advice matching changed files or a failure", Values: "--failure", Example: "rkit memory recall --failure test"},
-		{Name: "observe", Summary: "Record one applicable task, including successes", Values: "--issue --task-id --seconds --outcome", Required: "--issue --task-id --outcome", Notes: "Outcome: pass, incident (confirmed by retro), or pending. Time in seconds. A repeated task updates the same exposure. To assess a hook encounter use hash:<task_id> with the task_id from memory export.", Example: "rkit memory observe --issue compatibility --task-id task1 --outcome pass --seconds 12"},
+		{Name: "observe", Summary: "Record one applicable task, including successes", Values: "--issue --task-id --seconds --outcome", Required: "--issue --task-id --outcome", Notes: "Outcome: pass, incident (confirmed by retro), or pending. Time in seconds. A repeated task updates the same exposure. To update a recorded task use hash:<task_id> with the task_id from memory export.", Example: "rkit memory observe --issue compatibility --task-id task1 --outcome pass --seconds 12"},
 		{Name: "export", Summary: "Export pseudonymous exposures and incidents for this repository", Example: "rkit memory export"},
 	}}
 
@@ -126,7 +126,7 @@ func execute(op string, a args.Args, out io.Writer, confirm func(string) bool) e
 		}
 		return emit(list)
 	case "recall":
-		hints, err := p.match(a.Get("--failure"), "")
+		hints, err := p.match(a.Get("--failure"))
 		if err != nil {
 			return err
 		}
@@ -148,7 +148,7 @@ func execute(op string, a args.Args, out io.Writer, confirm func(string) bool) e
 }
 
 // changeRule releases the store while the user decides. A terminal can remain
-// idle indefinitely, and hooks must still be able to record encounters.
+// idle indefinitely, and other commands must still be able to use the store.
 func (p project) changeRule(op string, a args.Args, confirm func(string) bool) error {
 	issue, personal := a.Get("--issue"), a.Has("--personal")
 	var before rule
@@ -309,10 +309,10 @@ func (s *state) observe(a args.Args) error {
 	return nil
 }
 
-func (p project) match(failure, file string) ([]string, error) {
+func (p project) match(failure string) ([]string, error) {
 	var sets []map[string]rule
 	for _, personal := range []bool{false, true} {
-		matches, err := p.matchingRules(personal, failure, file)
+		matches, err := p.matchingRules(personal, failure)
 		if err != nil {
 			return nil, err
 		}
