@@ -19,7 +19,8 @@ const releaseAfter = 2
 type object = map[string]any
 
 func guard(event object, args []string) int {
-	cmd := core.Str(core.Obj(event["tool_input"])["command"])
+	command := core.Str(core.Obj(event["tool_input"])["command"])
+	cmd := shell.WithoutProse(command)
 	if cmd == "" {
 		return 0
 	}
@@ -47,12 +48,12 @@ func guard(event object, args []string) int {
 	}
 	session := core.Str(event["session_id"])
 	if discards(commands, cwd) {
-		if code := stopRepeatable(session, cmd, "discard", "Command would discard worktree or branch changes."); code != 0 {
+		if code := stopRepeatable(session, command, "discard", "Command would discard worktree or branch changes."); code != 0 {
 			return code
 		}
 	}
 	if !slices.Contains(args, "--allow-delete") && deletes.MatchString(withoutScratchDeletes(commands)) && !sandboxed(event) {
-		if code := stopRepeatable(session, cmd, "delete", "File deletion cannot be undone."); code != 0 {
+		if code := stopRepeatable(session, command, "delete", "File deletion cannot be undone."); code != 0 {
 			return code
 		}
 	}
