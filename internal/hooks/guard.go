@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"rkit/internal/config"
 	"rkit/internal/core"
 	"rkit/internal/shell"
@@ -50,7 +51,7 @@ func guard(event object, args []string) int {
 			return code
 		}
 	}
-	if !slices.Contains(args, "--allow-delete") && deletes.MatchString(commands) && !sandboxed(event) {
+	if !slices.Contains(args, "--allow-delete") && deletes.MatchString(withoutScratchDeletes(commands)) && !sandboxed(event) {
 		if code := stopRepeatable(session, cmd, "delete", "File deletion cannot be undone."); code != 0 {
 			return code
 		}
@@ -72,6 +73,19 @@ func withoutResponseReaders(cmd string) string {
 		}
 		return " " + responseReader.FindStringSubmatch(pipe)[1]
 	})
+}
+
+// withoutScratchDeletes drops deletions of files the agent made for itself:
+// a directory from mktemp in the same command, or files in its own scratchpad.
+func withoutScratchDeletes(cmd string) string {
+	target := scratchFile
+	for _, made := range madeTemporary.FindAllStringSubmatch(cmd, -1) {
+		name := regexp.QuoteMeta(made[1])
+		if len(regexp.MustCompile(`\b`+name+`\+?=|\b(?:read|for)\b[^\n;&|]*\b`+name+`\b`).FindAllString(cmd, 2)) == 1 {
+			target += `|"\$(?:` + name + `|\{` + name + `\})"|\$(?:` + name + `|\{` + name + `\})`
+		}
+	}
+	return regexp.MustCompile(`\brm(?:\s+-[a-zA-Z]+)*(?:\s+(?:`+target+`))+([ \t]*(?:2>/dev/null[ \t]*)?(?:[;&|)\n]|$)|'\s)`).ReplaceAllString(cmd, ":$1")
 }
 
 func stop(rule, target, reason string) int {

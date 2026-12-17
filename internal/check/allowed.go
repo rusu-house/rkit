@@ -53,6 +53,7 @@ func agentExceptions() []agentException {
 	allow("internal/install/install", agentCommand, "--with-claude-plugin")
 	allow("internal/dispatch/prompt", agentAsset, "claude/hooks")
 	allow("internal/install/install", agentAsset, "claude/", ".claude-plugin/")
+	allow("internal/hooks/guard_rules", agentExternal, "/tmp/claude-")
 	allow("internal/hooks/signal_rules", agentExternal, "claude codex", "Another Claude session")
 	allow("internal/pr/land", agentExternal, ".claude/skills/verify/")
 	allow("internal/pr/land_check", agentExternal, "CLAUDE_CODE_TMPDIR", "@anthropic-ai/sandbox-runtime")
