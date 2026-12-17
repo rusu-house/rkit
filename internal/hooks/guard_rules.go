@@ -34,9 +34,12 @@ var runsCode = regexp.MustCompile(`\b(?:import|exec|eval|breakpoint|__import__)\
 
 const makesTemporary = `\$\(mktemp(?:[ \t]+(?:[\w./+-]+|"[\w./+-]+"))*\)`
 const scratchRoot = `(?:/private)?/tmp/claude-\d+/[\w-]+/[\w-]+/scratchpad`
-const scratchFile = scratchRoot + `(?:/\.?\w[\w.-]*)+`
-const scratchTarget = `\$\w+|\$\{\w+\}|"\$\w+"|"\$\{\w+\}"|` + scratchFile + `|"` + scratchFile + `"|'` + scratchFile + `'`
+const belowScratch = `(?:/\.?\w[\w.-]*)*`
+const scratchFile = `(?:\$\w+|\$\{\w+\}|` + scratchRoot + `)` + belowScratch
+const scratchTarget = scratchFile + `|"` + scratchFile + `"|'` + scratchRoot + belowScratch + `'`
 
+var leadingAssignment = regexp.MustCompile("^\\s*(?:export\\s+)?([A-Za-z_]\\w*)=([^\\s;&|()<>\"'`$\\\\]*|\"[^\"`$\\\\]*\"|'[^']*')[ \\t]*(?:;|\\n|&&)\\s*")
+var scratchPath = regexp.MustCompile(`^` + scratchRoot + belowScratch + `$`)
 var scratchpad = regexp.MustCompile(`^` + scratchRoot + `(?:/|$)`)
 
 // Groups: the command, then its targets. A command given more targets at run time, as by xargs, does not match.
