@@ -49,21 +49,6 @@ var scratchDelete = regexp.MustCompile(`(?:^|[;&|\n]\s*)(rm(?:\s+-[a-zA-Z]+)*)((
 // The beginning of a command includes shell keywords, assignments, redirections,
 // wrappers and command strings passed to an interpreter.
 const commandStart = "(?:^|[\\n;&|(`{!]|\\$\\(|(?:^|[\\s;|])\\(?[^\\s()]*\\)|\\b(?:ba|z|da|k)?sh\\s+(?:-\\w+\\s+)*-\\w*c\\s*['\\\"]?|\\beval\\s*['\\\"]?)\\s*(?:(?:if|elif|while|until|then|do|else)\\s+)*(?:(?:\\w+=(?:'[^']*'|\\\"[^\\\"]*\\\"|[^\\s;&|]*)|(?:\\d*|\\{[A-Za-z_]\\w*\\})(?:&>>?|<<<?|>>|<&|>&|<>|>\\||[<>])\\s*(?:'[^']*'|\\\"[^\\\"]*\\\"|\\$\\([^()]*\\)|`[^`]*`|\\\\.|[^\\s;&|<>()'\\\"`\\\\])+)\\s+)*"
-const gitName = `['\"]?(?:\S*/)?git\b['\"]?`
-const gitGlobals = `(?:\s+(?:-[cC]\s+(?:'[^']*'|\"[^\"]*\"|\S+)|--(?:git-dir|work-tree|namespace|exec-path|attr-source|super-prefix|config-env)\s+(?:'[^']*'|\"[^\"]*\"|\S+)|-\S+))*`
 const commandPosition = "(?:" + commandStart + `|\b(?:then|do|else|time|xargs|exec)\s+)(?:(?:sudo|env|command|nice|nohup|time|timeout|stdbuf|noglob|builtin|exec|xargs)\b[^\n;&|]*?\s)?`
 
 var deletes = regexp.MustCompile(commandStart + "(?:(?:sudo|nice|xargs)\\s+(?:-\\S+\\s+(?:[^-\\s]\\S*\\s+)?)*?|env\\s+(?:-\\S+\\s+|\\w+=\\S*\\s+)*|command\\s+(?:-p\\s+)?(?:--\\s+)?|(?:builtin|exec|nohup|time|stdbuf|noglob)\\s+(?:-\\S+\\s+)*|timeout\\s+(?:-[sk]\\s+\\S+\\s+|-\\S+\\s+)*\\S+\\s+)*['\\\"\\\\]?(?:\\S*/)?(?:rm|rmdir|unlink)['\\\"]?(?:\\s|$|[;&|)'\\\"`])")
-var gitOperation = regexp.MustCompile("(?i)" + commandPosition + gitName + gitGlobals + `\s+(clean|reset|checkout|restore|branch|worktree)\b([^\n;&|]*)`)
-var dryClean = regexp.MustCompile(`(?i)\s-(?:[a-z]*n|-dry-run\b)`)
-var hard = regexp.MustCompile(`(?i)\s--hard\b`)
-var relocate = regexp.MustCompile(`\s(?:-C\b|-c\b|--git-dir\b|--work-tree\b)`)
-var checkout = regexp.MustCompile(`\s--\s`)
-var indirect = regexp.MustCompile(`(?i)\b(?:xargs|cd|pushd|parallel)\b|-exec\b|\bGIT_(?:DIR|WORK_TREE|COMMON_DIR|INDEX_FILE)\b|\$\(|` + "`" + `|<\(`)
-var pathspecFile = regexp.MustCompile(`\s--pathspec-(?:from-file|file-nul)\b`)
-var staged = regexp.MustCompile(`(?i)\s--staged\b`)
-var worktree = regexp.MustCompile(`\s(?:--worktree\b|-[A-Za-z]*W)`)
-var deleteBranch = regexp.MustCompile(`\s-D\b`)
-var removeBranch = regexp.MustCompile(`(?i)\s(?:-d\b|--delete\b)`)
-var force = regexp.MustCompile(`(?i)\s(?:-f\b|--force\b)`)
-var removeWorktree = regexp.MustCompile(`(?i)^\s+remove\b`)

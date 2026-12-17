@@ -106,125 +106,34 @@ func Foreground(cmd string) []string {
 	return words
 }
 
-var hereDoc = regexp.MustCompile(`^<<(-?)[ \t]*(['"]?)\\?([A-Za-z0-9_.-]+)`)
-
-// Commands inside double-quoted substitutions still run. Here-document
-// bodies and single-quoted examples are data, not additional commands.
-func shellParts(cmd string) (string, []string) {
-	type document struct {
-		end  string
-		tabs bool
-	}
-	var docs []document
-	var subs []string
-	var text strings.Builder
-	var quote byte
-	start := 0
-	for i := 0; i < len(cmd); i++ {
-		c := cmd[i]
-		switch {
-		case quote == '\'':
-			if c == '\'' {
-				quote = 0
-			}
-		case c == '\\':
-			i++
-		case quote == '"' && strings.HasPrefix(cmd[i:], "$("):
-			begin := i + 2
-			i = begin
-			for depth := 1; i < len(cmd); i++ {
-				switch cmd[i] {
-				case '(':
-					depth++
-				case ')':
-					depth--
-				}
-				if depth == 0 {
-					break
-				}
-			}
-			subs = append(subs, cmd[begin:i])
-		case c == quote:
-			quote = 0
-		case quote != 0:
-		case c == '\'' || c == '"':
-			quote = c
-		case c == '<':
-			if match := hereDoc.FindStringSubmatch(cmd[i:]); match != nil && strings.HasPrefix(cmd[i+len(match[0]):], match[2]) {
-				docs = append(docs, document{match[3], match[1] == "-"})
-				i += len(match[0]) + len(match[2]) - 1
-			}
-		case c == '\n' && len(docs) > 0:
-			text.WriteString(cmd[start : i+1])
-			start = i + 1
-			for _, doc := range docs {
-				for start < len(cmd) {
-					line, _, _ := strings.Cut(cmd[start:], "\n")
-					start = min(start+len(line)+1, len(cmd))
-					if doc.tabs {
-						line = strings.TrimLeft(line, "\t")
-					}
-					if line == doc.end {
-						break
-					}
-				}
-			}
-			i = start - 1
-			docs = nil
-		}
-	}
-	if start == 0 {
-		return cmd, subs
-	}
-	text.WriteString(cmd[start:])
-	return text.String(), subs
-}
-
-func Segments(cmd string, rough bool) [][]string {
-	ops := "();<>|&\n"
-	var subs []string
-	if rough {
-		ops = ";|&\n"
-	} else {
-		cmd, subs = shellParts(cmd)
-	}
-	tokens, ok := lex(cmd, ops)
-	if !ok && !rough {
-		return nil
-	}
+// Segments splits on separators only. It also reads text that is not valid shell.
+func Segments(cmd string) [][]string {
+	tokens, _ := lex(cmd, ";|&\n")
 	var out [][]string
 	var words []string
-	for i := 0; i < len(tokens); i++ {
-		t := tokens[i]
+	for _, t := range append(tokens, token{op: true}) {
 		if !t.op {
-			if rough || len(words) > 0 || !Assignment(t.word) {
-				words = append(words, t.word)
-			}
-			continue
-		}
-		if !rough && strings.ContainsAny(t.word, "<>") {
-			if i+1 < len(tokens) && !tokens[i+1].op {
-				i++
-			}
-			continue
-		}
-		if len(words) > 0 {
+			words = append(words, t.word)
+		} else if len(words) > 0 {
 			out = append(out, words)
 			words = nil
 		}
 	}
-	if len(words) > 0 {
-		out = append(out, words)
-	}
-	for _, sub := range subs {
-		out = append(out, Segments(sub, false)...)
-	}
 	return out
 }
 
-func CreatesPR(cmd string) bool {
-	for _, words := range Segments(cmd, false) {
-		if !strings.EqualFold(filepath.Base(words[0]), "gh") {
+func CreatesPR(cmd string) bool { return createsPR(Parse(cmd)) }
+
+func createsPR(script []Command) bool {
+	for _, command := range script {
+		if slices.ContainsFunc(command.Inner, createsPR) {
+			return true
+		}
+		words := command.Words
+		for len(words) > 0 && Assignment(words[0]) {
+			words = words[1:]
+		}
+		if len(words) == 0 || !strings.EqualFold(filepath.Base(words[0]), "gh") {
 			continue
 		}
 		words = words[1:]
