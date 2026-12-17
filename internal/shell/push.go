@@ -99,7 +99,7 @@ func ReadPush(command string) (*Push, bool) {
 			return &p, true
 		}
 	}
-	return nil, !pushName.MatchString(strings.ReplaceAll(WithoutWrittenText(command), "\\\n", ""))
+	return nil, !pushName.MatchString(strings.ReplaceAll(WithoutProse(command), "\\\n", ""))
 }
 
 var longOptions = strings.Fields("verbose quiet repo all branches mirror delete tags dry-run porcelain force force-with-lease force-if-includes recurse-submodules thin receive-pack exec set-upstream progress prune no-verify follow-tags signed atomic push-option ipv4 ipv6")

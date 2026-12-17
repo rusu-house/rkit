@@ -2,7 +2,7 @@ package hooks
 
 import "testing"
 
-func TestGuardIgnoresWrittenText(t *testing.T) {
+func TestGuardIgnoresProse(t *testing.T) {
 	guardHome(t)
 	for _, text := range []string{
 		"rm -rf src",

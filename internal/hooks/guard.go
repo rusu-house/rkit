@@ -20,7 +20,7 @@ type object = map[string]any
 
 func guard(event object, args []string) int {
 	command := core.Str(core.Obj(event["tool_input"])["command"])
-	cmd := shell.WithoutWrittenText(command)
+	cmd := shell.WithoutProse(command)
 	if cmd == "" {
 		return 0
 	}
