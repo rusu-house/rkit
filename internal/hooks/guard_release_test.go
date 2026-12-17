@@ -18,10 +18,18 @@ func guardHome(t *testing.T) string {
 	return home
 }
 
+func guardGit(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	identity := []string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com"}
+	if out, err := exec.Command("git", append(identity, args...)...).CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %s", args, out)
+	}
+}
+
 func TestGuardBlocksDiscardsExceptNamedFiles(t *testing.T) {
 	guardHome(t)
 	dir := t.TempDir()
-	for _, name := range []string{"a.go", "b.go", "src/c.go", "my docs/d.go", "ci-cd/e.go", "docs (old)/f.go", "#123/g.go", "R & D/h.go", "2025/i.go"} {
+	for _, name := range []string{"a.go", "b.go", "src/c.go", "my docs/d.go", "ci-cd/e.go", "docs (old)/f.go", "#123/g.go", "R & D/h.go", "2025/i.go", "gone/j.go"} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -29,7 +37,34 @@ func TestGuardBlocksDiscardsExceptNamedFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	guardGit(t, dir, "init", "-q", "-b", "main")
+	guardGit(t, dir, "add", ".")
+	guardGit(t, dir, "commit", "-q", "-m", "first")
+	if err := os.RemoveAll(filepath.Join(dir, "gone")); err != nil {
+		t.Fatal(err)
+	}
 	cases := map[string]int{
+		`git -C $(pwd) reset --hard`:                     2,
+		`git -C $(pwd) clean -fd`:                        2,
+		`git -C $(pwd) checkout .`:                       2,
+		`git -C "$(pwd)" stash clear`:                    2,
+		`git checkout src && cd src`:                     2,
+		`git diff > p-$(date +%s) && git checkout src/`:  2,
+		`git checkout src; cd x`:                         2,
+		`cd src && git checkout .`:                       2,
+		`cd src && git checkout c.go`:                    0,
+		`cd src && git checkout -- c.go`:                 0,
+		`cd ` + dir + ` && git checkout src`:             2,
+		`cd ` + dir + ` && git checkout main`:            0,
+		`git -C src restore c.go`:                        0,
+		`git -C src restore a.go`:                        2,
+		`git restore a.go && echo $(date)`:               0,
+		`git checkout gone`:                              2,
+		`git checkout gone/`:                             2,
+		`git checkout $(git rev-parse HEAD)`:             0,
+		`bash -ce 'git reset --hard'`:                    2,
+		`find . -execdir git checkout -- {} +`:           2,
+		`git commit -m "$(printf 'git reset --hard')"`:   0,
 		"git restore a.go":                               0,
 		"git restore a.go src/c.go":                      0,
 		"git checkout -- a.go":                           0,
@@ -166,21 +201,20 @@ func TestGuardTellsBranchesFromDirectories(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "docs"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(dir, "docs/a.md"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	check := func(cmd string, want int) {
 		t.Helper()
 		if got := guard(object{"cwd": dir, "tool_input": object{"command": cmd}}, nil); got != want {
 			t.Errorf("%s: got %d, want %d", cmd, got, want)
 		}
 	}
-	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "first"}} {
-		if err := exec.Command("git", append([]string{"-C", dir}, args...)...).Run(); err != nil {
-			t.Fatal(err)
-		}
-	}
+	guardGit(t, dir, "init", "-q", "-b", "main")
+	guardGit(t, dir, "add", ".")
+	guardGit(t, dir, "commit", "-q", "-m", "first")
 	check("git checkout docs", 2)
-	if err := exec.Command("git", "-C", dir, "branch", "docs").Run(); err != nil {
-		t.Fatal(err)
-	}
+	guardGit(t, dir, "branch", "docs")
 	check("git checkout docs", 0)
 	check("git checkout main docs", 2)
 }

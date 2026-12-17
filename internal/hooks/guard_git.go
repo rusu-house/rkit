@@ -10,42 +10,54 @@ import (
 	"strings"
 )
 
-// indirect matches scripts that leave cwd or compute their paths.
-var indirect = regexp.MustCompile(`(?:^|[\s;&|('"])(?:xargs|cd|pushd|parallel)\s|-exec\b|\bGIT_(?:DIR|WORK_TREE|COMMON_DIR|INDEX_FILE)\b|\$\(|` + "`" + `|<\(`)
-
+var otherTree = regexp.MustCompile(`\bGIT_(?:DIR|WORK_TREE|COMMON_DIR|INDEX_FILE)=`)
 var shells = strings.Fields("sh bash zsh dash ksh")
 var valuedGlobals = strings.Fields("-C -c --git-dir --work-tree --namespace --exec-path --attr-source --super-prefix --config-env")
 
-// gitCall is one git command. Paths are the operands after a "--".
+// gitCall is one git command. Paths are the operands after a "--". An empty
+// dir means that its files cannot be checked.
 type gitCall struct {
-	name, first            string
+	dir, name, first       string
 	flags, operands, paths []string
-	moved, dashes          bool
+	dashes                 bool
 }
 
-func gitCalls(script string) []gitCall {
+func gitCalls(script, dir string) []gitCall {
 	var calls []gitCall
 	for _, words := range shell.Commands(script) {
 		for len(words) > 0 && (slices.Contains(keywords, words[0]) || shell.Assignment(words[0])) {
 			words = words[1:]
 		}
+		if len(words) == 0 {
+			continue
+		}
+		outer := filepath.Base(words[0])
+		if outer == "cd" || outer == "pushd" || outer == "popd" {
+			dir = enter(dir, words[1:]...)
+			continue
+		}
+		wrapped := outer == "xargs" || slices.Contains(wrappers, outer)
 		for i, word := range words {
-			outer := filepath.Base(words[0])
-			if i > 0 && words[i-1] != "-exec" && outer != "xargs" && !slices.Contains(wrappers, outer) {
+			found := i > 0 && strings.HasPrefix(words[i-1], "-exec")
+			if i > 0 && !found && !wrapped {
 				continue
+			}
+			at := dir
+			if found || outer == "xargs" {
+				at = ""
 			}
 			name, args := strings.ToLower(filepath.Base(word)), words[i+1:]
 			if name == "git" {
-				calls = append(calls, readGit(args))
+				calls = append(calls, readGit(args, at))
 				break
 			}
 			if name == "eval" {
-				calls = append(calls, gitCalls(strings.Join(args, " "))...)
+				calls = append(calls, gitCalls(strings.Join(args, " "), at)...)
 			}
 			if slices.Contains(shells, name) {
 				for n, flag := range args[:max(len(args)-1, 0)] {
-					if strings.HasPrefix(flag, "-") && strings.HasSuffix(flag, "c") {
-						calls = append(calls, gitCalls(args[n+1])...)
+					if strings.HasPrefix(flag, "-") && !strings.HasPrefix(flag, "--") && strings.Contains(flag, "c") {
+						calls = append(calls, gitCalls(args[n+1], at)...)
 						break
 					}
 				}
@@ -55,8 +67,23 @@ func gitCalls(script string) []gitCall {
 	return calls
 }
 
-func readGit(words []string) gitCall {
-	var g gitCall
+// enter returns the directory after a cd, or nothing if it cannot be told.
+func enter(dir string, args ...string) string {
+	if len(args) != 1 || strings.ContainsAny(args[0], "$`~*?[") || dir == "" && !filepath.IsAbs(args[0]) {
+		return ""
+	}
+	to := args[0]
+	if !filepath.IsAbs(to) {
+		to = filepath.Join(dir, to)
+	}
+	if info, err := os.Stat(to); err != nil || !info.IsDir() {
+		return ""
+	}
+	return to
+}
+
+func readGit(words []string, dir string) gitCall {
+	g := gitCall{dir: dir}
 	for len(words) > 0 && strings.HasPrefix(words[0], "-") {
 		flag, value, joined := strings.Cut(words[0], "=")
 		words = words[1:]
@@ -64,10 +91,14 @@ func readGit(words []string) gitCall {
 			value, words = words[0], words[1:]
 		}
 		switch flag {
-		case "-C", "--git-dir", "--work-tree":
-			g.moved = true
+		case "-C":
+			g.dir = enter(g.dir, value)
+		case "--git-dir", "--work-tree":
+			g.dir = ""
 		case "-c":
-			g.moved = g.moved || strings.HasPrefix(strings.ToLower(value), "core.worktree")
+			if strings.HasPrefix(strings.ToLower(value), "core.worktree") {
+				g.dir = ""
+			}
 		}
 	}
 	if len(words) == 0 {
@@ -121,16 +152,16 @@ func (g gitCall) has(letters string, long ...string) bool {
 
 // checkoutPaths returns the operands that name files. Git reads the first one as
 // a revision if it can.
-func (g gitCall) checkoutPaths(cwd string) []string {
+func (g gitCall) checkoutPaths() []string {
 	if g.has("bB", "--orphan") {
 		return nil
 	}
 	var paths []string
 	for i, p := range g.operands {
-		path := strings.IndexAny(p, "./~") == 0 || strings.ContainsAny(p, "*?[:")
-		if !path && cwd != "" {
-			_, err := os.Lstat(filepath.Join(cwd, p))
-			path = err == nil && (i > 0 || core.Git(cwd, "rev-parse", "--verify", "--quiet", p+"^{commit}") == "")
+		path := strings.IndexAny(p, "./~") == 0 || strings.HasSuffix(p, "/") || strings.ContainsAny(p, "*?[:")
+		if !path && g.dir != "" {
+			revision := i == 0 && core.Git(g.dir, "rev-parse", "--verify", "--quiet", p+"^{commit}") != ""
+			path = !revision && core.Git(g.dir, "ls-files", "--", p) != ""
 		}
 		if path {
 			paths = append(paths, p)
@@ -141,29 +172,26 @@ func (g gitCall) checkoutPaths(cwd string) []string {
 
 // discards reports whether the command drops uncommitted changes, a stash or a
 // branch. Restoring files that are named one by one is allowed.
-func (g gitCall) discards(cwd string) bool {
+func (g gitCall) discards() bool {
 	listed := g.has("", "--pathspec-from-file")
-	if g.moved || listed {
-		cwd = ""
-	}
 	switch g.name {
 	case "clean":
 		return !g.has("n", "--dry-run")
 	case "reset":
 		return g.has("", "--hard")
 	case "checkout":
-		if g.has("f", "--force") || listed || g.dashes && cwd == "" {
+		if g.has("f", "--force") || listed || g.dashes && g.dir == "" {
 			return true
 		}
 		paths := g.paths
 		if !g.dashes {
-			paths = g.checkoutPaths(cwd)
+			paths = g.checkoutPaths()
 		}
-		return len(paths) > 0 && !namedFiles(paths, cwd)
+		return len(paths) > 0 && !namedFiles(paths, g.dir)
 	case "switch":
 		return g.has("f", "--force", "--discard-changes")
 	case "restore":
-		return (!g.has("S", "--staged") || g.has("W", "--worktree")) && !namedFiles(append(g.operands, g.paths...), cwd)
+		return (!g.has("S", "--staged") || g.has("W", "--worktree")) && (listed || !namedFiles(append(g.operands, g.paths...), g.dir))
 	case "stash":
 		return g.first == "drop" || g.first == "clear"
 	case "branch":
@@ -194,8 +222,8 @@ func namedFiles(paths []string, cwd string) bool {
 }
 
 func discards(script, cwd string) bool {
-	if indirect.MatchString(script) {
+	if otherTree.MatchString(script) {
 		cwd = ""
 	}
-	return slices.ContainsFunc(gitCalls(script), func(g gitCall) bool { return g.discards(cwd) })
+	return slices.ContainsFunc(gitCalls(script, cwd), gitCall.discards)
 }

@@ -134,19 +134,19 @@ func shellParts(cmd string) (rest string, subs, bodies []string) {
 	var text strings.Builder
 	var quote byte
 	start := 0
-	// take moves a substitution out of the text. If its end was not found, it
-	// also stays, because the end may have been misread. It holds all the later
-	// ones, so they are not taken again here.
+	// take replaces a substitution with $_, as an unknown value. If its end was not found, it also
+	// stays, because the end may have been misread. It holds all the later ones,
+	// so they are not taken again here.
 	unclosed := false
-	take := func(begin, end int) int {
+	take := func(open, begin, end int) int {
 		if end >= len(cmd) {
 			unclosed = true
 			subs = append(subs, cmd[begin:])
 			return begin - 1
 		}
 		subs = append(subs, cmd[begin:end])
-		text.WriteString(cmd[start:begin])
-		start = end
+		text.WriteString(cmd[start:open] + "$_")
+		start = end + 1
 		return end
 	}
 	for i := 0; i < len(cmd); i++ {
@@ -158,8 +158,8 @@ func shellParts(cmd string) (rest string, subs, bodies []string) {
 			}
 		case c == '\\':
 			i++
-		case quote == '"' && !unclosed && strings.HasPrefix(cmd[i:], "$("):
-			begin := i + 2
+		case quote != '$' && !unclosed && strings.HasPrefix(cmd[i:], "$("):
+			open, begin := i, i+2
 			i = begin
 			for depth := 1; i < len(cmd); i++ {
 				switch cmd[i] {
@@ -172,15 +172,15 @@ func shellParts(cmd string) (rest string, subs, bodies []string) {
 					break
 				}
 			}
-			i = take(begin, i)
+			i = take(open, begin, i)
 		case c == '`' && quote != '$' && !unclosed:
-			begin := i + 1
+			open, begin := i, i+1
 			for i = begin; i < len(cmd) && cmd[i] != '`'; i++ {
 				if cmd[i] == '\\' {
 					i++
 				}
 			}
-			i = take(begin, i)
+			i = take(open, begin, i)
 		case closes(quote, c):
 			quote = 0
 		case quote != 0:
