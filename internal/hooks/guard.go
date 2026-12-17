@@ -27,7 +27,11 @@ func guard(event object, args []string) int {
 		return stop("unreadable-push", "push", shell.UnreadablePush)
 	}
 	for _, rule := range guardRules {
-		if rule.pattern == nil && push != nil && push.Force || rule.pattern != nil && rule.pattern.MatchString(cmd) {
+		checked := cmd
+		if rule.id == "pipe-to-shell" {
+			checked = withoutResponseReaders(cmd)
+		}
+		if rule.pattern == nil && push != nil && push.Force || rule.pattern != nil && rule.pattern.MatchString(checked) {
 			return stop(rule.id, rule.operation, rule.reason)
 		}
 	}
@@ -55,6 +59,19 @@ func guard(event object, args []string) int {
 		return 0
 	}
 	return guardPush(push, push.Tree(cwd))
+}
+
+// withoutResponseReaders drops pipes into Python code that only reads its input,
+// so the rule against running a download does not match them.
+func withoutResponseReaders(cmd string) string {
+	cmd = strings.ReplaceAll(cmd, "\\\n", " ")
+	return responseReader.ReplaceAllStringFunc(cmd, func(pipe string) string {
+		code := readerImport.ReplaceAllString(quotedWord.ReplaceAllString(pipe, " "), " ")
+		if runsCode.MatchString(code) {
+			return pipe
+		}
+		return " " + responseReader.FindStringSubmatch(pipe)[1]
+	})
 }
 
 func stop(rule, target, reason string) int {

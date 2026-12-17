@@ -21,6 +21,17 @@ var guardRules = []guardRule{
 	{"exfiltration", "send", "Destination flagged for possible data exfiltration", regexp.MustCompile(`(?i)\b(?:curl|wget|nc|ncat|telnet)\b[^\n]*\b(?:ngrok|requestbin|webhook\.site|hookbin|pipedream|canarytokens|burpcollaborator)\b`)},
 }
 
+// The code must be a whole literal argument. A substitution could put the download itself in it.
+var responseReader = regexp.MustCompile("\\|\\s*python3?\\s+(?:-m\\s+json\\.tool|-c\\s*(?:'[^']*'|\"(?:[^\"\\\\$`]|\\\\.)*\"))(\\s|[;&|)<>]|$)")
+
+// Only modules that cannot run their input are dropped, so runsCode finds any other import.
+const readerModule = `(?:base64|collections|csv|datetime|html|itertools|json|math|operator|pprint|re|statistics|string|sys|textwrap|time)`
+const readerName = readerModule + `(?:\s+as\s+\w+)?`
+
+var readerImport = regexp.MustCompile(`\b(?:from\s+` + readerModule + `\s+import\b|import\s+` + readerName + `(?:\s*,\s*` + readerName + `)*\s*(?:[;\n'"]|$))`)
+var quotedWord = regexp.MustCompile(`\\?["']\w+\\?["']`)
+var runsCode = regexp.MustCompile(`\b(?:import|exec|eval|breakpoint|__import__)\b`)
+
 // The beginning of a command includes shell keywords, assignments, redirections,
 // wrappers and command strings passed to an interpreter.
 const commandStart = "(?:^|[\\n;&|(`{!]|\\$\\(|(?:^|[\\s;|])\\(?[^\\s()]*\\)|\\b(?:ba|z|da|k)?sh\\s+(?:-\\w+\\s+)*-\\w*c\\s*['\\\"]?|\\beval\\s*['\\\"]?)\\s*(?:(?:if|elif|while|until|then|do|else)\\s+)*(?:(?:\\w+=(?:'[^']*'|\\\"[^\\\"]*\\\"|[^\\s;&|]*)|(?:\\d*|\\{[A-Za-z_]\\w*\\})(?:&>>?|<<<?|>>|<&|>&|<>|>\\||[<>])\\s*(?:'[^']*'|\\\"[^\\\"]*\\\"|\\$\\([^()]*\\)|`[^`]*`|\\\\.|[^\\s;&|<>()'\\\"`\\\\])+)\\s+)*"
