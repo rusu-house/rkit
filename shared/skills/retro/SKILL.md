@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 ## リポジトリで再発した問題（Memory）
 
-1. `rkit memory candidates` の signals とレビュー指摘は未確認。原文、コマンド、秘密を転記したり外部へ送ったりしない。手元の再現テストや履歴と照合できない場合は見送る。再現できる失敗には回帰テストを優先する。テストで防げない見落としが繰り返されていれば、`REVIEW.md` に足す一行を提案する。
+1. `rkit memory candidates` の signals とレビュー指摘は未確認。原文、コマンド、秘密を転記したり外部へ送ったりしない。手元の再現テストや履歴と照合できない場合は見送る。再現できる失敗には回帰テストを優先する。テストや lint で防げない見落としが 2 件以上の PR で出ていれば、`REVIEW.md` に足す一行を提案する。もう起きない問題や、検査で止まるようになった問題の行は、消す提案をする。
 2. 候補の時刻・種類・位置（index は行または指摘の通し番号）と根拠を手元で照合し、`rkit memory catalog` に該当する対策があれば `rkit memory retro --candidate HASH --issue compatibility --task-id TASK --evidence test` で確認済みにする。根拠は test、history、reproduction から選ぶ。先に `rkit memory export` で該当する記録を確認する。記録済みなら TASK に `hash:<出力のtask_id>` を指定し、同じ依頼の再試行や別の出所にも同じ ID を使う。対応が不明なら保留する。下の個人台帳に重ねて記録しない。
 3. 該当するすべての依頼を、成功も含め `rkit memory observe --issue compatibility --task-id TASK --outcome pass --seconds 45` で記録する。失敗は確認後に incident、未確認は pending。所要時間が不明なら省略する。
 4. 適用は利用者が端末で承認した場合だけ。エージェントは承認を代行しない。`rkit memory approve --issue compatibility --failure legacy` か、条件を `--path FILE` に置き換えて登録する。`rkit memory recall` は差分に一致する対策を返す。失敗時は一致する場合だけ `--failure legacy` を指定。無効化は disable、削除は delete。リポジトリの経験を個人設定に移さない。

@@ -268,7 +268,7 @@ func TestReviewCLI(t *testing.T) {
 	if final["reviewed_head"] != fixed || core.Obj(read(parent, requestsFile)["finished"])["head"] != fixed || len(core.Array(core.Obj(final["findings"])["would_stop"])) != 0 {
 		t.Fatal(final)
 	}
-	if stats := core.Obj(decode(t, s.review(t, 0, "stats"))); core.Int(core.Obj(stats["must_fix"])["fixed_confirmed"], 0) != 1 || core.Int(stats["max_rounds"], 0) != 2 {
+	if stats := core.Obj(decode(t, s.review(t, 0, "stats"))); core.Int(core.Obj(stats["must_fix"])["fixed_confirmed"], 0) != 1 || core.Int(core.Obj(stats["rounds"])["2"], 0) != 1 {
 		t.Fatal(stats)
 	}
 	log, _ := os.ReadFile(filepath.Join(s.root, "calls"))
