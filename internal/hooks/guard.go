@@ -78,14 +78,27 @@ func withoutResponseReaders(cmd string) string {
 // withoutScratchDeletes drops deletions of files the agent made for itself:
 // a directory from mktemp in the same command, or files in its own scratchpad.
 func withoutScratchDeletes(cmd string) string {
-	target := scratchFile
-	for _, made := range madeTemporary.FindAllStringSubmatch(cmd, -1) {
-		name := regexp.QuoteMeta(made[1])
-		if len(regexp.MustCompile(`\b`+name+`\+?=|\b(?:read|for)\b[^\n;&|]*\b`+name+`\b`).FindAllString(cmd, 2)) == 1 {
-			target += `|"\$(?:` + name + `|\{` + name + `\})"|\$(?:` + name + `|\{` + name + `\})`
+	for {
+		m := scratchDelete.FindStringSubmatchIndex(cmd)
+		if m == nil || slices.ContainsFunc(strings.Fields(cmd[m[4]:m[5]]), func(arg string) bool {
+			name := strings.Trim(arg, `"${}`)
+			return strings.Contains(arg, "$") && !temporary(cmd, name, m[0])
+		}) {
+			return cmd
 		}
+		cmd = cmd[:m[2]] + ":" + cmd[m[5]:]
 	}
-	return regexp.MustCompile(`\brm(?:\s+-[a-zA-Z]+)*(?:\s+(?:`+target+`))+([ \t]*(?:2>/dev/null[ \t]*)?(?:[;&|)\n]|$)|'\s)`).ReplaceAllString(cmd, ":$1")
+}
+
+// temporary reports whether the variable only ever holds the output of mktemp.
+// One that is already set keeps its old value if the assignment does not run.
+func temporary(cmd, name string, before int) bool {
+	if _, set := os.LookupEnv(name); set {
+		return false
+	}
+	changes := regexp.MustCompile(`\b`+name+`\+?=|\b(?:read|for)\b[^\n;&|]*\b`+name+`\b`).FindAllStringIndex(cmd, -1)
+	made := regexp.MustCompile(`(?:^|;|\n|&&)\s*(?:(?:export|local)\s+)?` + name + `=(?:` + makesTemporary + `|"` + makesTemporary + `")[ \t]*(?:;|\n|&&|\|\||$)`).FindStringIndex(cmd)
+	return len(changes) == 1 && made != nil && made[1] <= before+1
 }
 
 func stop(rule, target, reason string) int {
