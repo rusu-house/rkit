@@ -125,11 +125,8 @@ var fullSHA = regexp.MustCompile("^[0-9a-f]{40}([0-9a-f]{24})?$")
 
 type Review struct{ Dir, Base string }
 
-// ExactReviews is used before landing. A push can also follow up on an earlier review.
+// ExactReviews returns the finished reviews of exactly head.
 func ExactReviews(ledgers []string, cwd, head, base string) ([]Review, string) {
-	return reviews(ledgers, cwd, head, base, true)
-}
-func reviews(ledgers []string, cwd, head, base string, exact bool) ([]Review, string) {
 	var found []Review
 	var miss, fork string
 	if base != "" {
@@ -145,15 +142,8 @@ func reviews(ledgers []string, cwd, head, base string, exact bool) ([]Review, st
 			if spec["mode"] != "coordination" || trigger["type"] != "local.review" {
 				continue
 			}
-			reviewed := core.Str(trigger["head"])
-			if exact {
-				reviewed = reviewedHead(dir, trigger)
-				if reviewed != head {
-					continue
-				}
-			}
 			from := core.Str(trigger["base_sha"])
-			if reviewed == "" || !ancestor(cwd, reviewed, head) || base != "" && ancestor(cwd, reviewed, base) || fork != "" && (from == "" || !ancestor(cwd, from, fork)) {
+			if head == "" || reviewedHead(dir, trigger) != head || base != "" && ancestor(cwd, head, base) || fork != "" && (from == "" || !ancestor(cwd, from, fork)) {
 				continue
 			}
 			status := read(dir, "status.json")
@@ -173,9 +163,6 @@ func reviews(ledgers []string, cwd, head, base string, exact bool) ([]Review, st
 				miss = name + " has too few reviewers for this change. Run review start --full."
 			default:
 				found = append(found, Review{dir, from})
-				if !exact {
-					return found, ""
-				}
 			}
 		}
 	}

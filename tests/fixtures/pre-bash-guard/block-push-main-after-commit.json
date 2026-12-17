@@ -1,0 +1,1 @@
+{"tool_input":{"command":"git commit -m fix && git -c core.hooksPath=/dev/null push origin HEAD:main"}}

@@ -216,7 +216,7 @@ herdr-mark-pane herdr-label-workspace memory-failure capture-failure capture-cor
 run-lifecycle stop-run-guard
 codex-hook codex-ready claude-channel
 advisor advisor-hook mcp-read-gate worker-write-gate worker-tools
-land review-gate post-pr-created resume-runs pr-monitor
+land post-pr-created resume-runs pr-monitor
 resume config session inbox worker review pr layout doctor memory`
 	got := invoke(t, t.TempDir(), rkitBinary, "", "--list-commands")
 	if got.code != 0 || got.stderr != "" || got.stdout != strings.Join(strings.Fields(want), "\n")+"\n" {
@@ -278,7 +278,6 @@ func TestCLIDiagnostics(t *testing.T) {
 		{"memory catalog --issue=a --issue=b", "Specify --issue only once"},
 		{"memory status --personal --personal", "Specify --personal only once"},
 		{"review fingerprint --bad", "Unknown option: --bad"},
-		{"review-gate fingerprint", "review-gate is a hook and takes no arguments. Use rkit review."},
 		{"signals-reclassify --days nope", "--days requires an integer, got nope"},
 	} {
 		got := invoke(t, dir, rkitBinary, "", strings.Fields(tc.args)...)

@@ -1,7 +1,6 @@
 package review
 
 import (
-	"bufio"
 	"os"
 	"path/filepath"
 	"rkit/internal/args"
@@ -32,7 +31,7 @@ func collect(root, since string) object {
 	include := func(v any) bool { at := core.Str(v); return since == "" || len(at) >= 10 && at[:10] >= since }
 	reviews, findings, fixes := map[string]int{}, map[string]int{}, map[string]int{}
 	verdicts := map[string]map[string]int{}
-	unverified, skips := []object{}, []object{}
+	unverified := []object{}
 	maxRounds := 0
 	teams := map[int]*teamStats{}
 	entries, _ := os.ReadDir(root)
@@ -96,23 +95,7 @@ func collect(root, since string) object {
 			unverified = append(unverified, object{"run": entry.Name(), "reason": reason})
 		}
 	}
-	if f, err := os.Open(filepath.Join(root, "review-skips.jsonl")); err == nil {
-		defer f.Close()
-		scan := bufio.NewScanner(f)
-		for scan.Scan() {
-			v, e := core.DecodeJSON(scan.Bytes())
-			row := core.Obj(v)
-			if e != nil || !include(row["at"]) {
-				continue
-			}
-			cmd := core.Str(row["verb"])
-			if cmd == "" {
-				cmd = "git push"
-			}
-			skips = append(skips, object{"command": cmd, "at": row["at"], "branch": row["branch"], "reason": row["reason"]})
-		}
-	}
-	return object{"ledger": root, "since": since, "reviews": reviews, "max_rounds": maxRounds, "first_verdicts": verdicts, "findings": findings, "must_fix": fixes, "unverified": unverified, "skips": skips, "by_team_size": teams}
+	return object{"ledger": root, "since": since, "reviews": reviews, "max_rounds": maxRounds, "first_verdicts": verdicts, "findings": findings, "must_fix": fixes, "unverified": unverified, "by_team_size": teams}
 }
 
 // Compare first reports on the same commit, in configured order. A shared

@@ -20,7 +20,6 @@ var roles = map[string]string{
 	"herdr-mark-pane":       "Herdr のペインに coordinator/worker ラベルを付ける",
 	"herdr-label-workspace": "Herdr のワークスペース名を最初のセッションのタイトルにする（人が付けた名前は上書きしない）",
 	"post-pr-created":       "PR の作成を記録し、CI の監視を開始する",
-	"review-gate":           "PR がないブランチの push に必要なレビューの完了を確認する",
 	"resume-runs":           "会話の再開時に現在のリポジトリの PR 監視を条件付きで復旧する",
 	"run-lifecycle":         "ワーカーの状態の変化と定期的な稼働通知を自動で記録する",
 	"advisor-hook":          "相談役への質問をサンドボックスの外で中継",

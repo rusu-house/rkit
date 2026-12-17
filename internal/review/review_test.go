@@ -135,24 +135,6 @@ func TestPolicy(t *testing.T) {
 	}
 }
 
-func TestPullRequestHead(t *testing.T) {
-	for cmd, want := range map[string]string{
-		"gh -R owner/gh pr create -H topic":               "topic",
-		"gh pr create --body '-Help' -dH=topic":           "topic",
-		"gh pr create --title fix-Handle --label area/gh": "",
-		"gh pr create --head 2 >log":                      "2",
-	} {
-		if got := sites(cmd, "/"); len(got) != 1 || got[0].branch != want || got[0].refusal != "" {
-			t.Errorf("%q: %+v", cmd, got)
-		}
-	}
-	for _, cmd := range []string{"env -u gh gh pr create --head topic", "gh pr create --head 2>log", "gh pr create --head $(date)", "gh -- pr create -H topic"} {
-		if got := sites(cmd, "/"); len(got) != 1 || got[0].refusal != unreadableHead {
-			t.Errorf("%q: %+v", cmd, got)
-		}
-	}
-}
-
 func TestChangesOmitSignatures(t *testing.T) {
 	root := t.TempDir()
 	run := func(args ...string) string {

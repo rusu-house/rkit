@@ -17,9 +17,9 @@ var valuedGlobals = strings.Fields("-C -c --git-dir --work-tree --namespace --ex
 // gitCall is one git command. Paths are the operands after a "--". An empty
 // dir means that its files cannot be checked.
 type gitCall struct {
-	dir, name, first       string
-	flags, operands, paths []string
-	dashes                 bool
+	dir, name, first             string
+	args, flags, operands, paths []string
+	dashes                       bool
 }
 
 func gitCalls(script []shell.Command, dir string) []gitCall {
@@ -109,6 +109,7 @@ func readGit(words []string, dir string) gitCall {
 		return g
 	}
 	g.name, words = strings.ToLower(words[0]), words[1:]
+	g.args = words
 	if len(words) > 0 {
 		g.first = words[0]
 	}
@@ -224,12 +225,12 @@ func namedFiles(paths []string, cwd string) bool {
 	return true
 }
 
-func discards(script, cwd string) bool {
-	moved := otherTree.MatchString(script)
-	return slices.ContainsFunc(gitCalls(shell.Parse(script), cwd), func(g gitCall) bool {
-		if moved {
-			g.dir = ""
+func gitScript(script, cwd string) []gitCall {
+	calls := gitCalls(shell.Parse(script), cwd)
+	if otherTree.MatchString(script) {
+		for i := range calls {
+			calls[i].dir = ""
 		}
-		return g.discards()
-	})
+	}
+	return calls
 }
