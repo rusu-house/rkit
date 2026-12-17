@@ -13,14 +13,6 @@
     "refreshInterval": 30
   },
   "permissions": {
-    "allow": [
-      "Bash(git status)",
-      "Bash(git diff:*)",
-      "Bash(git log:*)",
-      "Bash(git add:*)",
-      "Bash(ls:*)",
-      "Read(./**)"
-    ],
     "ask": [
       "Bash(npm publish:*)"
     ],
