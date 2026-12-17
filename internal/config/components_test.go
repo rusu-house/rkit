@@ -13,12 +13,12 @@ func TestComponentPolicy(t *testing.T) {
 	t.Setenv("RKIT_BASH_GUARD", "off")
 	for _, test := range []struct{ input, reap, guard string }{
 		{`{}`, "off", "off"},
-		{`{"components":{"worker-reap":"on","bash-guard":"shadow"}}`, "on", "shadow"},
+		{`{"components":{"worker-reap":"on","bash-guard":"on"}}`, "on", "on"},
 		{`{"components":{"worker-reap":"off"},"workers":false}`, "off", "off"},
-		{`{"components":{"worker-reap":"shadow","bash-guard":"off"}}`, "on", "on"},
-		{`{"components":{"review-gate":"off"}}`, "on", "on"},
-		{`{"components":null}`, "on", "on"},
-		{`!`, "on", "on"},
+		{`{"components":{"worker-reap":"shadow","bash-guard":"off"}}`, "on", "shadow"},
+		{`{"components":{"review-gate":"off"}}`, "on", "shadow"},
+		{`{"components":null}`, "on", "shadow"},
+		{`!`, "on", "shadow"},
 	} {
 		if err := os.WriteFile(path, []byte(test.input), 0600); err != nil {
 			t.Fatal(err)

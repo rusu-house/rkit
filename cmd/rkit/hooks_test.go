@@ -195,7 +195,7 @@ func TestPluginGuardBlocksRecordedCommands(t *testing.T) {
 			for _, h := range chain {
 				event := sampleEvent(h.event, h.matcher, dir)
 				event["tool_input"] = fixture["tool_input"]
-				got := runHook(t, home, dir, h, event)
+				got := runHook(t, home, dir, h, event, "RKIT_BASH_GUARD=on")
 				if got.code == 2 && strings.TrimSpace(got.stderr) != "" {
 					blocked = true
 				} else if got.code != 0 {

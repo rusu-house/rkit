@@ -14,7 +14,7 @@ func guardHome(t *testing.T) string {
 	t.Setenv("RKIT_CONFIG", "")
 	t.Setenv("RKIT_RUN_DIR", "")
 	t.Setenv("RKIT_STATE_DIR", home)
-	t.Setenv("RKIT_BASH_GUARD", "")
+	t.Setenv("RKIT_BASH_GUARD", "on")
 	return home
 }
 
@@ -272,7 +272,7 @@ func TestGuardReleasesAfterRepeatedBlocks(t *testing.T) {
 
 func TestGuardShadowRecordsWithoutBlocking(t *testing.T) {
 	home := guardHome(t)
-	t.Setenv("RKIT_BASH_GUARD", "shadow")
+	t.Setenv("RKIT_BASH_GUARD", "")
 	event := object{"cwd": t.TempDir(), "tool_input": object{"command": "rm tmp_run1.json"}}
 	if guard(event, nil) != 0 {
 		t.Fatal("shadow blocked a delete")
