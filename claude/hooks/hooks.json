@@ -69,11 +69,6 @@
             "type": "command"
           },
           {
-            "command": "\"$HOME/.local/bin/rkit\" review-gate",
-            "timeout": 60,
-            "type": "command"
-          },
-          {
             "command": "\"$HOME/.local/bin/rkit\" run-lifecycle",
             "type": "command"
           },

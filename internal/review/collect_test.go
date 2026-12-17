@@ -1,7 +1,6 @@
 package review
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -423,31 +422,34 @@ func TestRereviewTeam(t *testing.T) {
 }
 
 // A single reviewer is not enough once the branch touches a protected path.
-func TestPushNeedsWholeTeam(t *testing.T) {
-	t.Parallel()
+func TestLandNeedsWholeTeam(t *testing.T) {
 	s := teamFixture(t, `"codex","claude"`)
-	event, err := json.Marshal(object{"tool_name": "Bash", "cwd": s.repo, "tool_input": object{"command": "git push -u origin feature"}})
-	if err != nil {
-		t.Fatal(err)
+	t.Setenv("RKIT_ROOT", s.root)
+	t.Setenv("RKIT_CONFIG", filepath.Join(s.root, "cfg.json"))
+	var parent string
+	missing := func() string {
+		found, miss := ExactReviews([]string{filepath.Dir(parent)}, s.repo, s.git(t, "rev-parse", "HEAD"), "origin/main")
+		if miss == "" && (len(found) != 1 || found[0].Dir != parent) {
+			t.Fatalf("found %v, want %s", found, parent)
+		}
+		return miss
 	}
-	testkit.Command(t, filepath.Join(s.bin, "gh"), "#!/bin/sh\necho 'no pull requests found' >&2\nexit 1\n")
-	push := func(code int) string {
-		_, msg := s.invoke(t, code, string(event), nil, "rkit", "review-gate")
-		return msg
-	}
-	parent := core.Str(core.Obj(decode(t, s.review(t, 0, "start")))["review_run"])
+	parent = core.Str(core.Obj(decode(t, s.review(t, 0, "start")))["review_run"])
 	s.review(t, 0, "finish", parent, "--summary", "verified")
-	s.moveMain(t, "auth/other.txt", "from main\n")
-	push(0)
+	if miss := missing(); miss != "" {
+		t.Fatal(miss)
+	}
 	s.commitFile(t, "auth/login.txt", "changed\n")
 	s.review(t, 0, "rereview", parent)
 	s.review(t, 0, "finish", parent, "--summary", "verified again")
-	if msg := push(2); !strings.Contains(msg, "review start --full") {
-		t.Fatal(msg)
+	if miss := missing(); !strings.Contains(miss, "review start --full") {
+		t.Fatal(miss)
 	}
 	parent = core.Str(core.Obj(decode(t, s.review(t, 0, "start", "--full")))["review_run"])
 	s.review(t, 0, "finish", parent, "--summary", "whole team")
-	push(0)
+	if miss := missing(); miss != "" {
+		t.Fatal(miss)
+	}
 }
 
 func TestRereviewOptionalFix(t *testing.T) {

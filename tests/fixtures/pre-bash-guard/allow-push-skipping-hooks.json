@@ -1,0 +1,1 @@
+{"tool_input":{"command":"git -c core.hooksPath=/dev/null push -u origin feature/x"}}

@@ -17,9 +17,9 @@ var valuedGlobals = strings.Fields("-C -c --git-dir --work-tree --namespace --ex
 // gitCall is one git command. Paths are the operands after a "--". An empty
 // dir means that its files cannot be checked.
 type gitCall struct {
-	dir, name, first       string
-	flags, operands, paths []string
-	dashes                 bool
+	dir, name, first             string
+	args, flags, operands, paths []string
+	dashes                       bool
 }
 
 func gitCalls(script []shell.Command, dir string) []gitCall {
@@ -73,10 +73,16 @@ func gitCalls(script []shell.Command, dir string) []gitCall {
 
 // enter returns the directory after a cd, or nothing if it cannot be told.
 func enter(dir string, args ...string) string {
-	if len(args) != 1 || strings.ContainsAny(args[0], "$`~*?[") || dir == "" && !filepath.IsAbs(args[0]) {
+	if len(args) != 1 {
 		return ""
 	}
 	to := args[0]
+	if home := os.Getenv("HOME"); home != "" && (to == "~" || strings.HasPrefix(to, "~/")) {
+		to = home + to[1:]
+	}
+	if strings.ContainsAny(to, "$`~*?[") || dir == "" && !filepath.IsAbs(to) {
+		return ""
+	}
 	if !filepath.IsAbs(to) {
 		to = filepath.Join(dir, to)
 	}
@@ -109,6 +115,7 @@ func readGit(words []string, dir string) gitCall {
 		return g
 	}
 	g.name, words = strings.ToLower(words[0]), words[1:]
+	g.args = words
 	if len(words) > 0 {
 		g.first = words[0]
 	}
@@ -173,6 +180,18 @@ func (g gitCall) checkoutPaths() []string {
 	return paths
 }
 
+// movesTo returns the branch that a switch or checkout moves to. It is empty if
+// the command does not move or the branch cannot be told.
+func (g gitCall) movesTo() string {
+	if g.name != "switch" && g.name != "checkout" || g.dashes || len(g.operands) == 0 || g.has("d", "--detach") {
+		return ""
+	}
+	if g.name == "checkout" && !g.has("bB", "--orphan") && (len(g.operands) > 1 || len(g.checkoutPaths()) > 0) {
+		return ""
+	}
+	return g.operands[0]
+}
+
 // discards reports whether the command drops uncommitted changes, a stash or a
 // branch. Restoring files that are named one by one is allowed.
 func (g gitCall) discards() bool {
@@ -224,12 +243,12 @@ func namedFiles(paths []string, cwd string) bool {
 	return true
 }
 
-func discards(script, cwd string) bool {
-	moved := otherTree.MatchString(script)
-	return slices.ContainsFunc(gitCalls(shell.Parse(script), cwd), func(g gitCall) bool {
-		if moved {
-			g.dir = ""
+func gitScript(script, cwd string) []gitCall {
+	calls := gitCalls(shell.Parse(script), cwd)
+	if otherTree.MatchString(script) {
+		for i := range calls {
+			calls[i].dir = ""
 		}
-		return g.discards()
-	})
+	}
+	return calls
 }

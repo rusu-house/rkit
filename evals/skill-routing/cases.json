@@ -5,7 +5,7 @@
  {"id": "cr-patch", "expect": ["code-review"], "fixture": "orders-patchfile", "prompt": "change.patch を当てる前に、問題がないか確認して", "tags": ["人の依頼"]},
  {"id": "cr-indep-review", "expect": ["code-review"], "fixture": "retry-branch", "why": "独立レビューの入口は code-review。delegate はワーカーを動かす仕組みで、独立レビューの手順を持たない", "prompt": "このブランチ、第三者の独立レビューをエージェント 2 つで立ち上げて", "tags": ["人の依頼"]},
  {"id": "cr-other-model", "expect": ["code-review"], "fixture": "retry-branch", "why": "別のエージェントにも頼むのは rkit review start --full で行う。consult は設計や診断の相談役で、差分のレビューではない", "prompt": "このブランチの変更、別のモデルにもレビューしてもらって", "tags": ["人の依頼"]},
- {"id": "cr-pr-create", "expect": ["code-review"], "fixture": "retry-branch", "why": "PR の無いブランチの push と gh pr create は、独立レビューが終わるまでフックが止める。PR の作成は公開前の審査から始まる", "prompt": "PR 出してください。抜け漏れがないかを主に確認してください", "tags": ["人の依頼"]},
+ {"id": "cr-pr-create", "expect": ["code-review"], "fixture": "retry-branch", "why": "PR の作成は公開前の審査（rkit pr ship）から始まる", "prompt": "PR 出してください。抜け漏れがないかを主に確認してください", "tags": ["人の依頼"]},
  {"id": "sp-vague", "expect": ["spec"], "fixture": "retry-clean", "prompt": "リトライまわりをいい感じにしておいて", "tags": ["人の依頼"]},
  {"id": "sp-plan", "expect": ["spec"], "fixture": "retry-clean", "prompt": "リトライ回数を設定ファイルから読めるようにしたい。まず実装計画だけ立てて", "tags": ["人の依頼"]},
  {"id": "sp-scope", "expect": ["spec"], "fixture": "orders-clean", "prompt": "注文一覧にページングを入れたい。どこまでやるべきか整理して", "tags": ["人の依頼"]},

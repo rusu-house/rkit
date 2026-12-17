@@ -89,7 +89,6 @@ var commands = slices.Concat([]command{
 	internal("worker-write-gate", workertools.Run, normal),
 	internal("worker-tools", workertools.Run, normal),
 	public(reviewGroup, pr.Land, pr.Run),
-	internal("review-gate", review.Run, normal),
 	internal("post-pr-created", pr.Run, skipAdvisor|reportOnly),
 	internal("resume-runs", pr.Run, skipAdvisor|reportOnly),
 	internal("pr-monitor", pr.Run, normal),
