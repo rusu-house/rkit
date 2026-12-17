@@ -92,7 +92,6 @@ type exposure struct {
 	Seconds  *float64 `json:"elapsed_seconds"`
 }
 type rule struct {
-	Agent    bool   `json:"agent,omitempty"`
 	Path     string `json:"path_hash,omitempty"`
 	Failure  string `json:"failure,omitempty"`
 	At       string `json:"approved_at"`

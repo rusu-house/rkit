@@ -10,20 +10,15 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"rkit/internal/advisor"
 	"rkit/internal/agent"
 	"rkit/internal/core"
 	"rkit/internal/origin"
-	"slices"
 	"strings"
 	"time"
 )
 
-type step struct {
-	handler string
-	file    string
-}
+type step struct{ handler string }
 
 func steps(event object, cwd string) []step {
 	bash := event["tool_name"] == "Bash"
@@ -32,7 +27,7 @@ func steps(event object, cwd string) []step {
 	case "SessionStart":
 		names = []string{"herdr-mark-pane", "resume-runs", "run-lifecycle"}
 	case "UserPromptSubmit":
-		names = []string{"run-lifecycle", "capture-correction"}
+		names = []string{"run-lifecycle"}
 	case "PreToolUse":
 		names = []string{"run-lifecycle"}
 		if bash {
@@ -52,31 +47,6 @@ func steps(event object, cwd string) []step {
 	for _, name := range names {
 		if admitted(name, event) {
 			all = append(all, step{handler: name})
-		}
-	}
-	if event["hook_event_name"] == "PostToolUse" && slices.Contains([]string{"apply_patch", "Edit", "Write", "MultiEdit"}, core.Str(event["tool_name"])) {
-		input := core.Obj(event["tool_input"])
-		patch := core.Str(input["command"])
-		if patch == "" {
-			patch = core.Str(input["patch"])
-		}
-		add := func(path string, format bool) {
-			if !filepath.IsAbs(path) {
-				path = filepath.Join(cwd, path)
-			}
-			handler := "memory-edit"
-			if format {
-				handler = "post-edit-format"
-			}
-			all = append(all, step{handler, path})
-		}
-		matches := patchPath.FindAllStringSubmatch(patch, -1)
-		for _, m := range matches {
-			// Keep formatting limited to the operations originally supported.
-			add(m[2], core.Str(input["command"]) != "" && (m[1] == "Add File" || m[1] == "Update File"))
-		}
-		if file := core.Str(input["file_path"]); len(matches) == 0 && file != "" {
-			add(file, false)
 		}
 	}
 	return all
@@ -108,8 +78,6 @@ func (s step) invoke(exe, cwd string, args []string, event object) (int, string,
 		seconds = 180
 	case "advisor-hook":
 		seconds = 270
-	case "post-edit-format":
-		seconds = 30
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(seconds)*time.Second)
 	defer cancel()
@@ -130,9 +98,6 @@ func (s step) invoke(exe, cwd string, args []string, event object) (int, string,
 		cmd.Env = append(cmd.Env, "RKIT_ADVISOR_TIMEOUT=240")
 	case "pre-bash-guard":
 		cmd.Args = append(cmd.Args, "--allow-delete")
-	}
-	if s.file != "" {
-		event = object{"cwd": core.Str(event["cwd"]), "session_id": event["session_id"], "turn_id": event["turn_id"], "tool_input": object{"file_path": s.file}}
 	}
 	data, err := core.EncodeJSON(event, false)
 	if err != nil {
@@ -181,18 +146,6 @@ func serial(exe string, args []string, event object) ([]string, string, error) {
 	}
 	contexts := registerTerminal(event)
 	for _, s := range steps(event, cwd) {
-		if s.file != "" {
-			lines, err := s.edited(exe, cwd, args, event)
-			if err != nil {
-				return nil, "", err
-			}
-			for _, line := range lines {
-				if !slices.Contains(contexts, line) {
-					contexts = append(contexts, line)
-				}
-			}
-			continue
-		}
 		code, out, stderr, err := s.invoke(exe, cwd, args, event)
 		switch {
 		case err != nil:
@@ -213,9 +166,6 @@ func serial(exe string, args []string, event object) ([]string, string, error) {
 	if inbox {
 		return nil, "Harness inbox command must be handled by the lifecycle hook", nil
 	}
-	if event["hook_event_name"] == "PostToolUseFailure" && event["tool_name"] == "Bash" {
-		contexts = append(contexts, failureMemory(event)...)
-	}
 	return append(contexts, guidance(event)...), "", nil
 }
 
@@ -229,19 +179,6 @@ func registerTerminal(event object) []string {
 		return []string{err.Error()}
 	}
 	return nil
-}
-
-// edited returns advice for one changed file. A failed formatter is ignored,
-// because the edit itself has already succeeded.
-func (s step) edited(exe, cwd string, args []string, event object) ([]string, error) {
-	if s.handler == "memory-edit" {
-		return memoryContext(event, s.file, ""), nil
-	}
-	code, out, _, err := s.invoke(exe, cwd, args, event)
-	if err != nil || code != 0 {
-		return nil, err
-	}
-	return editContexts(out), nil
 }
 
 var errBlocked = errors.New("blocked")

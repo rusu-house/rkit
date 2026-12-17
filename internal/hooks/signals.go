@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"rkit/internal/agent"
 	"rkit/internal/core"
 	"rkit/internal/memory"
@@ -32,30 +31,18 @@ func learnDir() (string, error) {
 	return target.Learnings(home), nil
 }
 
-var hexToken = regexp.MustCompile(`\b[A-Fa-f0-9]{32,}\b`)
-
-func capture(name string, event object) error {
-	v := object{"ts": core.Timestamp(), "session": core.Str(event["session_id"]), "cwd": core.Str(event["cwd"])}
-	if name == "capture-correction" {
-		prompt := core.Str(event["prompt"])
-		cat := correction(prompt)
-		if cat == "" {
-			return nil
-		}
-		v["type"], v["trigger"], v["category"] = "user-correction-signal", "user-correction", cat
-		v["excerpt"] = core.Clip(hexToken.ReplaceAllString(core.Redact(prompt), "[REDACTED_HEX]"), 400)
-	} else {
-		cmd := core.Str(core.Obj(event["tool_input"])["command"])
-		out := strings.TrimSpace(core.ToolOutput(event))
-		cat, detail := failure(cmd, out)
-		if cat == "" {
-			return nil
-		}
-		v["type"], v["trigger"], v["category"] = "command-failure-signal", "test-failure", cat
-		v["detail"] = core.Clip(core.Redact(detail), 300)
-		v["command"] = core.Clip(core.Redact(cmd), 300)
-		v["output_tail"] = clipTail(core.Redact(out), 300)
+func capture(event object) error {
+	cmd := core.Str(core.Obj(event["tool_input"])["command"])
+	out := strings.TrimSpace(core.ToolOutput(event))
+	cat, detail := failure(cmd, out)
+	if cat == "" {
+		return nil
 	}
+	v := object{"ts": core.Timestamp(), "session": core.Str(event["session_id"]), "cwd": core.Str(event["cwd"])}
+	v["type"], v["trigger"], v["category"] = "command-failure-signal", "test-failure", cat
+	v["detail"] = core.Clip(core.Redact(detail), 300)
+	v["command"] = core.Clip(core.Redact(cmd), 300)
+	v["output_tail"] = clipTail(core.Redact(out), 300)
 	dir, err := learnDir()
 	if err != nil {
 		return err
@@ -102,16 +89,11 @@ func recent(v object, days int) bool {
 	return err == nil && !t.Before(time.Now().UTC().AddDate(0, 0, -days))
 }
 func reclassify(v object) string {
-	switch v["type"] {
-	case "user-correction-signal":
-		if cat := correction(core.Str(v["excerpt"])); cat != "" {
-			return "correction:" + cat
-		}
-	case "command-failure-signal":
-		cat, _ := failure(core.Str(v["command"]), core.Str(v["output_tail"]))
-		return cat
+	if v["type"] != "command-failure-signal" {
+		return ""
 	}
-	return ""
+	cat, _ := failure(core.Str(v["command"]), core.Str(v["output_tail"]))
+	return cat
 }
 func counts(m map[string]int) string {
 	keys := make([]string, 0, len(m))

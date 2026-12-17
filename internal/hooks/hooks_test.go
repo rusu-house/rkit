@@ -21,7 +21,7 @@ func TestRecordedEvents(t *testing.T) {
 	t.Setenv("RKIT_RUN_DIR", "")
 	t.Setenv("RKIT_STATE_DIR", home)
 	t.Setenv("RKIT_BASH_GUARD", "on")
-	for _, name := range []string{"pre-bash-guard", "capture-failure", "capture-correction"} {
+	for _, name := range []string{"pre-bash-guard", "capture-failure"} {
 		files, err := filepath.Glob(filepath.Join("../../tests/fixtures", name, "*.json"))
 		if err != nil || len(files) == 0 {
 			t.Fatalf("%s fixtures: %v", name, err)
@@ -42,7 +42,7 @@ func TestRecordedEvents(t *testing.T) {
 				}
 				dir := t.TempDir()
 				t.Setenv("CLAUDE_HOME", dir)
-				if err := capture(name, event); err != nil {
+				if err := capture(event); err != nil {
 					t.Fatal(err)
 				}
 				events, err := rows(filepath.Join(dir, "learnings/signals.jsonl"))
@@ -137,34 +137,6 @@ func TestWorkerCommandNames(t *testing.T) {
 	}
 	if !inboxCommand(event("inbox "+dir+" pull"), dir, exe) || inboxCommand(event("inbox "+dir+"/other pull"), dir, exe) {
 		t.Fatal("inbox scope changed")
-	}
-}
-
-func TestEditKeepsEventRepository(t *testing.T) {
-	root := t.TempDir()
-	path := filepath.Join(t.TempDir(), "other.txt")
-	exe := filepath.Join(root, "echo-event")
-	testkit.Command(t, exe, "#!/bin/sh\n/bin/cat\n")
-	s := step{handler: "post-edit-format", file: path}
-	code, out, _, err := s.invoke(exe, root, nil, object{"cwd": root})
-	v, e := core.DecodeJSON([]byte(out))
-	if code != 0 || err != nil || e != nil || core.Obj(v)["cwd"] != root || core.Obj(core.Obj(v)["tool_input"])["file_path"] != path {
-		t.Fatal(code, out, err, e)
-	}
-}
-
-func TestMissingEditOrigin(t *testing.T) {
-	root := t.TempDir()
-	exe := filepath.Join(root, "capture")
-	file := filepath.Join(root, "saved")
-	t.Setenv("EVENT_PATH", file)
-	testkit.Command(t, exe, "#!/bin/sh\nif [ \"$1\" = post-edit-format ]; then /bin/cat > \"$EVENT_PATH\"; fi\n")
-	for _, path := range []string{"relative.txt", filepath.Join(root, "absolute.txt")} {
-		_, _, err := serial(exe, nil, object{"hook_event_name": "PostToolUse", "tool_name": "apply_patch", "tool_input": object{"command": "*** Update File: " + path}})
-		event, e := core.Object(file)
-		if err != nil || e != nil || core.Str(event["cwd"]) != "" {
-			t.Fatal(err, e, event)
-		}
 	}
 }
 

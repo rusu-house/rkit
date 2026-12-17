@@ -211,8 +211,8 @@ func TestCommandSurface(t *testing.T) {
 	t.Parallel()
 	// The public names and order are observable by shell completions and tooling.
 	const want = `launch setup install update uninstall
-post-edit-format pre-bash-guard stop-verify statusline
-herdr-mark-pane herdr-label-workspace memory-failure capture-failure capture-correction signals-reclassify
+pre-bash-guard stop-verify statusline
+herdr-mark-pane herdr-label-workspace capture-failure signals-reclassify
 run-lifecycle stop-run-guard
 codex-hook codex-ready claude-channel
 advisor advisor-hook mcp-read-gate worker-write-gate worker-tools

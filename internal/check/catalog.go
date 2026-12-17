@@ -13,10 +13,7 @@ import (
 
 var roles = map[string]string{
 	"pre-bash-guard":        "破壊的な操作をブロックする",
-	"memory-failure":        "失敗の種類に一致する承認済みの対策を参照する",
-	"post-edit-format":      "編集したファイルを自動で整形する",
 	"capture-failure":       "（任意）テストやビルドの失敗を改善のヒントとして記録する",
-	"capture-correction":    "ユーザーからの訂正を改善のヒントとして記録する",
 	"herdr-mark-pane":       "Herdr のペインに coordinator/worker ラベルを付ける",
 	"herdr-label-workspace": "Herdr のワークスペース名を最初のセッションのタイトルにする（人が付けた名前は上書きしない）",
 	"post-pr-created":       "PR の作成を記録し、CI の監視を開始する",

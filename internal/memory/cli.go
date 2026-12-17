@@ -30,13 +30,13 @@ var conditions = []string{"test", "lint", "build", "typecheck", "missing-command
 var invalid = errors.New("invalid memory operation")
 
 var Topic = args.Topic{Name: "memory", Summary: "Review local candidates and recall approved advice", Example: "rkit memory candidates",
-	Notes: "Local by default. Only --agent can share a matching fixed issue ID. No prompts, reports or commands are copied. Use retro after checking evidence. Prefer regression tests. Rules never change permissions.",
+	Notes: "Local only. No prompts, reports or commands are copied. Use retro after checking evidence. Prefer regression tests. Rules never change permissions.",
 	Children: []args.Topic{
 		{Name: "candidates", Summary: "List unverified references for this checkout", Example: "rkit memory candidates"},
 		{Name: "retro", Summary: "Confirm one candidate after local verification", Values: "--issue --candidate --evidence --task-id", Required: "--issue --candidate --evidence --task-id", Notes: "Evidence: test, history or reproduction. Use a stable non-secret task ID to join sources or hash:<task_id> for an existing exposure from memory export. No automatic approval.", Example: "rkit memory retro --issue compatibility --candidate HASH --evidence test --task-id task1"},
 		{Name: "status", Summary: "List approved conditions and approval times without source records", Switches: "--personal", Example: "rkit memory status"},
 		{Name: "catalog", Summary: "List public issues and conditions or print one fixed advice text", Values: "--issue", Example: "rkit memory catalog --issue stale-check"},
-		{Name: "approve", Summary: "Approve or replace one scoped rule at a local terminal", Values: "--issue --path --failure", Switches: "--personal --agent", Required: "--issue", Notes: "Choose one repository-relative file or one failure condition. Only prefer-tests is a personal preference. --agent allows the hook to send the fixed issue ID to the model for this repository. Omit it to keep the rule local.", Example: "rkit memory approve --issue compatibility --failure legacy"},
+		{Name: "approve", Summary: "Approve or replace one scoped rule at a local terminal", Values: "--issue --path --failure", Switches: "--personal", Required: "--issue", Notes: "Choose one repository-relative file or one failure condition. Only prefer-tests is a personal preference.", Example: "rkit memory approve --issue compatibility --failure legacy"},
 		{Name: "disable", Summary: "Suspend one rule", Values: "--issue", Required: "--issue", Switches: "--personal", Example: "rkit memory disable --issue compatibility"},
 		{Name: "delete", Summary: "Remove a rule, keeping evaluation records", Values: "--issue", Required: "--issue", Switches: "--personal", Example: "rkit memory delete --issue compatibility"},
 		{Name: "recall", Summary: "Show only advice matching changed files or a failure", Values: "--failure", Example: "rkit memory recall --failure test"},
@@ -201,22 +201,18 @@ func (p project) changeRule(op string, a args.Args, confirm func(string) bool) e
 // approvedRule also describes when the rule applies, for the confirmation.
 func approvedRule(a args.Args) (rule, string, error) {
 	issue, path, failure := a.Get("--issue"), a.Get("--path"), a.Get("--failure")
-	if a.Has("--personal") && a.Has("--agent") || (path == "") == (failure == "") {
+	if (path == "") == (failure == "") {
 		return rule{}, "", invalid
 	}
-	r := rule{Enabled: true, Failure: failure, TextHash: core.Digest(advice[issue]), Agent: a.Has("--agent")}
-	effect := ""
-	if r.Agent {
-		effect = " 一致時に定型ID [" + issue + "] をモデルに送信します。"
-	}
+	r := rule{Enabled: true, Failure: failure, TextHash: core.Digest(advice[issue])}
 	if path == "" {
-		return r, effect + " failure=" + failure, nil
+		return r, " failure=" + failure, nil
 	}
 	if !filepath.IsLocal(path) || path == "." || filepath.Clean(path) != path {
 		return rule{}, "", invalid
 	}
 	r.Path = core.Digest(path)
-	return r, effect + " file=" + strconv.Quote(path), nil
+	return r, " file=" + strconv.Quote(path), nil
 }
 
 func (s *state) retro(p project, a args.Args) error {
