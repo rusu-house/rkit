@@ -6,10 +6,23 @@ import (
 	"testing"
 )
 
+func scratchDir(t *testing.T) string {
+	root, err := os.MkdirTemp("/tmp", "claude-0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(root) })
+	pad := filepath.Join(root, "project/session/scratchpad")
+	if err := os.MkdirAll(filepath.Join(pad, "out"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return pad
+}
+
 func TestGuardScratchDeletes(t *testing.T) {
 	guardHome(t)
 	t.Setenv("GUARD_SET", "src")
-	const pad = "/private/tmp/claude-501/-work-demo/1b2c-3d/scratchpad"
+	pad := scratchDir(t)
 	cases := map[string]int{
 		"D=$(mktemp -d); make seed; rm -rf $D":                    0,
 		"D=$(mktemp -d)\nrm -rf \"$D\"\necho ok":                  0,
@@ -67,20 +80,12 @@ func TestGuardScratchDeletes(t *testing.T) {
 
 func TestGuardScratchDeleteThroughLink(t *testing.T) {
 	guardHome(t)
-	root, err := os.MkdirTemp("/tmp", "claude-0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(root) })
-	pad := filepath.Join(root, "project/session/scratchpad")
-	if err := os.MkdirAll(filepath.Join(pad, "clone/out"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	pad := scratchDir(t)
 	if err := os.Symlink(t.TempDir(), filepath.Join(pad, "linked")); err != nil {
 		t.Fatal(err)
 	}
-	for path, want := range map[string]int{"clone/out": 0, "linked": 0, "linked/.git": 2} {
-		cmd := "rm -rf " + filepath.Join(pad, path)
+	for path, want := range map[string]int{"out/a": 0, "linked": 0, "linked/.git": 2, "new/.git": 2} {
+		cmd := "ln -s \"$PWD\" " + pad + "/new && rm -rf " + filepath.Join(pad, path)
 		if got := guard(object{"session_id": path, "cwd": t.TempDir(), "tool_input": object{"command": cmd}}, nil); got != want {
 			t.Errorf("%s: %d, want %d", path, got, want)
 		}

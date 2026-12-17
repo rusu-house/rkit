@@ -86,7 +86,8 @@ func withoutScratchDeletes(cmd string) string {
 				return !temporary(cmd, name, m[0])
 			}
 			dir, err := filepath.EvalSymlinks(filepath.Dir(name))
-			return err == nil && !scratchpad.MatchString(dir)
+			// A missing directory could become a link before the deletion runs.
+			return err != nil || !scratchpad.MatchString(dir)
 		}) {
 			return cmd
 		}
