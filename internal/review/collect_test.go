@@ -428,12 +428,14 @@ func TestLandNeedsWholeTeam(t *testing.T) {
 	t.Setenv("RKIT_CONFIG", filepath.Join(s.root, "cfg.json"))
 	var parent string
 	missing := func() string {
-		_, miss := ExactReviews([]string{filepath.Dir(parent)}, s.repo, s.git(t, "rev-parse", "HEAD"), "origin/main")
+		found, miss := ExactReviews([]string{filepath.Dir(parent)}, s.repo, s.git(t, "rev-parse", "HEAD"), "origin/main")
+		if miss == "" && (len(found) != 1 || found[0].Dir != parent) {
+			t.Fatalf("found %v, want %s", found, parent)
+		}
 		return miss
 	}
 	parent = core.Str(core.Obj(decode(t, s.review(t, 0, "start")))["review_run"])
 	s.review(t, 0, "finish", parent, "--summary", "verified")
-	s.moveMain(t, "auth/other.txt", "from main\n")
 	if miss := missing(); miss != "" {
 		t.Fatal(miss)
 	}

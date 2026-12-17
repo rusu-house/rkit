@@ -73,10 +73,16 @@ func gitCalls(script []shell.Command, dir string) []gitCall {
 
 // enter returns the directory after a cd, or nothing if it cannot be told.
 func enter(dir string, args ...string) string {
-	if len(args) != 1 || strings.ContainsAny(args[0], "$`~*?[") || dir == "" && !filepath.IsAbs(args[0]) {
+	if len(args) != 1 {
 		return ""
 	}
 	to := args[0]
+	if home := os.Getenv("HOME"); home != "" && (to == "~" || strings.HasPrefix(to, "~/")) {
+		to = home + to[1:]
+	}
+	if strings.ContainsAny(to, "$`~*?[") || dir == "" && !filepath.IsAbs(to) {
+		return ""
+	}
 	if !filepath.IsAbs(to) {
 		to = filepath.Join(dir, to)
 	}
@@ -172,6 +178,18 @@ func (g gitCall) checkoutPaths() []string {
 		}
 	}
 	return paths
+}
+
+// movesTo returns the branch that a switch or checkout moves to. It is empty if
+// the command does not move or the branch cannot be told.
+func (g gitCall) movesTo() string {
+	if g.name != "switch" && g.name != "checkout" || g.dashes || len(g.operands) == 0 || g.has("d", "--detach") {
+		return ""
+	}
+	if g.name == "checkout" && !g.has("bB", "--orphan") && (len(g.operands) > 1 || len(g.checkoutPaths()) > 0) {
+		return ""
+	}
+	return g.operands[0]
 }
 
 // discards reports whether the command drops uncommitted changes, a stash or a

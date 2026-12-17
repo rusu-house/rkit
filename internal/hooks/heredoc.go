@@ -31,6 +31,10 @@ func withoutInertDocuments(command string) string {
 			delimiter := m[1] + m[2] + m[3]
 			for j := i; j < len(lines); j++ {
 				if strings.TrimSpace(lines[j]) == delimiter {
+					// The shell runs substitutions in a document whose delimiter is not quoted.
+					if body := strings.Join(lines[i:j], "\n"); m[3] != "" && !strings.Contains(m[0], "\\") && (strings.Contains(body, "$(") || strings.Contains(body, "`")) {
+						kept = append(kept, lines[i:j+1]...)
+					}
 					i = j + 1
 					break
 				}

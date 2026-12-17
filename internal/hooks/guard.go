@@ -34,11 +34,22 @@ func guard(event object, args []string) int {
 		cwd, _ = os.Getwd()
 	}
 	calls := gitScript(commands, cwd)
-	var pushes []gitCall
+	type pushed struct {
+		shell.Push
+		dir, branch string
+	}
+	var pushes []pushed
+	moved := map[string]string{}
 	forced := false
 	for _, g := range calls {
-		if p := shell.PushOf(g.args); g.name == "push" && !p.DryRun {
-			pushes = append(pushes, g)
+		if to := g.movesTo(); to != "" && g.dir != "" {
+			moved[g.dir] = to
+		}
+		if g.name != "push" {
+			continue
+		}
+		if p := shell.PushOf(g.args); !p.DryRun {
+			pushes = append(pushes, pushed{p, g.dir, moved[g.dir]})
 			forced = forced || p.Force
 		}
 	}
@@ -62,8 +73,8 @@ func guard(event object, args []string) int {
 			return code
 		}
 	}
-	for _, g := range pushes {
-		if code := guardPush(shell.PushOf(g.args), g.dir); code != 0 {
+	for _, p := range pushes {
+		if code := guardPush(p.Push, p.dir, p.branch); code != 0 {
 			return code
 		}
 	}
@@ -160,7 +171,7 @@ func stopRepeatable(session, cmd, rule, reason string) int {
 	return stop(rule, rule, fmt.Sprintf("%s If the user asked for exactly this, say why and run the same command again; after %d blocks of the same command in this session the guard lets it through.", reason, releaseAfter))
 }
 
-func guardPush(push shell.Push, dir string) int {
+func guardPush(push shell.Push, dir, branch string) int {
 	route := func(rule, reason string) int {
 		advice := "Create a branch and open a PR."
 		if core.Git(dir, "config", "--bool", "--get", "rkit.land") == "true" {
@@ -185,7 +196,10 @@ func guardPush(push shell.Push, dir string) int {
 		current = current || strings.ContainsAny(spec, "$`")
 	}
 	if current && dir != "" {
-		if branch := core.Git(dir, "branch", "--show-current"); branch == "main" || branch == "master" {
+		if branch == "" {
+			branch = core.Git(dir, "branch", "--show-current")
+		}
+		if branch == "main" || branch == "master" {
 			return route("push-on-main", "Cannot push while on "+branch)
 		}
 	}
