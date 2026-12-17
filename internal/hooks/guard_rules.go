@@ -36,10 +36,11 @@ const makesTemporary = `\$\(mktemp(?:[ \t]+(?:[\w./+-]+|"[\w./+-]+"))*\)`
 const scratchRoot = `(?:/private)?/tmp/claude-\d+/[\w-]+/[\w-]+/scratchpad`
 const belowScratch = `(?:/\.?\w[\w.-]*)*`
 const scratchFile = `(?:\$\w+|\$\{\w+\}|` + scratchRoot + `)` + belowScratch
-const scratchTarget = scratchFile + `|"` + scratchFile + `"|'` + scratchRoot + belowScratch + `'`
+const scratchTarget = scratchFile + `|"` + scratchFile + `"|'` + scratchPath + `'`
 
-var leadingAssignment = regexp.MustCompile("^\\s*(?:export\\s+)?([A-Za-z_]\\w*)=([^\\s;&|()<>\"'`$\\\\]*|\"[^\"`$\\\\]*\"|'[^']*')[ \\t]*(?:;|\\n|&&)\\s*")
-var scratchPath = regexp.MustCompile(`^` + scratchRoot + belowScratch + `$`)
+const scratchPath = scratchRoot + belowScratch
+
+var scratchAssignment = regexp.MustCompile(`^\s*(?:export\s+)?([A-Za-z]\w*)=(` + scratchPath + `|"` + scratchPath + `"|'` + scratchPath + `')[ \t]*(?:;|\n|&&)\s*`)
 var scratchpad = regexp.MustCompile(`^` + scratchRoot + `(?:/|$)`)
 
 // Groups: the command, then its targets. A command given more targets at run time, as by xargs, does not match.
