@@ -55,7 +55,7 @@ func category(command string, depth int) string {
 	if depth > 3 {
 		return ""
 	}
-	for _, words := range shell.Segments(command, true) {
+	for _, words := range shell.Segments(command) {
 		if c := classify(words, depth); c != "" {
 			return c
 		}

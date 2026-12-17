@@ -22,9 +22,13 @@ type gitCall struct {
 	dashes                 bool
 }
 
-func gitCalls(script, dir string) []gitCall {
+func gitCalls(script []shell.Command, dir string) []gitCall {
 	var calls []gitCall
-	for _, words := range shell.Commands(script) {
+	for _, command := range script {
+		for _, inner := range slices.Concat(command.Inner, command.Bodies) {
+			calls = append(calls, gitCalls(inner, dir)...)
+		}
+		words := command.Words
 		for len(words) > 0 && (slices.Contains(keywords, words[0]) || shell.Assignment(words[0])) {
 			words = words[1:]
 		}
@@ -52,12 +56,12 @@ func gitCalls(script, dir string) []gitCall {
 				break
 			}
 			if name == "eval" {
-				calls = append(calls, gitCalls(strings.Join(args, " "), at)...)
+				calls = append(calls, gitCalls(shell.Parse(strings.Join(args, " ")), at)...)
 			}
 			if slices.Contains(shells, name) {
 				for n, flag := range args[:max(len(args)-1, 0)] {
 					if strings.HasPrefix(flag, "-") && !strings.HasPrefix(flag, "--") && strings.Contains(flag, "c") {
-						calls = append(calls, gitCalls(args[n+1], at)...)
+						calls = append(calls, gitCalls(shell.Parse(args[n+1]), at)...)
 						break
 					}
 				}
@@ -150,18 +154,17 @@ func (g gitCall) has(letters string, long ...string) bool {
 	return false
 }
 
-// checkoutPaths returns the operands that name files. Git reads the first one as
-// a revision if it can.
+// checkoutPaths returns the operands that name files. Only the first one can be a
+// revision, and Git reads it as one if it can.
 func (g gitCall) checkoutPaths() []string {
 	if g.has("bB", "--orphan") {
 		return nil
 	}
 	var paths []string
 	for i, p := range g.operands {
-		path := strings.IndexAny(p, "./~") == 0 || strings.HasSuffix(p, "/") || strings.ContainsAny(p, "*?[:")
+		path := i > 0 || strings.IndexAny(p, "./~") == 0 || strings.HasSuffix(p, "/") || strings.ContainsAny(p, "*?[:")
 		if !path && g.dir != "" {
-			revision := i == 0 && core.Git(g.dir, "rev-parse", "--verify", "--quiet", p+"^{commit}") != ""
-			path = !revision && core.Git(g.dir, "ls-files", "--", p) != ""
+			path = core.Git(g.dir, "rev-parse", "--verify", "--quiet", p+"^{commit}") == "" && core.Git(g.dir, "ls-files", "--", p) != ""
 		}
 		if path {
 			paths = append(paths, p)
@@ -222,8 +225,11 @@ func namedFiles(paths []string, cwd string) bool {
 }
 
 func discards(script, cwd string) bool {
-	if otherTree.MatchString(script) {
-		cwd = ""
-	}
-	return slices.ContainsFunc(gitCalls(script, cwd), gitCall.discards)
+	moved := otherTree.MatchString(script)
+	return slices.ContainsFunc(gitCalls(shell.Parse(script), cwd), func(g gitCall) bool {
+		if moved {
+			g.dir = ""
+		}
+		return g.discards()
+	})
 }

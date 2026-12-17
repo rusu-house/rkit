@@ -38,7 +38,7 @@ func guard(event object, args []string) int {
 		}
 	}
 	commands := withoutInertDocuments(cmd)
-	if strings.Count(commands, "$(") > 1000 {
+	if strings.Count(commands, "$(")+strings.Count(commands, "`") > 2000 {
 		fmt.Fprintln(os.Stderr, "Blocked: command too long to inspect. Pass long text via --body-file or -F.")
 		return 2
 	}
