@@ -1,0 +1,13 @@
+{
+  "orchestrator": "pi",
+  "workers": {
+    "planner": "pi",
+    "integrator": "pi",
+    "migrator": "pi",
+    "ci-manager": "pi",
+    "investigator": "pi",
+    "implementer": "pi",
+    "reviewers": ["pi"],
+    "advisor": "pi"
+  }
+}

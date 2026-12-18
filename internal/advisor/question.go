@@ -22,6 +22,14 @@ type advisor func(Question) (string, string, error)
 
 var advisors = agent.Bindings[advisor]{}
 
+func newSessionID() (string, error) {
+	id, err := core.UUID()
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s-%s-%s-%s-%s", id[:8], id[8:12], id[12:16], id[16:20], id[20:]), nil
+}
+
 func Reopen(kind, session string) string {
 	p := agent.Lookup(kind)
 	if p.Resume == "" {

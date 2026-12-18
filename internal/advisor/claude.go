@@ -3,9 +3,7 @@ package advisor
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"rkit/internal/agent"
-	"rkit/internal/core"
 	"strings"
 )
 
@@ -21,11 +19,11 @@ func (q Question) claude() (string, string, error) {
 	}
 	session, flag := q.Session, "--resume"
 	if session == "" {
-		id, err := core.UUID()
+		id, err := newSessionID()
 		if err != nil {
 			return "", "", err
 		}
-		session = fmt.Sprintf("%s-%s-%s-%s-%s", id[:8], id[8:12], id[12:16], id[16:20], id[20:])
+		session = id
 		flag = "--session-id"
 	}
 	out, err := q.invoke(append(argv, flag, session, "--append-system-prompt", q.Prompt), q.Message)

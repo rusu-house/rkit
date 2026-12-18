@@ -33,17 +33,41 @@ var ErrTemporary = errors.New("Temporary agent CLI failure")
 // Exec uses the same generated role permissions as an interactive worker.
 // Only the final message crosses the process boundary into the session log.
 func Exec(ctx context.Context, route object, dir, repo string, w object, prompt, ledger string) (string, error) {
+	// Redact only the decoded report, never intermediate file requests.
+	report, err := execute(ctx, route, dir, repo, w, prompt, ledger)
+	if err != nil {
+		return "", err
+	}
+	report = core.Sanitize(report, -1)
+	if strings.TrimSpace(report) == "" {
+		return "", errors.New("Empty worker report")
+	}
+	return report, nil
+}
+
+func execute(ctx context.Context, route object, dir, repo string, w object, prompt, ledger string) (string, error) {
 	kind := core.Str(route["kind"])
 	host, err := workers.Require(kind)
-	if err != nil || host.batch == nil || host.report == nil || core.Truth(route["settings"]) || core.Truth(route[agent.Lookup(kind).ChannelKey]) {
+	if err != nil || (host.batch == nil && host.native == nil) || host.report == nil || core.Truth(route["settings"]) || core.Truth(route[agent.Lookup(kind).ChannelKey]) {
 		return "", errors.New("Unsupported native worker settings")
+	}
+	if host.native != nil {
+		return host.native(route, dir, core.Str(w["cwd"]), prompt, func(argv []string, input string) (string, error) {
+			return invokeBatch(ctx, route, host, dir, argv, input, ledger)
+		})
 	}
 	a, err := WorkerArgs(route, dir, repo, w)
 	if err != nil {
 		return "", err
 	}
-	cmd := exec.CommandContext(ctx, agent.Lookup(kind).Program, host.batch(a)...)
-	cmd.Dir = core.Str(w["cwd"])
+	return invokeBatch(ctx, route, host, core.Str(w["cwd"]), host.batch(a), prompt, ledger)
+}
+
+func invokeBatch(ctx context.Context, route object, host workerAdapter, cwd string, argv []string, prompt, ledger string) (string, error) {
+	kind := core.Str(route["kind"])
+	cmd := exec.CommandContext(ctx, agent.Lookup(kind).Program, argv...)
+	cmd.Dir = cwd
+	var err error
 	cmd.Env, err = execEnv(cmd.Environ(), kind, core.Str(route["role"]))
 	if err != nil {
 		return "", err
@@ -112,5 +136,5 @@ func finalMessage(report func([]byte) string, out, diagnostic boundedOutput, run
 	if result == "" || len(result) > 128<<10 {
 		return "", errors.New("Missing, failed or oversized final message")
 	}
-	return core.Sanitize(result, -1), nil
+	return result, nil
 }

@@ -17,6 +17,7 @@ type CLI struct {
 	SessionEnv, Resume, Ready string
 	Launch                    func(Launch) []string
 	ShortModel                bool
+	SupportsEffortOff         bool
 	PaneArgs                  func() []string
 	ChannelKey                string
 	SandboxEnv                string

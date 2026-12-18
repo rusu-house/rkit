@@ -32,6 +32,7 @@
 !/examples/claude.json
 !/examples/codex.json
 !/examples/mixed.json
+!/examples/pi.json
 !/examples/internal-patterns.txt
 !claude/CLAUDE.local.md.example
 !claude/settings.local.json.example

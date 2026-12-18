@@ -164,7 +164,9 @@ func selection(v any, label string) (object, error) {
 		}
 	}
 	if val, ok := m["effort"]; ok && !slices.Contains([]string{"minimal", "low", "medium", "high", "xhigh", "max"}, core.Str(val)) {
-		return nil, fmt.Errorf("%s.effort has an unsupported value", label)
+		if val != "off" || !agent.Lookup(core.Str(m["agent"])).SupportsEffortOff {
+			return nil, fmt.Errorf("%s.effort has an unsupported value", label)
+		}
 	}
 	return m, nil
 }

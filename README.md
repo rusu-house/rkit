@@ -2,7 +2,7 @@
 
 **エージェントが変わっても、開発のやり方はプロジェクトに残る。**
 
-Rusu Kit（`rkit`）は、Codex と Claude Code で使える開発ハーネスです。どちらか一方でも使えます。
+Rusu Kit（`rkit`）は、Codex、Claude Code、Pi で使える開発ハーネスです。1 種類から使えます。
 
 - **分担** — 調査、実装、レビューを別々のエージェントに任せる
 - **検証** — 必須の検査に合格するまで、PR の公開とマージに進めない
@@ -10,7 +10,7 @@ Rusu Kit（`rkit`）は、Codex と Claude Code で使える開発ハーネス�
 
 ## インストール
 
-macOS と Linux に対応しています。Git と、ログイン済みの Codex または Claude Code が必要です。
+macOS と Linux に対応しています。Git と、ログイン済みの Codex、Claude Code、Pi のいずれか が必要です。
 
 [GitHub Releases](https://github.com/rusu-house/rkit/releases/latest) から、お使いの環境に合う実行ファイルと同名の `.sha256` ファイルをダウンロードします。
 
@@ -76,7 +76,22 @@ cp -n examples/codex.json rkit.local.json
 
 ## 設定
 
-[Codex のみ](examples/codex.json) · [Claude Code のみ](examples/claude.json) · [両方を使う](examples/mixed.json)
+[Codex のみ](examples/codex.json) · [Claude Code のみ](examples/claude.json) · [Codex と Claude Code](examples/mixed.json) · [Pi](examples/pi.json)
+
+<details>
+<summary>Pi で起動・委譲する（Pi 1.10.0 で確認）</summary>
+
+`rkit launch --agent pi` で起動します。設定例を使うと `rkit resume ID` で Pi の会話を再開できます。`"orchestrator": {"agent":"pi","model":"provider/model-id","effort":"high"}` のようにモデルと推論レベルを指定できます。`setup --agent pi` は Pi の設定ディレクトリ（既定は `~/.pi/agent`）に `AGENTS.md` とスキルを配置します。
+
+```sh
+dir=$(rkit session new 'go.mod のモジュール名を行番号付きで報告する')
+rkit worker exec "$dir" --kind pi --role investigator
+```
+
+子エージェントはコミット済みのコピーを使います。Pi 内蔵のツールや拡張を無効にし、ファイル操作は rkit が仲介します。調査役は一覧とテキストの読み取り、実装役は既存ディレクトリへのファイル作成・置換もできます。応答は最大 20 回、読み取りは 1 ファイル 128 KiB までです。テストは親が実行してください。独立レビューは渡された差分、相談は質問に含めた情報をもとに回答します。差分が 96 KiB を超える場合など、完全な差分を渡せないときはレビューを開始しません。
+
+設定例は他のエージェントの設定を変更しないよう全役割を Pi に固定しています。Pi の対話セッションには rkit の操作制御フックは入りません。Herdr 経由の子エージェントや CI 監視には Codex または Claude Code を使ってください。
+</details>
 
 インストール後も指定した設定ファイルを参照します。現在の設定は `rkit config` で確認できます。
 

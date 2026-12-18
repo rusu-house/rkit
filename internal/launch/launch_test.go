@@ -30,6 +30,8 @@ func TestAdapterLaunch(t *testing.T) {
 		id         string
 		rest, want []string
 	}{
+		{"pi", []string{"--model", "provider/m"}, []string{"pi", "--model", "provider/m", "--thinking", "high", "--session", "session"}},
+		{"pi", []string{"--thinking", "low", "--", "--model"}, []string{"pi", "--session", "session", "--thinking", "low", "--", "--model"}},
 		{"claude", []string{"--model", "m"}, []string{"claude", "--model", "m", "--effort", "high", "--resume", "session"}},
 		{"codex", []string{"-mm", "--", "--model", "user value"}, []string{"codex", "--model", "m", "-c", "model_reasoning_effort=\"high\"", "--no-daemon", "--enable", "hooks", "-s", "workspace-write", "-a", "on-request", "resume", "session", "--", "--model", "user value"}},
 	} {
