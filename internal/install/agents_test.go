@@ -32,7 +32,7 @@ func TestAdapterProfiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, want := range map[string]string{"codex": "codex", "claude": "claude", "mixed": "claude codex"} {
+	for name, want := range map[string]string{"codex": "codex", "claude": "claude", "mixed": "claude codex", "pi": "pi"} {
 		t.Setenv("RKIT_CONFIG", filepath.Join(examples, name+".json"))
 		kinds, err := (options{agent: "configured"}).kinds()
 		if err != nil || strings.Join(kinds, " ") != want {

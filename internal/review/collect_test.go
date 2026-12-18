@@ -1,6 +1,7 @@
 package review
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -49,6 +50,23 @@ case "$0" in
    echo '{"type":"turn.completed"}' ;;
 esac
 `
+
+func TestPiRequiresCompletePatch(t *testing.T) {
+	s := newSandbox(t)
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "artifacts/playbook.md"), "review")
+	s.git(t, "init", "-q")
+	base := s.commitFile(t, "code.txt", "original\n")
+	r := reviewRun{dir: dir, trigger: object{"base_sha": base}}
+	w := object{"kind": "pi", "cwd": s.repo, "head": s.commitFile(t, "code.txt", "small\n")}
+	if prompt, err := r.nativePrompt(context.Background(), w, false); err != nil || !strings.Contains(prompt, "+small") {
+		t.Fatal(prompt, err)
+	}
+	w["head"] = s.commitFile(t, "code.txt", strings.Repeat("x", 100000))
+	if _, err := r.nativePrompt(context.Background(), w, false); err == nil || !strings.Contains(err.Error(), "96 KiB") {
+		t.Fatal(err)
+	}
+}
 
 func TestNativeReview(t *testing.T) {
 	t.Parallel()

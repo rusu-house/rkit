@@ -15,7 +15,7 @@ func PiHome(home string) string {
 }
 
 func init() {
-	register(CLI{ID: Pi, Program: Pi, Herdr: Pi, Title: "Pi", Resume: "--session", Launch: piArgs, SupportsEffortOff: true,
+	register(CLI{ID: Pi, Program: Pi, Herdr: Pi, Title: "Pi", Resume: "--session", Launch: piArgs, SupportsEffortOff: true, RequiresInlineDiff: true,
 		Learnings: func(home string) string { return filepath.Join(PiHome(home), "rkit/learnings") },
 	})
 }

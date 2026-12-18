@@ -18,6 +18,7 @@ type CLI struct {
 	Launch                    func(Launch) []string
 	ShortModel                bool
 	SupportsEffortOff         bool
+	RequiresInlineDiff        bool
 	PaneArgs                  func() []string
 	ChannelKey                string
 	SandboxEnv                string

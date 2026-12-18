@@ -1,8 +1,10 @@
 package worker
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"rkit/internal/testkit"
 	"slices"
 	"strings"
 	"testing"
@@ -49,6 +51,52 @@ func TestPiPrivateFiles(t *testing.T) {
 	}
 	if got, err := os.ReadFile(filepath.Join(tree, "note")); err != nil || string(got) != text {
 		t.Fatalf("%q %v", got, err)
+	}
+}
+
+func TestPiDecodesBeforeRedaction(t *testing.T) {
+	dir := t.TempDir()
+	tree := filepath.Join(dir, "checkout")
+	if err := os.Mkdir(tree, 0700); err != nil {
+		t.Fatal(err)
+	}
+	testkit.Command(t, filepath.Join(dir, "pi"), `#!/bin/sh
+case "$*" in
+ *--continue*) echo '{"report":"{\"password\":\"sample-value\"}"}' ;;
+ *) echo '{"write":"note","content":"token = nextToken() # advance"}' ;;
+esac
+`)
+	t.Setenv("PATH", dir)
+	report, err := Exec(context.Background(), object{"kind": "pi", "role": "implementer", "write": true}, dir, t.TempDir(), object{"cwd": tree}, "task", dir)
+	if err != nil || strings.Contains(report, "sample-value") || !strings.Contains(report, "REDACTED") {
+		t.Fatal(report, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(tree, "note")); err != nil || string(got) != "token = nextToken() # advance" {
+		t.Fatalf("%q %v", got, err)
+	}
+}
+
+func TestPiMissingFileRecovery(t *testing.T) {
+	dir := t.TempDir()
+	tree := filepath.Join(dir, "checkout")
+	if err := os.Mkdir(tree, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tree, "notes"), []byte("evidence"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	report, err := runPi(object{"role": "investigator"}, dir, tree, "task", func(_ []string, input string) (string, error) {
+		want := []string{"task", "File not found", "notes", "evidence"}
+		replies := []string{`{"read":"wrong"}`, `{"read":"."}`, `{"read":"notes"}`, `{"report":"done"}`}
+		if !strings.Contains(input, want[calls]) {
+			t.Fatal(input)
+		}
+		calls++
+		return replies[calls-1], nil
+	})
+	if err != nil || report != "done" {
+		t.Fatal(report, err)
 	}
 }
 

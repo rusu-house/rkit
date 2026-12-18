@@ -97,6 +97,9 @@ func ResolveWith(reg, cfg object, path, role, profile, kind, model, effort strin
 		if effort != "" {
 			e = effort
 		}
+		if e == "off" && !agent.Lookup(k).SupportsEffortOff {
+			return nil, fmt.Errorf("%s does not support effort off; specify another --effort", k)
+		}
 		subagent, ok := core.Obj(meta["agent_by_kind"])[k]
 		if !ok {
 			subagent = meta["agent"]

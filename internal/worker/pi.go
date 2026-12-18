@@ -65,6 +65,10 @@ func runPi(route object, dir, tree, prompt string, invoke func([]string, string)
 		switch {
 		case req.Read != "" && req.Write == "":
 			input, err = piFile(tree, req.Read, nil)
+			if errors.Is(err, fs.ErrNotExist) {
+				input = `{"error":"File not found. List the parent directory or try another path."}`
+				continue
+			}
 		case writable && req.Write != "" && req.Content != nil:
 			input, err = piFile(tree, req.Write, req.Content)
 		case req.Write == "" && strings.TrimSpace(req.Report) != "":
@@ -87,12 +91,17 @@ func piFile(tree, name string, content *string) (string, error) {
 		return "", errors.New("Invalid Pi path")
 	}
 	path := tree
+	var info fs.FileInfo
+	var err error
 	for _, part := range append([]string{"."}, strings.Split(name, "/")...) {
 		if !piVisible(part) {
 			return "", errors.New("Private Pi path")
 		}
 		path = filepath.Join(path, part)
-		info, err := os.Lstat(path)
+		info, err = os.Lstat(path)
+		if os.IsNotExist(err) && content == nil {
+			return "", fs.ErrNotExist
+		}
 		if os.IsNotExist(err) && content != nil && path == filepath.Join(tree, name) {
 			if err = os.WriteFile(path, []byte(*content), 0644); err != nil {
 				return "", err
@@ -102,10 +111,6 @@ func piFile(tree, name string, content *string) (string, error) {
 		if err != nil || (!info.Mode().IsRegular() && !info.IsDir()) {
 			return "", errors.New("Missing or unsafe Pi path")
 		}
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return "", err
 	}
 	if content != nil {
 		if err := os.WriteFile(path, []byte(*content), 0644); err != nil {
@@ -135,6 +140,7 @@ func piFile(tree, name string, content *string) (string, error) {
 	}
 	return string(data), nil
 }
+
 func piVisible(part string) bool {
 	part = strings.ToLower(part)
 	return part != ".git" && part != ".envrc" && part != ".env" && !strings.HasPrefix(part, ".env.")
