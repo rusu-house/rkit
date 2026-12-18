@@ -38,15 +38,23 @@ func guardPR(event object, reviewed func(dir, base string) error) int {
 			continue
 		}
 		pr := prOptions(g.args)
-		if pr.inert || pr.repo != "" && !strings.ContainsAny(pr.repo, "$`") && !hasRemote(dir, pr.repo) {
+		if pr.inert {
 			continue
 		}
+		origin, all := remotes(dir)
+		known := pr.repo != "" && !strings.ContainsAny(pr.repo, "$`")
+		if known && !slices.Contains(all, repository(pr.repo)) {
+			continue
+		}
+		toOrigin := known && repository(pr.repo) == origin || pr.repo == "" && !slices.ContainsFunc(all, func(name string) bool { return name != origin })
 		reason := ""
 		switch {
 		case g.dir == "":
 			reason = "Cannot tell which worktree the PR is for. Run gh pr create from that worktree."
 		case moved:
 			reason = "The commit for the PR changes in the same command. Run gh pr create on its own after the review."
+		case !toOrigin:
+			reason = "The review is checked against origin, but the PR can go to another repository. Run gh pr create -R " + origin + "."
 		case pr.head:
 			reason = "With --head, the PR can offer a branch other than the one checked out. Switch to the branch and run gh pr create without --head."
 		default:
@@ -106,11 +114,24 @@ func prOptions(args []string) prTarget {
 	return pr
 }
 
-func hasRemote(dir, repo string) bool {
-	name := func(url string) string {
-		url = strings.TrimSuffix(strings.TrimRight(strings.ToLower(url), "/"), ".git")
-		url = strings.ReplaceAll(url, ":", "/")
-		return path.Join(path.Base(path.Dir(url)), path.Base(url))
+// remotes returns the repository of origin and those of all remotes.
+func remotes(dir string) (origin string, all []string) {
+	for _, line := range strings.Split(core.Git(dir, "remote", "-v"), "\n") {
+		words := strings.Fields(line)
+		if len(words) < 2 {
+			continue
+		}
+		name := repository(words[1])
+		if words[0] == "origin" {
+			origin = name
+		}
+		all = append(all, name)
 	}
-	return slices.ContainsFunc(strings.Fields(core.Git(dir, "remote", "-v")), func(word string) bool { return name(word) == name(repo) })
+	return origin, all
+}
+
+func repository(url string) string {
+	url = strings.TrimSuffix(strings.TrimRight(strings.ToLower(url), "/"), ".git")
+	url = strings.ReplaceAll(url, ":", "/")
+	return path.Join(path.Base(path.Dir(url)), path.Base(url))
 }
