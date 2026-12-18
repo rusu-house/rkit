@@ -17,7 +17,7 @@ var newCommits = strings.Fields("commit merge rebase cherry-pick revert am pull 
 
 // guardPR requires a finished review of the commit that a new PR would offer,
 // in repositories that set rkit.review.
-func guardPR(event object, reviewed func(dir string) error) int {
+func guardPR(event object, reviewed func(dir, base string) error) int {
 	command := withoutInertDocuments(shell.WithoutProse(core.Str(core.Obj(event["tool_input"])["command"])))
 	if !strings.Contains(command, "gh") {
 		return 0
@@ -37,8 +37,8 @@ func guardPR(event object, reviewed func(dir string) error) int {
 		if core.Git(dir, "config", "--bool", "--get", "rkit.review") != "true" {
 			continue
 		}
-		head, repo, inert := prOptions(g.args)
-		if inert || repo != "" && !strings.ContainsAny(repo, "$`") && !hasRemote(dir, repo) {
+		pr := prOptions(g.args)
+		if pr.inert || pr.repo != "" && !strings.ContainsAny(pr.repo, "$`") && !hasRemote(dir, pr.repo) {
 			continue
 		}
 		reason := ""
@@ -47,10 +47,10 @@ func guardPR(event object, reviewed func(dir string) error) int {
 			reason = "Cannot tell which worktree the PR is for. Run gh pr create from that worktree."
 		case moved:
 			reason = "The commit for the PR changes in the same command. Run gh pr create on its own after the review."
-		case head:
+		case pr.head:
 			reason = "With --head, the PR can offer a branch other than the one checked out. Switch to the branch and run gh pr create without --head."
 		default:
-			if err := reviewed(dir); err != nil {
+			if err := reviewed(dir, pr.base); err != nil {
 				reason = err.Error()
 			}
 		}
@@ -61,18 +61,30 @@ func guardPR(event object, reviewed func(dir string) error) int {
 	return 0
 }
 
-// prOptions reports whether the PR names a head branch, and its repository.
-// Nothing is created if inert.
-func prOptions(args []string) (head bool, repo string, inert bool) {
+type prTarget struct {
+	repo, base  string
+	head, inert bool // whether it names a head branch, and whether it creates nothing
+}
+
+func prOptions(args []string) prTarget {
+	var pr prTarget
 	for i := 0; i < len(args); i++ {
 		flag, value, joined := strings.Cut(args[i], "=")
-		if !strings.HasPrefix(flag, "--") && len(flag) > 2 {
-			flag, value, joined = args[i][:2], strings.TrimPrefix(args[i][2:], "="), true
+		if !strings.HasPrefix(flag, "--") {
+			flag = args[i]
+			// Short flags without a value can share a word with the next flag.
+			for len(flag) > 2 && strings.ContainsRune("defw", rune(flag[1])) {
+				flag = "-" + flag[2:]
+			}
+			value, joined = "", false
+			if len(flag) > 2 {
+				flag, value, joined = flag[:2], strings.TrimPrefix(flag[2:], "="), true
+			}
 		}
 		switch flag {
 		case "--help", "-h", "--dry-run":
 			on, err := strconv.ParseBool(value)
-			inert = !joined || err == nil && on
+			pr.inert = !joined || err == nil && on
 			continue
 		case "--head", "-H", "--repo", "-R", "--title", "-t", "--body", "-b", "--body-file", "-F", "--base", "-B":
 		default:
@@ -84,22 +96,21 @@ func prOptions(args []string) (head bool, repo string, inert bool) {
 		}
 		switch flag {
 		case "--head", "-H":
-			head = true
+			pr.head = true
 		case "--repo", "-R":
-			repo = value
+			pr.repo = value
+		case "--base", "-B":
+			pr.base = value
 		}
 	}
-	return head, repo, inert
+	return pr
 }
 
 func hasRemote(dir, repo string) bool {
-	repo = strings.ToLower(strings.TrimSuffix(strings.TrimRight(repo, "/"), ".git"))
-	name := path.Join(path.Base(path.Dir(repo)), path.Base(repo))
-	for _, word := range strings.Fields(strings.ToLower(core.Git(dir, "remote", "-v"))) {
-		word = strings.TrimSuffix(word, ".git")
-		if strings.HasSuffix(word, "/"+name) || strings.HasSuffix(word, ":"+name) {
-			return true
-		}
+	name := func(url string) string {
+		url = strings.TrimSuffix(strings.TrimRight(strings.ToLower(url), "/"), ".git")
+		url = strings.ReplaceAll(url, ":", "/")
+		return path.Join(path.Base(path.Dir(url)), path.Base(url))
 	}
-	return false
+	return slices.ContainsFunc(strings.Fields(core.Git(dir, "remote", "-v")), func(word string) bool { return name(word) == name(repo) })
 }

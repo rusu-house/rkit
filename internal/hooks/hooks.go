@@ -57,9 +57,9 @@ func readEvent() object {
 	return core.Obj(raw)
 }
 
-// BashGuard checks a command before it runs. Given the worktree of a
-// new PR, reviewed explains what its review still needs.
-func BashGuard(reviewed func(dir string) error) func(string, []string) int {
+// BashGuard checks a command before it runs. Given the worktree and
+// base branch of a new PR, reviewed explains what its review still needs.
+func BashGuard(reviewed func(dir, base string) error) func(string, []string) int {
 	return func(_ string, args []string) int {
 		event := readEvent()
 		if code := guard(event, args); code != 0 {

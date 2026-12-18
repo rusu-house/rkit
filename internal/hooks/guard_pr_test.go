@@ -22,11 +22,11 @@ func TestGuardPR(t *testing.T) {
 		t.Helper()
 		for _, cmd := range commands {
 			event := object{"cwd": cwd, "tool_input": object{"command": cmd}}
-			got := guardPR(event, func(at string) error {
+			got := guardPR(event, func(at, base string) error {
 				if at != dir {
 					t.Errorf("%s: checked %s", cmd, at)
 				}
-				if finished {
+				if finished && base != "release" {
 					return nil
 				}
 				return errors.New("Review incomplete.")
@@ -42,10 +42,16 @@ func TestGuardPR(t *testing.T) {
 	check(2, dir, create, "git push -u origin topic && "+create, "URL=$("+create+")", "bash -c '"+create+"'", "GH_TOKEN=x "+create,
 		"gh -R example/demo pr new --fill", "gh pr -R example/demo create --fill", create+" --dry-run=false", create+" --dry-run=0", create+" --dry-run=$DRY_RUN", create+" -R $REPO", "cd \"$DIR\" && "+create)
 	check(2, other, "cd ~/demo && "+create)
+	for _, url := range []string{"https://github.com/example/demo/", "git@github.com:example/demo.git", "ssh://git@github.com/Example/demo"} {
+		guardGit(t, dir, "remote", "set-url", "origin", url)
+		check(2, dir, create+" -R example/demo", create+" -R https://github.com/example/demo/")
+		check(0, dir, create+" -R example/another")
+	}
 	check(0, dir, "gh pr view", "git push -u origin topic", "git commit -m '"+create+"'", "cat > a.md <<'EOF'\n"+create+"\nEOF",
 		create+" --dry-run", create+" --dry-run=true", "gh pr create --help", create+" --dry-run=1", create+" -R example/another", "cd ~/other && "+create)
 	finished = true
+	check(2, dir, create+" --base release", create+" --base=release", create+" -B release", create+" -dBrelease")
 	check(0, dir, create, create+" --title 'a --head b'", "git push -u origin topic && "+create)
 	check(2, dir, "git commit -am more && git push && "+create, "git switch -c more && "+create,
-		create+" --head topic", create+" --head=topic", create+" -H example:topic", "git push -u origin topic && "+create+" --head topic")
+		create+" --head topic", create+" --head=topic", create+" -H example:topic", create+" -dH topic", create+" -fHtopic", "git push -u origin topic && "+create+" --head topic")
 }

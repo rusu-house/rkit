@@ -33,9 +33,10 @@ func TestBeforePR(t *testing.T) {
 		run("commit", "-q", "-m", file)
 		return core.Git(dir, "rev-parse", "HEAD")
 	}
+	target := ""
 	check := func(want string) {
 		t.Helper()
-		err := BeforePR(dir)
+		err := BeforePR(dir, target)
 		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
 			t.Fatalf("want %q, got %v", want, err)
 		}
@@ -50,6 +51,15 @@ func TestBeforePR(t *testing.T) {
 	run("switch", "-q", "-c", "docs")
 	commit("README.md")
 	check("")
+	// The release branch lacks base.go, so this PR would add code to it.
+	run("update-ref", "refs/remotes/origin/release", core.Git(dir, "commit-tree", "-m", "empty", "4b825dc642cb6eb9a060e54bf8d69288fbee4904"))
+	target = "release"
+	check("--base origin/release")
+	target = "gone"
+	check("origin/gone is missing")
+	target = ""
+	run("config", "branch.docs.gh-merge-base", "release")
+	check("Run review start")
 	run("switch", "-q", "-c", "topic", "main")
 	head := commit("a.go")
 	check("Run review start")

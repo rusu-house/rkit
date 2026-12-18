@@ -246,11 +246,20 @@ func Finished(ledger, cwd, branch, head, fork, base string) ([]Review, error) {
 }
 
 // BeforePR returns an error unless the commit that a new PR would offer has a
-// finished review.
-func BeforePR(dir string) error {
+// finished review. An empty target means the branch that gh would choose.
+func BeforePR(dir, target string) error {
 	branch, head := value(dir, "branch", "--show-current"), value(dir, "rev-parse", "HEAD")
 	base := cmp.Or(baseRef(dir, ""), "origin/main")
+	if target = cmp.Or(target, value(dir, "config", "--get", "branch."+branch+".gh-merge-base")); target != "" {
+		base = "origin/" + target
+	}
+	if value(dir, "rev-parse", "--verify", "--quiet", base+"^{commit}") == "" {
+		return fmt.Errorf("Cannot verify the review because %s is missing. Fetch it first.", base)
+	}
 	if _, err := Finished(Ledger(Repository(dir, "origin", branch)), dir, branch, head, base, base); err != nil {
+		if target != "" {
+			return fmt.Errorf("%w Start it with --base %s.", err, base)
+		}
 		return err
 	}
 	// Ask the remote, because its branch can have commits that were never fetched.
