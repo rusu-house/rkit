@@ -45,11 +45,11 @@ class Grading(TestCase):
     def test_grader_failure(self, process):
         ok = CompletedProcess([], 0)
         failure = CompletedProcess([], 1, stderr=b"node: OpenSSL configuration error")
-        for results in ([failure], [ok, failure]):
+        for results in ([ok, failure], [ok, ok, failure]):
             process.side_effect = results
             with self.assertRaises(GradingError):
                 grade("stats", b"", False)
-        process.side_effect = [CompletedProcess([], 1, stderr=b"./solution.go:2: syntax error")]
+        process.side_effect = [ok, CompletedProcess([], 1, stderr=b"./solution.go:2: syntax error")]
         self.assertFalse(grade("stats", b"", False))
 
     @patch("trial.command")
