@@ -55,8 +55,8 @@ func Command(t testing.TB, path, script string) {
 // it up on every call.
 var GitDir string
 
-// Isolate keeps the caller's Git configuration, rkit state and Herdr terminal
-// away from every test in the package. Call it from TestMain.
+// Isolate keeps the caller's Git configuration, rkit state, Herdr terminal and
+// project directory away from every test in the package. Call it from TestMain.
 func Isolate() {
 	// Tests replace HOME, where Go keeps its build cache.
 	if out, err := exec.Command("go", "env", "GOCACHE").Output(); err == nil {
@@ -64,7 +64,7 @@ func Isolate() {
 	}
 	for _, pair := range os.Environ() {
 		key, _, _ := strings.Cut(pair, "=")
-		if strings.HasPrefix(key, "GIT_") || strings.HasPrefix(key, "RKIT_") || strings.HasPrefix(key, "HERDR_") || key == "XDG_CONFIG_HOME" || key == "XDG_STATE_HOME" {
+		if strings.HasPrefix(key, "GIT_") || strings.HasPrefix(key, "RKIT_") || strings.HasPrefix(key, "HERDR_") || strings.HasSuffix(key, "_PROJECT_DIR") || key == "XDG_CONFIG_HOME" || key == "XDG_STATE_HOME" {
 			os.Unsetenv(key)
 		}
 	}
