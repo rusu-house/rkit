@@ -54,6 +54,8 @@ def probe_result(manifest, data, test, expected):
                    GOPROXY="off", GOFLAGS="-mod=readonly")
         if os.environ.get("TRIAL_CACHE"):
             env["GOCACHE"] = os.environ["TRIAL_CACHE"]
+        # With a new HOME, Go starts a background process that can write there during cleanup.
+        subprocess.run(["go", "telemetry", "off"], env=env, capture_output=True, timeout=60)
         build = subprocess.run(["go", "build", "-o", "task.wasm", "."], cwd=name, env=env,
                                capture_output=True, timeout=60)
         if build.returncode:
