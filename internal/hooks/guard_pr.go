@@ -53,6 +53,8 @@ func guardPR(event object, reviewed func(dir, base string) error) int {
 			reason = "Cannot tell which worktree the PR is for. Run gh pr create from that worktree."
 		case moved:
 			reason = "The commit for the PR changes in the same command. Run gh pr create on its own after the review."
+		case origin == "":
+			reason = "Cannot tell which repository to check, because origin is missing or fetches from one repository and pushes to another."
 		case !toOrigin:
 			reason = "The review is checked against origin, but the PR can go to another repository. Run gh pr create -R " + origin + "."
 		case pr.head:
@@ -114,8 +116,10 @@ func prOptions(args []string) prTarget {
 	return pr
 }
 
-// remotes returns the repository of origin and those of all remotes.
+// remotes returns the repository of origin and those of all remotes. Origin is
+// empty if it fetches from one repository and pushes to another.
 func remotes(dir string) (origin string, all []string) {
+	split := false
 	for _, line := range strings.Split(core.Git(dir, "remote", "-v"), "\n") {
 		words := strings.Fields(line)
 		if len(words) < 2 {
@@ -123,9 +127,13 @@ func remotes(dir string) (origin string, all []string) {
 		}
 		name := repository(words[1])
 		if words[0] == "origin" {
+			split = split || origin != "" && origin != name
 			origin = name
 		}
 		all = append(all, name)
+	}
+	if split {
+		origin = ""
 	}
 	return origin, all
 }

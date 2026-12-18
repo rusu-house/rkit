@@ -56,6 +56,10 @@ func TestGuardPR(t *testing.T) {
 	check(2, dir, create, create+" -R team/demo", create+" -R $REPO")
 	check(0, dir, create+" -R example/demo", create+" -R example/another")
 	guardGit(t, dir, "remote", "remove", "upstream")
+	guardGit(t, dir, "remote", "set-url", "--push", "origin", "https://github.com/me/demo.git")
+	check(2, dir, create, create+" -R me/demo", create+" -R example/demo")
+	guardGit(t, dir, "config", "--unset", "remote.origin.pushurl")
+	check(0, dir, create)
 	check(2, dir, "git commit -am more && git push && "+create, "git switch -c more && "+create,
 		create+" --head topic", create+" --head=topic", create+" -H example:topic", create+" -dH topic", create+" -fHtopic", "git push -u origin topic && "+create+" --head topic")
 }
