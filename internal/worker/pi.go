@@ -14,9 +14,14 @@ import (
 )
 
 func init() {
-	workers.Register(agent.Pi, workerAdapter{native: runPi, report: func(data []byte) string { return string(data) }, permissions: func(launch, string) ([]string, error) {
-		return nil, errors.New("Pi workers require native execution, not Herdr")
-	}})
+	workers.Register(agent.Pi, workerAdapter{
+		requiresInlineDiff: true,
+		native:             runPi,
+		report:             func(data []byte) string { return string(data) },
+		permissions: func(launch, string) ([]string, error) {
+			return nil, errors.New("Pi workers require native execution, not Herdr")
+		},
+	})
 }
 
 // Keep Pi outside the checkout. Only rkit reads files, and only the implementer

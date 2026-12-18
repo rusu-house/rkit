@@ -13,15 +13,22 @@ import (
 type object = map[string]any
 
 type workerAdapter struct {
-	native      func(route object, dir, tree, prompt string, invoke func([]string, string) (string, error)) (string, error)
-	usageEvent  string
-	batch       func([]string) []string
-	report      func([]byte) string
-	environment func(bool) (map[string]string, error)
-	permissions func(launch, string) ([]string, error)
+	requiresInlineDiff bool
+	native             func(route object, dir, tree, prompt string, invoke func([]string, string) (string, error)) (string, error)
+	usageEvent         string
+	batch              func([]string) []string
+	report             func([]byte) string
+	environment        func(bool) (map[string]string, error)
+	permissions        func(launch, string) ([]string, error)
 }
 
 var workers = agent.Bindings[workerAdapter]{}
+
+// RequiresInlineDiff reports whether the reviewer lacks direct checkout access.
+func RequiresInlineDiff(kind string) bool {
+	host, err := workers.Require(kind)
+	return err != nil || host.requiresInlineDiff
+}
 
 func PaneEnv(kind string, prepared bool) (map[string]string, error) {
 	worker, err := workers.Require(kind)

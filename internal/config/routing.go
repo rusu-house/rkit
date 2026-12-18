@@ -98,7 +98,7 @@ func ResolveWith(reg, cfg object, path, role, profile, kind, model, effort strin
 			e = effort
 		}
 		if e == "off" && !agent.Lookup(k).SupportsEffortOff {
-			return nil, fmt.Errorf("%s does not support effort off; specify another --effort", k)
+			return nil, fmt.Errorf("%s does not support effort off; choose another effort level in the worker settings", k)
 		}
 		subagent, ok := core.Obj(meta["agent_by_kind"])[k]
 		if !ok {
