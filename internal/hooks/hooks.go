@@ -35,17 +35,13 @@ func Run(name string, args []string) int {
 			fmt.Fprintln(os.Stderr, err)
 		}
 		return code
-	case "pre-bash-guard", "stop-verify", "capture-failure":
-		data, _ := io.ReadAll(os.Stdin)
-		raw, _ := core.DecodeJSON(data)
-		event := core.Obj(raw)
+	case "stop-verify", "capture-failure":
+		event := readEvent()
 		switch name {
 		case "capture-failure":
 			if err := capture(event); err != nil {
 				fmt.Fprintln(os.Stderr, "Cannot record signal:", err)
 			}
-		case "pre-bash-guard":
-			return guard(event, args)
 		case "stop-verify":
 			return verify(event)
 		}
@@ -54,6 +50,25 @@ func Run(name string, args []string) int {
 	}
 	return 0
 }
+
+func readEvent() object {
+	data, _ := io.ReadAll(os.Stdin)
+	raw, _ := core.DecodeJSON(data)
+	return core.Obj(raw)
+}
+
+// BashGuard checks a command before it runs. Given the worktree of a
+// new PR, reviewed explains what its review still needs.
+func BashGuard(reviewed func(dir string) error) func(string, []string) int {
+	return func(_ string, args []string) int {
+		event := readEvent()
+		if code := guard(event, args); code != 0 {
+			return code
+		}
+		return guardPR(event, reviewed)
+	}
+}
+
 func verify(event object) int {
 	if event["stop_hook_active"] == true {
 		return 0

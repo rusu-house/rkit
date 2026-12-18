@@ -136,23 +136,33 @@ func createsPR(script []Command) bool {
 		if len(words) == 0 || !strings.EqualFold(filepath.Base(words[0]), "gh") {
 			continue
 		}
-		words = words[1:]
-		for len(words) > 0 && strings.HasPrefix(words[0], "-") {
-			opt := words[0]
-			words = words[1:]
-			if opt == "--repo" || opt == "-R" {
-				if len(words) > 0 {
-					words = words[1:]
-				}
-			} else if !strings.HasPrefix(opt, "--repo=") && !strings.HasPrefix(opt, "-R") {
-				words = nil
-			}
-		}
-		if len(words) >= 2 && words[0] == "pr" && slices.Contains([]string{"create", "new"}, words[1]) {
+		if _, ok := PRCreateArgs(words[1:]); ok {
 			return true
 		}
 	}
 	return false
+}
+
+// PRCreateArgs returns the options of a gh pr create, given the words after gh.
+// A repository can also be named before pr or create.
+func PRCreateArgs(words []string) ([]string, bool) {
+	var options []string
+	for _, names := range [][]string{{"pr"}, {"create", "new"}} {
+		for len(words) > 0 && strings.HasPrefix(words[0], "-") {
+			n := 1
+			if words[0] == "--repo" || words[0] == "-R" {
+				n = min(2, len(words))
+			} else if !strings.HasPrefix(words[0], "--repo=") && !strings.HasPrefix(words[0], "-R") {
+				return nil, false
+			}
+			options, words = append(options, words[:n]...), words[n:]
+		}
+		if len(words) == 0 || !slices.Contains(names, words[0]) {
+			return nil, false
+		}
+		words = words[1:]
+	}
+	return append(options, words...), true
 }
 
 // Quote protects a word from expansion in interactive shells too.

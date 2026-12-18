@@ -70,7 +70,7 @@ var commands = slices.Concat([]command{
 	public(setupGroup, install.Install, install.Run),
 	public(setupGroup, install.Update, install.Run),
 	public(setupGroup, install.Uninstall, install.Run),
-	internal("pre-bash-guard", hooks.Run, normal),
+	internal("pre-bash-guard", hooks.BashGuard(review.BeforePR), normal),
 	internal("stop-verify", hooks.Run, skipAdvisor|reportOnly),
 	internal("statusline", showStatus, normal),
 	internal("herdr-mark-pane", hooks.Run, skipAdvisor|reportOnly),
