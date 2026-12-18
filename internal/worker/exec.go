@@ -35,15 +35,26 @@ var ErrTemporary = errors.New("Temporary agent CLI failure")
 func Exec(ctx context.Context, route object, dir, repo string, w object, prompt, ledger string) (string, error) {
 	kind := core.Str(route["kind"])
 	host, err := workers.Require(kind)
-	if err != nil || host.batch == nil || host.report == nil || core.Truth(route["settings"]) || core.Truth(route[agent.Lookup(kind).ChannelKey]) {
+	if err != nil || (host.batch == nil && host.native == nil) || host.report == nil || core.Truth(route["settings"]) || core.Truth(route[agent.Lookup(kind).ChannelKey]) {
 		return "", errors.New("Unsupported native worker settings")
+	}
+	if host.native != nil {
+		return host.native(route, dir, core.Str(w["cwd"]), prompt, func(argv []string, input string) (string, error) {
+			return invokeBatch(ctx, route, host, dir, argv, input, ledger)
+		})
 	}
 	a, err := WorkerArgs(route, dir, repo, w)
 	if err != nil {
 		return "", err
 	}
-	cmd := exec.CommandContext(ctx, agent.Lookup(kind).Program, host.batch(a)...)
-	cmd.Dir = core.Str(w["cwd"])
+	return invokeBatch(ctx, route, host, core.Str(w["cwd"]), host.batch(a), prompt, ledger)
+}
+
+func invokeBatch(ctx context.Context, route object, host workerAdapter, cwd string, argv []string, prompt, ledger string) (string, error) {
+	kind := core.Str(route["kind"])
+	cmd := exec.CommandContext(ctx, agent.Lookup(kind).Program, argv...)
+	cmd.Dir = cwd
+	var err error
 	cmd.Env, err = execEnv(cmd.Environ(), kind, core.Str(route["role"]))
 	if err != nil {
 		return "", err

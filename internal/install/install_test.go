@@ -20,7 +20,7 @@ func isolatedHome(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"XDG_DATA_HOME", "XDG_CONFIG_HOME", "CODEX_HOME", "CLAUDE_HOME", "CLAUDE_CONFIG_DIR", "RKIT_CONFIG", "RKIT_SKILLS_DIR"} {
+	for _, name := range []string{"XDG_DATA_HOME", "XDG_CONFIG_HOME", "CODEX_HOME", "PI_CODING_AGENT_DIR", "CLAUDE_HOME", "CLAUDE_CONFIG_DIR", "RKIT_CONFIG", "RKIT_SKILLS_DIR"} {
 		t.Setenv(name, "")
 	}
 	t.Setenv("HOME", home)

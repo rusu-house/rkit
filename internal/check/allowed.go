@@ -29,6 +29,7 @@ var envExceptions = []envException{
 	{"HERDR_WORKSPACE_ID", envExternal},
 	{"HOME", envExternal},
 	{"PATH", envExternal},
+	{"PI_CODING_AGENT_DIR", envExternal},
 	{"XDG_CONFIG_HOME", envExternal},
 	{"XDG_DATA_HOME", envExternal},
 	{"XDG_STATE_HOME", envExternal},
@@ -46,7 +47,9 @@ func agentExceptions() []agentException {
 	}
 	allow("assets", agentAsset, ".claude-plugin/", "claude/", "claude/CLAUDE.")
 	allow("cmd/rkit/statusline", agentHook, `"claude"`)
-	allow("internal/worker/policy", agentGuard, "CLAUDE_CODE_TMPDIR", "claude-%d")
+	allow("internal/core/process_darwin", agentExternal, "procInfoCallListPIDs")
+	allow("internal/agent/fixture", agentExternal, `Herdr: "pi"`)
+	allow("internal/worker/policy", agentGuard, "CLAUDE_CODE_TMPDIR", "claude-%d", "PIP_CACHE_DIR")
 	allow("internal/worker/secrets", agentExternal, "~/.claude", "~/.codex", "ANTHROPIC_API_KEY", "OPENAI_API_KEY")
 	allow("internal/install/install", agentCommand, "--with-claude-plugin")
 	allow("internal/dispatch/prompt", agentAsset, "claude/hooks")

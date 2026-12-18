@@ -1,0 +1,9 @@
+{
+  "orchestrator": "pi",
+  "workers": {
+    "investigator": "pi",
+    "implementer": "pi",
+    "reviewers": ["pi"],
+    "advisor": "pi"
+  }
+}

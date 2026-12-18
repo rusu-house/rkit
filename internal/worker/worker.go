@@ -13,6 +13,7 @@ import (
 type object = map[string]any
 
 type workerAdapter struct {
+	native      func(route object, dir, tree, prompt string, invoke func([]string, string) (string, error)) (string, error)
 	usageEvent  string
 	batch       func([]string) []string
 	report      func([]byte) string
