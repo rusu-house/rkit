@@ -2,14 +2,18 @@ package review
 
 import (
 	"cmp"
+	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"rkit/internal/core"
 	"slices"
 	"strings"
+	"time"
 )
 
 type object = map[string]any
@@ -216,4 +220,60 @@ func EarlierReview(ledger, cwd, branch, head, base string) (dir, reviewed string
 		}
 	}
 	return
+}
+
+// Finished returns the reviews that approve exactly head, or an error that says
+// what is missing. A change to documents only needs none.
+func Finished(ledger, cwd, branch, head, fork, base string) ([]Review, error) {
+	if DocumentsOnly(cwd, fork, head) {
+		return nil, nil
+	}
+	found, miss := ExactReviews([]string{ledger}, cwd, head, base)
+	if len(found) > 0 {
+		slices.Reverse(found)
+		return found, nil
+	}
+	message := fmt.Sprintf("Review incomplete for %s at %s. ", branch, core.Clip(head, 12))
+	if miss != "" {
+		message += strings.TrimSuffix(miss, ".") + ". "
+		if strings.Contains(miss, "Run review") {
+			return nil, errors.New(strings.TrimSpace(message))
+		}
+	} else if dir, reviewed := EarlierReview(ledger, cwd, branch, head, base); dir != "" {
+		return nil, fmt.Errorf("%s%s reviewed through %s. Run review rereview %s, then finish after all reports arrive.", message, filepath.Base(dir), core.Clip(reviewed, 12), dir)
+	}
+	return nil, errors.New(message + "Run review start.")
+}
+
+// BeforePR returns an error unless the commit that a new PR would offer has a
+// finished review. An empty target means the branch that gh would choose.
+func BeforePR(dir, target string) error {
+	branch, head := value(dir, "branch", "--show-current"), value(dir, "rev-parse", "HEAD")
+	base := cmp.Or(baseRef(dir, ""), "origin/main")
+	if target = cmp.Or(target, value(dir, "config", "--get", "branch."+branch+".gh-merge-base")); target != "" {
+		base = "origin/" + target
+	}
+	if value(dir, "rev-parse", "--verify", "--quiet", base+"^{commit}") == "" {
+		return fmt.Errorf("Cannot verify the review because %s is missing. Fetch it first.", base)
+	}
+	if _, err := Finished(Ledger(Repository(dir, "origin", branch)), dir, branch, head, base, base); err != nil {
+		if target != "" {
+			return fmt.Errorf("%w Start it with --base %s.", err, base)
+		}
+		return err
+	}
+	// Ask the remote, because its branch can have commits that were never fetched.
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", "-C", dir, "ls-remote", "origin", "refs/heads/"+branch)
+	cmd.Env = append(cmd.Environ(), "GIT_TERMINAL_PROMPT=0")
+	cmd.WaitDelay = time.Second
+	out, err := cmd.Output()
+	if err != nil {
+		return errors.New("Cannot read the pushed branch from origin. Check the connection and retry.")
+	}
+	if pushed, _, _ := strings.Cut(string(out), "\t"); pushed != "" && !ancestor(dir, pushed, head) {
+		return fmt.Errorf("origin/%s has commits that are missing here. Bring them in and review the result.", branch)
+	}
+	return nil
 }

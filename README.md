@@ -145,6 +145,14 @@ git config rkit.check 'make e2e'
 - ダウンロードしたスクリプトをそのままシェルに渡す操作
 - force push（`--force-with-lease` は通します）、main・master への直接の push
 
+レビューを終えていない PR の作成も、リポジトリごとに止められます。
+
+```console
+git config rkit.review true
+```
+
+`gh pr create` の時点で、PR にするコミットの独立レビューが完了していなければ止めます。`README.md` と `docs/` の Markdown だけの変更は通します。`rkit pr ship --publish` を使うと、検査とレビューを済ませて PR を作成できます。`--head` を付けた `gh pr create` は、レビュー済みでも止めます。`origin` のほかにもリモートがあるときは、`-R` で `origin` のリポジトリを指定してください。fork 元への PR や、`origin` の取得先と push 先が違うリポジトリからの PR は作成できません。push は止めません。
+
 ファイルの削除と、未コミットの変更・stash・ブランチを捨てる操作は、既定では記録するだけで止めません。止めるには、設定ファイルに次を追加します。同じコマンドを 2 回止めたあとは通します。Codex では、この設定で止まるのは変更を捨てる操作だけで、ファイルの削除は止めません。
 
 ```json

@@ -55,6 +55,12 @@ func gitCalls(script []shell.Command, dir string) []gitCall {
 				calls = append(calls, readGit(args, at))
 				break
 			}
+			if name == "gh" {
+				if options, ok := shell.PRCreateArgs(args); ok {
+					calls = append(calls, gitCall{dir: at, name: prCreate, args: options})
+				}
+				break
+			}
 			if name == "eval" {
 				calls = append(calls, gitCalls(shell.Parse(strings.Join(args, " ")), at)...)
 			}
