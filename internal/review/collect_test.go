@@ -333,13 +333,14 @@ func shipVerdict(t *testing.T, s sandbox, fix bool) {
 // The parent creation order does not tell us which verdict came last.
 func TestShipWithCompetingReview(t *testing.T) {
 	for _, mode := range []string{"pending", "reported", "missing history", "external", "merge pending", "merge reported",
-		"merge missing", "both passed", "passed external", "passed context", "passed after merge"} {
+		"merge missing", "both passed", "passed external", "passed context", "passed after merge",
+		"pinned merge passed", "pinned merge reported", "pinned merge missing", "missing report"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			s := teamFixture(t, `"claude"`)
-			start := func(flags ...string) object {
+			start := func(base string, flags ...string) object {
 				t.Helper()
-				args := append([]string{"start", "--base", "origin/main"}, flags...)
+				args := append([]string{"start", "--base", base}, flags...)
 				return core.Obj(decode(t, s.review(t, 0, args...)))
 			}
 			finish := func(dir string) { s.review(t, 0, "finish", dir, "--summary", "checked") }
@@ -347,7 +348,11 @@ func TestShipWithCompetingReview(t *testing.T) {
 			if mode == "external" || strings.HasSuffix(mode, "pending") {
 				flag = "--external"
 			}
-			first := start(flag)
+			base := "origin/main"
+			if strings.HasPrefix(mode, "pinned") {
+				base = s.git(t, "rev-parse", base)
+			}
+			first := start(base, flag)
 			a := core.Str(first["review_run"])
 			submit := func(response object, verdict string) {
 				t.Helper()
@@ -370,7 +375,7 @@ func TestShipWithCompetingReview(t *testing.T) {
 				write(t, file, "additional checks")
 				other = append(other, "--context", file)
 			}
-			second := start(other...)
+			second := start("origin/main", other...)
 			b := core.Str(second["review_run"])
 			if other[0] == "--external" {
 				submit(second, "判定: 合格 — 対象 "+head)
@@ -391,7 +396,11 @@ func TestShipWithCompetingReview(t *testing.T) {
 			if mode == "external" || strings.Contains(mode, "missing") {
 				s.review(t, 0, "dispose", a, "claude-R1", "--deferred", "accepted by the user")
 				finish(a)
-				if err := os.Remove(filepath.Join(a, requestsFile)); err != nil {
+				path := filepath.Join(a, requestsFile)
+				if mode == "missing report" {
+					path = filepath.Join(load(a).reviewers()[0].dir, "report.md")
+				}
+				if err := os.Remove(path); err != nil {
 					t.Fatal(err)
 				}
 			}

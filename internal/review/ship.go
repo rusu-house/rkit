@@ -128,11 +128,8 @@ func (r reviewRun) close(head string) error {
 }
 
 func (r reviewRun) approved(head string) error {
-	if err := r.passed(head); err != nil {
-		return err
-	}
-	// An older parent can receive a new request after this review passed.
-	// Check the verdicts, not the order in which the parents were created.
+	// Compare all targets against the base used for shipping. A second
+	// review may have pinned the same base by SHA before a clean merge.
 	same := map[string]bool{head: true}
 	matches := func(v any) bool {
 		sha := core.Str(v)
@@ -141,11 +138,16 @@ func (r reviewRun) approved(head string) error {
 		}
 		return same[sha]
 	}
+	if err := r.passed(head, matches); err != nil {
+		return err
+	}
+	// An older parent can receive a new request after this review passed.
+	// Check the verdicts, not the order in which the parents were created.
 	for _, other := range branchReviews(filepath.Dir(r.dir), r.branch()) {
 		if other.dir == r.dir || !other.requested(matches) {
 			continue
 		}
-		if !other.completed() || other.passed(head) != nil {
+		if !other.completed() || other.passed(head, matches) != nil {
 			return fmt.Errorf("Another review of this change is incomplete or did not pass. Inspect rkit review findings %s --markdown", other.dir)
 		}
 	}
@@ -172,13 +174,13 @@ func (r reviewRun) requested(matches func(any) bool) bool {
 	return false
 }
 
-func (r reviewRun) passed(head string) error {
+func (r reviewRun) passed(head string, matches func(any) bool) error {
 	l := r.project(r.recorded(), head)
-	if len(l.Reviewers) == 0 || len(l.blockers()) != 0 || !r.covers(head) {
+	if len(l.Reviewers) == 0 || len(l.blockers()) != 0 || !matches(r.covered()) {
 		return fmt.Errorf("Incomplete review. Inspect rkit review findings %s --markdown", r.dir)
 	}
 	for _, rv := range l.Reviewers {
-		if rv.last().Verdict != pass {
+		if rv.last().Report != "report.md" || rv.last().Verdict != pass {
 			return fmt.Errorf("Check the reviewer verdict in %s/report.md before shipping", rv.dir)
 		}
 	}
