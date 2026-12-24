@@ -332,17 +332,19 @@ func shipVerdict(t *testing.T, s sandbox, fix bool) {
 // An earlier parent can be reopened after a second review has passed.
 // The parent creation order does not tell us which verdict came last.
 func TestShipWithCompetingReview(t *testing.T) {
-	for _, mode := range []string{"pending", "reported", "missing history", "external", "merge", "both passed"} {
+	for _, mode := range []string{"pending", "reported", "missing history", "external", "merge pending", "merge reported",
+		"merge missing", "both passed", "passed external", "passed context", "passed after merge"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			s := teamFixture(t, `"claude"`)
-			start := func(flag string) object {
+			start := func(flags ...string) object {
 				t.Helper()
-				return core.Obj(decode(t, s.review(t, 0, "start", flag, "--base", "origin/main")))
+				args := append([]string{"start", "--base", "origin/main"}, flags...)
+				return core.Obj(decode(t, s.review(t, 0, args...)))
 			}
 			finish := func(dir string) { s.review(t, 0, "finish", dir, "--summary", "checked") }
 			flag := "--native"
-			if mode == "external" || mode == "pending" {
+			if mode == "external" || strings.HasSuffix(mode, "pending") {
 				flag = "--external"
 			}
 			first := start(flag)
@@ -359,35 +361,61 @@ func TestShipWithCompetingReview(t *testing.T) {
 			}
 			finish(a)
 			head := s.commit(t, "new work")
-			b := core.Str(start("--native")["review_run"])
+			other := []string{"--native"}
+			switch mode {
+			case "passed external", "passed after merge":
+				other = []string{"--external"}
+			case "passed context":
+				file := filepath.Join(s.root, "extra.md")
+				write(t, file, "additional checks")
+				other = append(other, "--context", file)
+			}
+			second := start(other...)
+			b := core.Str(second["review_run"])
+			if other[0] == "--external" {
+				submit(second, "判定: 合格 — 対象 "+head)
+			}
 			finish(b)
-			if mode != "both passed" {
+			merge := strings.Contains(mode, "merge")
+			if merge {
+				s.moveMain(t, "before.txt", "unrelated\n")
+			}
+			pass := strings.Contains(mode, "passed")
+			if !pass {
 				shipVerdict(t, s, false)
 			}
 			reply := core.Obj(decode(t, s.review(t, 0, "rereview", a)))
 			if mode == "external" {
 				submit(reply, "判定: 要修正 — 対象 "+head+"\n**R1 / 境界 / 必ず直す / sample.txt:1**\nincorrect result")
 			}
-			if mode == "external" || mode == "missing history" {
+			if mode == "external" || strings.Contains(mode, "missing") {
 				s.review(t, 0, "dispose", a, "claude-R1", "--deferred", "accepted by the user")
 				finish(a)
 				if err := os.Remove(filepath.Join(a, requestsFile)); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if mode == "merge" {
+			if pass {
+				finish(a)
+			}
+			if merge {
 				s.moveMain(t, "other.txt", "unrelated\n")
 				head = s.git(t, "rev-parse", "HEAD")
 			}
 			want := 1
-			if mode == "both passed" {
-				finish(a)
+			if pass {
 				want = 0
 			}
 			s.asked(t)
-			_, msg := s.invoke(t, want, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+			out, msg := s.invoke(t, want, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
 			if s.asked(t) != "" || (want == 1 && !strings.Contains(msg, a)) {
 				t.Fatal("unexpected review launch or no explanation", msg)
+			}
+			if strings.HasPrefix(mode, "passed") {
+				if !strings.Contains(out, a) {
+					t.Fatal("did not select the matching native review", out)
+				}
+				b = a
 			}
 			if err := CheckShip(b, s.repo, "feature", head); (err != nil) != (want != 0) {
 				t.Fatalf("final check: %v", err)

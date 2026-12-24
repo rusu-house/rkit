@@ -105,7 +105,11 @@ func (r reviewRun) covered() string {
 // covers reports whether head adds nothing to the reviewed commits. Merging the
 // base changes the commit, but needs no new review unless there were conflicts.
 func (r reviewRun) covers(head string) bool {
-	cwd, done := core.Str(r.spec["cwd"]), r.covered()
+	return r.unchangedSince(r.covered(), head)
+}
+
+func (r reviewRun) unchangedSince(done, head string) bool {
+	cwd := core.Str(r.spec["cwd"])
 	if done == head {
 		return true
 	}
