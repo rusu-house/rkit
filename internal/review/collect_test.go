@@ -349,7 +349,7 @@ func TestShipWithCompetingReview(t *testing.T) {
 				flag = "--external"
 			}
 			base := "origin/main"
-			if strings.HasPrefix(mode, "pinned") {
+			if strings.HasPrefix(mode, "pinned") || mode == "missing report" {
 				base = s.git(t, "rev-parse", base)
 			}
 			first := start(base, flag)
@@ -365,7 +365,14 @@ func TestShipWithCompetingReview(t *testing.T) {
 				submit(first, "判定: 合格 — 対象 "+s.git(t, "rev-parse", "HEAD"))
 			}
 			finish(a)
-			head := s.commit(t, "new work")
+			// In this case the archived approval still covers the PR. Only
+			// the absence of the current report can prevent a stale pass.
+			if mode == "missing report" {
+				s.moveMain(t, "unrelated.txt", "unrelated\n")
+			} else {
+				s.commit(t, "new work")
+			}
+			head := s.git(t, "rev-parse", "HEAD")
 			other := []string{"--native"}
 			switch mode {
 			case "passed external", "passed after merge":

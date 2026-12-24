@@ -305,7 +305,7 @@ func TestRestoreRetiredStyleAfterInterruption(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, err := old(path); err != nil || got != "mine" {
-		t.Fatal("lost original workflow on retry", got, err)
+		t.Fatal("lost original style on retry", got, err)
 	}
 }
 
