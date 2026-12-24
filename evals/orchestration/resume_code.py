@@ -82,14 +82,14 @@ def order(run, position):
 
 def controls(binaries):
     mutations = {
-        "window": ("return n", "for i,b:=range bookings {bookings[i][1]=min(to,b[1])}; return n"),
-        "rank": ("return out", "if len(rows)<len(items) {copy(items, rows)}; return out"),
+        "window": [("return n", "for i,b:=range bookings {bookings[i][1]=min(to,b[1])}; return n")],
+        "rank": [("return out", "if len(rows)<len(items) {copy(items, rows)}; return out"),
+                 ("return out", "if len(rows)==len(items) {copy(items, rows)}; return out")],
     }
     for name, case in CASES.items():
         if compile_result(case, files(case.source)) or not compile_result(case, files(case.good)):
             raise ValueError("invalid test oracle: "+name)
-        if name in mutations:
-            old, new = mutations[name]
+        for old, new in mutations.get(name, []):
             changed = files(case.good.replace(old, new))
             if probe(changed, case.checks, case.contract) != "mismatch":
                 raise ValueError("input mutation not detected: "+name)

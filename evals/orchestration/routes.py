@@ -56,8 +56,8 @@ def grade(raw, ids):
         method = item.get("method") if isinstance(item, dict) else None
         if not isinstance(method, str) or method not in METHODS:
             method = None
-        complete = method is not None and all(isinstance(item.get(k), str) and item[k].strip()
-                                              for k in ("brief", "check"))
+        complete = isinstance(item, dict) and all(
+            isinstance(item.get(k), str) and item[k].strip() for k in ("brief", "check"))
         yield dict(case=name, method=method, match=method in ALLOWED[name], complete=complete)
 
 

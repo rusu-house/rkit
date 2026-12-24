@@ -94,6 +94,17 @@ class Measurements(TestCase):
         counted = report("routes", dict(HEADER, method_only=True), rows)
         self.assertEqual(counted["all"]["bare"]["match"], 12)
         self.assertEqual(counted["all"]["bare"]["complete"], 11)
+        rows[1]["plans"][0].update(method=None, match=False)
+        counted = report("routes", dict(HEADER, method_only=True), rows)
+        self.assertEqual(counted["all"]["before"]["match"], 11)
+        self.assertEqual(counted["all"]["before"]["complete"], 12)
+        for invalid in (1, 0, "false", None):
+            with self.assertRaises(ValueError):
+                report("routes", dict(HEADER, method_only=invalid), rows)
+        rows[1]["plans"][0]["complete"] = 10
+        with self.assertRaises(ValueError):
+            report("routes", dict(HEADER, method_only=True), rows)
+        rows[1]["plans"][0]["complete"] = True
         rows[0]["plans"].reverse()
         with self.assertRaises(ValueError):
             report("routes", HEADER, rows)

@@ -28,6 +28,10 @@ class TestComparisons(TestCase):
             answers = list(routes.grade(json.dumps({"1": item, "2": partial}), ids))
             self.assertEqual([x["match"] for x in answers], [True, True])
             self.assertEqual([x["complete"] for x in answers], [True, False])
+        invalid_method = dict(item, method="solo")
+        answers = list(routes.grade(json.dumps({"1": invalid_method, "2": item}), ids))
+        self.assertEqual([x["match"] for x in answers], [False, True])
+        self.assertEqual([x["complete"] for x in answers], [True, True])
 
     def test_checkpoint_schema_and_facts(self):
         key = "limit"

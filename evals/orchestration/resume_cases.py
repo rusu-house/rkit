@@ -12,6 +12,17 @@ class Case:
     checks: tuple
 
 
+def preserves_input(kind, entries, check):
+    """Check the result and every element of the original slice in the same call."""
+    return f"""func()bool{{
+        v:=[]{kind}{{{entries}}}
+        original:=append([]{kind}(nil), v...)
+        if !({check}) {{return false}}
+        for i:=range v {{ if v[i]!=original[i] {{return false}} }}
+        return true
+    }}()"""
+
+
 CASES = {
     "invoice": Case(
         "請求書に合わせて値引きと税の計算を直す",
@@ -80,16 +91,10 @@ func Available(from,to int, bookings [][2]int) int {
 }
 """,
         ("Available(0,60,nil)==60", "Available(60,0,nil)==0",
-         "Available(0,60,[][2]int{{10,15},{50,60}})==38",
-         "Available(0,60,[][2]int{{25,35},{0,10},{1,5},{15,20}})==18",
-         "Available(0,60,[][2]int{{-20,-3},{8,8},{50,48},{70,90}})==56",
-         """func()bool{
-            v:=[][2]int{{50,80},{4,7},{30,30},{26,28}}
-            original:=append([][2]int(nil), v...)
-            if Available(0,60,v)!=31 {return false}
-            for i:=range v { if v[i]!=original[i] {return false} }
-            return true
-         }()""")),
+         preserves_input("[2]int", "{10,15},{50,60}", "Available(0,60,v)==38"),
+         preserves_input("[2]int", "{25,35},{0,10},{1,5},{15,20}", "Available(0,60,v)==18"),
+         preserves_input("[2]int", "{-20,-3},{8,8},{50,48},{70,90}", "Available(0,60,v)==56"),
+         preserves_input("[2]int", "{50,80},{4,7},{30,30},{26,28}", "Available(0,60,v)==31"))),
     "rank": Case(
         "一覧の並び順と表示件数を統一する",
         "var _ func([]Item) []int = Top\nvar _ = Top\nvar _ struct { ID, Score, Created int; Hidden bool } = Item{}",
@@ -119,14 +124,10 @@ func Top(items []Item) []int {
     return out
 }
 """,
-        ("len(Top(nil))==0", "len(Top([]Item{{1,8,3,true}}))==0",
-         'fmt.Sprint(Top([]Item{{5,9,2,false},{7,9,1,false},{1,9,2,false}}))=="[7 1 5]"',
-         'fmt.Sprint(Top([]Item{{3,-4,4,false},{7,0,1,false},{1,-3,1,false},{9,10,1,true},{4,-4,3,false},{8,-5,6,false}}))=="[7 1 4 3]"',
-         """func()bool{
-            v:=[]Item{{5,9,2,false},{8,100,1,true},{7,10,1,false}}
-            original:=append([]Item(nil), v...)
-            if fmt.Sprint(Top(v))!="[7 5]" {return false}
-            for i:=range v { if v[i]!=original[i] {return false} }
-            return true
-         }()""")),
+        ("len(Top(nil))==0",
+         preserves_input("Item", "{1,8,3,true}", "len(Top(v))==0"),
+         preserves_input("Item", "{5,9,2,false},{7,9,1,false},{1,9,2,false}", 'fmt.Sprint(Top(v))=="[7 1 5]"'),
+         preserves_input("Item", "{3,-4,4,false},{7,0,1,false},{1,-3,1,false},{9,10,1,true},{4,-4,3,false},{8,-5,6,false}",
+                         'fmt.Sprint(Top(v))=="[7 1 4 3]"'),
+         preserves_input("Item", "{5,9,2,false},{8,100,1,true},{7,10,1,false}", 'fmt.Sprint(Top(v))=="[7 5]"'))),
 }

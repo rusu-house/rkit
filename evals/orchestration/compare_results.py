@@ -46,6 +46,9 @@ def report(kind, header, rows):
 
     if kind == "routes":
         arms, cases, flags = ("bare", "before", "after"), routes.ALLOWED, ["match"]
+        method_only = header.get("method_only", False)
+        if type(method_only) is not bool:
+            raise ValueError("invalid method_only flag")
         batches = set()
         assignments = {}
         for r in rows:
@@ -61,8 +64,7 @@ def report(kind, header, rows):
                     raise ValueError("invalid method")
                 if p["match"] is not (p["method"] in cases[p["case"]]):
                     raise ValueError("inconsistent route")
-                if header.get("method_only") is True and (type(p.get("complete")) is not bool
-                                                         or p["complete"] and p["method"] is None):
+                if method_only and type(p.get("complete")) is not bool:
                     raise ValueError("invalid format flag")
                 put(r["run"], r["arm"], p["case"], p)
     elif kind == "code":
@@ -111,7 +113,7 @@ def report(kind, header, rows):
         results = [v for (_, arm, c), v in entries.items() if a == arm and (not case or c == case)]
         if kind == "routes":
             return dict(n=len(results), match=sum(p["match"] for p in results),
-                        complete=sum(p["complete"] for p in results) if header.get("method_only") else None,
+                        complete=sum(p["complete"] for p in results) if method_only else None,
                         methods=Counter(p["method"] or "invalid" for p in results))
         group = tally(results, flags)
         if kind == "code":
