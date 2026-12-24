@@ -6,6 +6,7 @@
 
 | ディレクトリ | 評価項目 | 内容 |
 |---|---|---|
+| [trials/](trials/workflows.md) | 実装の品質と所要時間 | Go、文書、設定、SQLite の変更と不具合修正。自動検査による再試行と誤った完了報告を集計 |
 | [model-impact/](model-impact/README.md) | モデル更新時の指示の効果と責務の整理 | Claude Code・Codex の指示なし・対話・無人の比較、ファイル検査、質問候補・回答量・使用量 |
 | [write-doc/](write-doc/) | docs スキルを使って作成した文書の品質 | 依頼 22 ケースと、生成・レビューの実行スクリプト |
 | [plugin/](plugin/) | rkit あり・なしでの作業の質と、スキルの起動 | `claude plugin eval` の依頼 9 ケースと採点 |
