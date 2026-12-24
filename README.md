@@ -1,10 +1,10 @@
 # Rusu Kit
 
-Rusu Kit（`rkit`）は、Claude Code や Codex などのエージェントハーネスをまたいで、プロジェクトの開発手順と完了条件を共有するためのツールです。
+Rusu Kit（`rkit`）は、Claude Code や Codex など、異なるエージェントハーネスで同じ開発手順と完了条件を使えるようにするツールです。
 
-プロジェクトで必須のテストやビルド、レビューの基準をリポジトリに定義できます。エージェントを切り替えるたびに、検証の手順を説明し直す手間が減ります。
+プロジェクトで必要なテストやビルド、レビューの基準をリポジトリに定義できます。担当が替わっても、合意した仕様や判断の根拠を作業記録から引き継げます。
 
-rkit はタスクの進捗を記録し、検査結果をコマンドごとに保存します。作業ツリーの状態が変わっていなければ、再開時に合格済みの検査を省けます。
+rkit は、登録したテストやビルドの結果をコマンドごとに保存します。作業ツリーの状態が変わっていなければ、中断したところから再開できます。
 
 作業を分担するかどうかは、エージェントが依存関係や引き継ぎの手間を考慮して判断します。分担する場合は、仕様を決めた理由や完了条件も共有し、最後に変更全体を検証します。
 
@@ -69,18 +69,18 @@ cp -n examples/codex.json rkit.local.json
 | --- | --- |
 | `rkit session` | 未完了の作業を確認する |
 | `rkit session checkpoint` | 作業を引き継ぐときに、確認した事実や判断の根拠を残す |
-| `rkit session continue` | 指定した検査のうち、まだ合格していないものを実行する |
+| `rkit session continue` | 指定したテストやビルドのうち、まだ成功していないものを実行する |
 | `rkit worker plan` | [分担した場合の所要時間](evals/orchestration/planning.md)を見積もる。エージェントは起動しません |
 | `rkit review start` | コミットした変更の独立レビューを依頼する（文書だけの変更は自己確認になる場合があります） |
-| `rkit pr ship` | 検査と独立レビューを実行する。PR は作成しません |
+| `rkit pr ship` | プロジェクトのテストやビルドと独立レビューを実行する。PR は作成しません |
 | `rkit --help` | コマンド一覧を見る |
 
 レビューにはモデルの利用料がかかる場合があります。`rkit pr ship` は `origin/main` を取り込んだ作業ブランチで使います。実行条件や公開方法は `rkit pr ship --help` で確認できます。
 
 <details>
-<summary>中断した検査を再開する</summary>
+<summary>中断したテストやビルドを再開する</summary>
 
-ここでいう検査は、作業中のプロジェクトのテストやビルドなどです。単体テストと結合テストを別々に実行できるプロジェクトでは、次のようにコマンドを分けて登録します。
+この README では、作業中のプロジェクトで実行するテストやビルド、lint などをまとめて「検査」と呼びます。単体テストと結合テストを別々に実行できる場合は、次のようにコマンドを分けて登録します。
 
 ```sh
 dir=$(rkit session new '注文金額の計算を修正する' --check 'make unit' --check 'make integration')
@@ -91,7 +91,7 @@ rkit session continue "$dir" --check 'make unit' --check 'make integration'
 
 rkit は HEAD、インデックス、追跡中のファイル、Git の無視対象を除く未追跡ファイルを照合します。README だけを編集した場合も、単体テストからやり直します。
 
-検査はコマンド単位で再開します。両方のテストをまとめて `make check` として登録した場合、途中で失敗すると `make check` 全体を再実行します。
+再開の単位はコマンドです。両方のテストをまとめて `make check` として登録した場合、途中で失敗すると `make check` 全体を再実行します。
 
 テストが短時間で終わる場合や、残りのテストが分かっている場合は、直接実行するほうが速いこともあります。[再開時間の比較と実行例](evals/harness-audit/README.md)も参照してください。
 
@@ -146,7 +146,7 @@ rkit worker exec "$dir" --kind pi --role investigator
 <details>
 <summary>プロジェクト共通の検査</summary>
 
-プロジェクト共通の検査は、既定ブランチの `.rkit/verification.json` に設定します。次の例では、プロジェクトの `make check` に合格することを新しいタスクの完了条件に加えます。
+プロジェクト共通の検査は、既定ブランチの `.rkit/verification.json` に設定します。以下は、作業中のプロジェクトで `make check` が成功することをタスクの完了条件に加える例です。実際に使っているテストやビルドのコマンドに置き換えてください。
 
 ```json
 {"mode":"enforce","checks":["make check"],"inputs":["Makefile"]}
@@ -240,7 +240,7 @@ Claude Code と Codex の終了フックで、コミット前の変更を検査�
 <details>
 <summary>開発者向け情報</summary>
 
-`make build` でビルド、`make check` で検査、`make release-check` で配布前の動作確認を行います。検査には Go のほかに Python 3、Node.js、ShellCheck、gitleaks が必要です。
+rkit 自体を開発するときは、このリポジトリで `make build` を実行してビルドし、`make check` でテストと静的解析を行います。配布前の動作確認には `make release-check` を使います。`make check` には Go のほかに Python 3、Node.js、ShellCheck、gitleaks が必要です。
 
 非公開の名前を検出するには、[設定例](examples/internal-patterns.txt)を参考にリポジトリ外にファイルを作り、`RKIT_INTERNAL_PATTERNS` にパスを指定します。
 

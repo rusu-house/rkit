@@ -9,8 +9,21 @@ class Incomplete(ValueError):
     pass
 
 
+def parse_json(raw):
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError("duplicate field")
+        return obj
+
+    def invalid(value):
+        raise ValueError("invalid constant")
+
+    return json.loads(raw, object_pairs_hook=unique, parse_constant=invalid)
+
+
 def read(path):
-    meta, *events = [json.loads(s) for s in Path(path).read_text().splitlines()]
+    meta, *events = [parse_json(s) for s in Path(path).read_text().splitlines()]
     if "journal" not in meta:
         # Archived measurements use one row per complete trial.
         return meta, events
