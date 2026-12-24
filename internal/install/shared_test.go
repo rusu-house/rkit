@@ -155,6 +155,11 @@ func TestUpgradeRetiresOptionalAssets(t *testing.T) {
 	if got, err := old(filepath.Join(dir, "workflows/onboarding.js")); err != nil || got != "bundled" {
 		t.Fatal("partial update touched the other adapter", got, err)
 	}
+	pending, err := readProfile(share)
+	if err != nil || len(pending.pending["claude"]) != 3 || len(pending.pending["pi"]) != 1 ||
+		pending.pending["pi"]["shared/skills/ui/SKILL.md"] == "" || pending.pending["codex"] != nil {
+		t.Fatal("pending retirement records must match the adapter's installed files", err, pending.pending)
+	}
 	if exists(plugin) {
 		t.Fatal("retired skill remains discoverable by the plugin")
 	}
@@ -195,7 +200,7 @@ func TestUpgradeRetiresOptionalAssets(t *testing.T) {
 	}
 }
 
-func TestKnownWorkflowFromAnotherVersion(t *testing.T) {
+func TestKnownWorkflowFromAnotherVersionIsNotProof(t *testing.T) {
 	dir := core.RealPath(t.TempDir())
 	const file = "workflows/review-verify.js"
 	data, err := os.ReadFile("../../examples/" + file)
@@ -207,16 +212,54 @@ func TestKnownWorkflowFromAnotherVersion(t *testing.T) {
 	if err := stageFile(path, data, false); err != nil {
 		t.Fatal(err)
 	}
-	if publishedWorkflow("claude/workflows/onboarding.js", core.Digest(string(data))) {
-		t.Fatal("matched a workflow with a different name")
-	}
 	req := installation{retired: map[string]string{name: core.Digest("another adapter's source")}}
 	var p plan
-	if err := req.retireClaudeFile(&p, object{file: nil}, dir, name); err != nil {
+	before := object{file: []any{1, 2, 3}}
+	if err := req.retireClaudeFile(&p, before, dir, name); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.commit(false); err != nil || exists(path) {
-		t.Fatal("kept an unedited copy", err)
+	if len(p.normal) != 0 || before[file] == nil {
+		t.Fatal("overwrote an ambiguous installation or forgot the original")
+	}
+}
+
+func TestRetiredAssetsAtUninstall(t *testing.T) {
+	home := isolatedHome(t)
+	t.Setenv("PATH", home)
+	share := os.Getenv("RKIT_ROOT")
+	if err := (options{agent: "claude"}).install(); err != nil {
+		t.Fatal(err)
+	}
+	const name = "shared/skills/ui/SKILL.md"
+	if err := stageFile(filepath.Join(share, name), []byte("previous"), false); err != nil {
+		t.Fatal(err)
+	}
+	record, err := core.Object(profilePath(share))
+	if err != nil {
+		t.Fatal(err)
+	}
+	record["assets"] = append(core.Array(record["assets"]), name)
+	if err := core.AtomicJSON(profilePath(share), record); err != nil {
+		t.Fatal(err)
+	}
+	if err := (options{agent: "claude", remove: true}).install(); err != nil {
+		t.Fatal(err)
+	}
+	if exists(filepath.Join(share, name)) || exists(profilePath(share)) {
+		t.Fatal("retired plugin asset or profile remained active")
+	}
+}
+
+func TestRetirementAfterOlderUninstall(t *testing.T) {
+	share := core.RealPath(t.TempDir())
+	for _, name := range []string{"shared/skills/ui/SKILL.md", "../bad"} {
+		if err := core.AtomicJSON(pendingPath(share), object{"claude": object{name: "old"}}); err != nil {
+			t.Fatal(err)
+		}
+		profile, err := readProfile(share)
+		if (err != nil) != (name == "../bad") || len(profile.pending) != 0 {
+			t.Fatal(name, err, profile.pending)
+		}
 	}
 }
 

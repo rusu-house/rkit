@@ -34,28 +34,39 @@ func stopChecks(data object) int {
 	}
 	top := core.Str(policy["root"])
 	changes, err := core.GitOutput(top, "status", "--porcelain", "--untracked-files=normal")
-	if err != nil || len(bytes.TrimSpace(changes)) == 0 {
+	if err != nil {
+		return 0
+	}
+	dir, name := filepath.Join(core.StateRoot(), "stop-checks"), core.Digest(top)[:16]
+	path := filepath.Join(dir, name+".json")
+	session := core.Str(data["session_id"])
+	observe := mode == "shadow" || p.mode == "observe"
+	if len(bytes.TrimSpace(changes)) == 0 {
+		if !observe {
+			if state, _ := core.Object(path); state != nil {
+				delete(core.Obj(state["failures"]), session)
+				delete(state, "passed")
+				saveStopChecks(path, state)
+			}
+		}
 		return 0
 	}
 	fp, err := core.VerificationFingerprint(top)
 	if err != nil {
 		return 0
 	}
-	dir, name := filepath.Join(core.StateRoot(), "stop-checks"), core.Digest(top)[:16]
 	key := fmt.Sprint("checked-v2 ", fp, " ", policy["ref"], " ", policy["blob"], " ", policy["inputs"])
-	if mode == "shadow" || p.mode == "observe" {
+	if observe {
 		seen := filepath.Join(dir, name+".seen")
 		if last, _ := os.ReadFile(seen); string(last) != key && os.MkdirAll(dir, 0o700) == nil && core.ComponentFired("stop-checks", "unverified", top, "shadow") == nil {
 			_ = os.WriteFile(seen, []byte(key), 0o600)
 		}
 		return 0
 	}
-	path := filepath.Join(dir, name+".json")
 	state, _ := core.Object(path)
 	if state == nil {
 		state = object{}
 	}
-	session := core.Str(data["session_id"])
 	failures := core.Obj(state["failures"])
 	if failures == nil {
 		failures = object{}
@@ -74,11 +85,8 @@ func stopChecks(data object) int {
 		fmt.Fprintf(os.Stderr, "Required checks still fail after %d rounds. Report what fails and what you tried instead of retrying.\n", stopChecksRounds)
 		return 0
 	}
-	// Check a changed worktree even after the final repair. A successful
-	// repair must re-arm the hook for subsequent tasks in this conversation.
-	if limited && state["failed"] == key {
-		return release()
-	}
+	// The limit stops repair prompts, not verification. Even an unchanged
+	// worktree may now pass after a dependency or environment was repaired.
 	budget := stopChecksBudget
 	if limit := agent.HookHost().StopCheckBudget; limit > 0 {
 		budget = min(budget, limit)
@@ -90,7 +98,6 @@ func stopChecks(data object) int {
 			failures[session] = rounds + 1
 		}
 		delete(state, "passed")
-		state["failed"] = key
 		state["failures"] = failures
 		saveStopChecks(path, state)
 		core.ComponentFired("stop-checks", "failed", check, "on")
@@ -122,7 +129,6 @@ func stopChecks(data object) int {
 		}
 	}
 	delete(failures, session)
-	delete(state, "failed")
 	state["failures"] = failures
 	state["passed"] = key
 	saveStopChecks(path, state)

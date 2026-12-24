@@ -200,9 +200,12 @@ const skillsPrefix = "shared/skills/"
 type installer struct {
 	apply     func(installation, *plan) error
 	prepare   func(home, share, version string) (func() error, error)
+	tracks    func(string) bool
 	block     marks
 	learnings func() string
 }
+
+func tracksSkill(name string) bool { return strings.HasPrefix(name, skillsPrefix) }
 
 var installers = agent.Bindings[installer]{}
 var assetRenderers = map[string]func([]byte, string) ([]byte, error){}
@@ -496,13 +499,17 @@ func readProfile(share string) (profile, error) {
 	}
 	for kind, raw := range pending {
 		values := core.Obj(raw)
-		if values == nil || !saved.agents[kind] {
+		if values == nil {
 			return saved, errors.New("Invalid retirement record")
 		}
 		// Validate all paths and ignore any assets reintroduced since then.
 		names, err := retiredAssets(core.SortedKeys(values))
 		if err != nil {
 			return saved, err
+		}
+		// An older binary can remove an adapter without updating this file.
+		if !saved.agents[kind] {
+			continue
 		}
 		for _, name := range names {
 			if saved.pending[kind] == nil {
@@ -539,6 +546,13 @@ func (req installation) rememberRetired(previous profile, retired []string) erro
 			return err
 		}
 		for kind := range previous.agents {
+			target, err := installers.Require(kind)
+			if err != nil {
+				return err
+			}
+			if target.tracks == nil || !target.tracks(name) {
+				continue
+			}
 			if previous.pending[kind] == nil {
 				previous.pending[kind] = map[string]string{}
 			}
@@ -602,7 +616,7 @@ func (req installation) plan(p *plan, kinds []string, previous profile) error {
 	} else {
 		p.remove(pendingPath(req.share))
 	}
-	if !req.remove {
+	if !req.remove || len(previous.agents) == 0 {
 		for _, name := range retired {
 			p.remove(filepath.Join(req.share, name))
 		}

@@ -88,6 +88,43 @@ func TestStopChecksIncludesUntrackedFilesHiddenByGitConfig(t *testing.T) {
 	}
 }
 
+func TestStopChecksRearmAfterFinalRepairOrCleanTree(t *testing.T) {
+	for _, clean := range []bool{false, true} {
+		work := stopChecksRepo(t, `{"mode":"enforce","checks":["test -f ok.txt"],"inputs":[]}`)
+		if err := os.WriteFile(filepath.Join(work, ".git/info/exclude"), []byte("ok.txt\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		event := object{"cwd": work, "session_id": "same"}
+		for range stopChecksRounds {
+			if stopChecks(event) != 2 {
+				t.Fatal("released too soon")
+			}
+		}
+		dep, change := filepath.Join(work, "ok.txt"), filepath.Join(work, "change.txt")
+		if clean {
+			if err := os.Remove(change); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := os.WriteFile(dep, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if stopChecks(event) != 0 {
+			t.Fatal("blocked after resolution")
+		}
+		if !clean {
+			if err := os.Remove(dep); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(change, []byte("new work"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if stopChecks(event) != 2 {
+			t.Fatalf("old failures silenced the next task (clean=%t)", clean)
+		}
+	}
+}
+
 func TestStopChecksAcceptsRepairAtLimit(t *testing.T) {
 	work := stopChecksRepo(t, `{"mode":"enforce","checks":["test -f ok.txt"],"inputs":[]}`)
 	event := object{"cwd": work, "session_id": "same"}

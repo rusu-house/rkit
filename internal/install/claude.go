@@ -154,28 +154,14 @@ func (req installation) retireClaudeFile(files *plan, originals object, dir, nam
 	if err != nil {
 		return err
 	}
-	if digest := core.Digest(current); digest != req.retired[name] && !publishedWorkflow(name, digest) {
-		// Keep both the edited file and any pre-installation backup.
+	if core.Digest(current) != req.retired[name] {
+		// Different adapter versions and local edits are indistinguishable.
+		// Keep the current file and its pre-installation backup in both cases.
+		fmt.Fprintf(os.Stderr, "Kept %s and its baseline: contents differ from the recorded source.\n", relative)
 		return nil
 	}
 	delete(originals, relative)
 	return restoreFile(files, path, before)
-}
-
-// Older installs recorded the original bytes but not the installed version.
-// Updating another adapter may have replaced the shared source. Recognize
-// only the exact public copies from 67b0970, e272fab and c2c05d1 by path.
-func publishedWorkflow(name, digest string) bool {
-	switch name {
-	case "claude/workflows/onboarding.js":
-		return digest == "93b5c846673a4acac386ede19e73357c5868ff2add54aa5c9d75f4ed22a7d115" ||
-			digest == "2b0c51f6c187af83cafa87c7aa0f03fd2a7fe7e1c2badd4c179f75c545008bcc"
-	case "claude/workflows/review-verify.js":
-		return digest == "d91bade29910656b4b55aab4e4cda3bd6ee6d74ebfc9f796b7a2e4316d29aa37" ||
-			digest == "f3a02878bb19e57cf1da2a56b060374cdae48f0b5abec4dc32a7d57624a6733f" ||
-			digest == "87cbed62dbf19fe63f29978ea18486138e145563cb26de7102321211358a7089"
-	}
-	return false
 }
 
 func contains(list []any, item any) bool {
@@ -396,7 +382,13 @@ func mergedRules(key string, from ...object) ([]string, error) {
 var claudeBlock = marks{"<!-- >>> rkit managed block >>> -->", "<!-- <<< rkit managed block <<< -->"}
 
 func init() {
-	installers.Register(agent.Claude, installer{apply: installation.claude, prepare: preparePlugin, block: claudeBlock, learnings: func() string { return defaultLearnings }})
+	installers.Register(agent.Claude, installer{
+		apply: installation.claude, prepare: preparePlugin, block: claudeBlock,
+		learnings: func() string { return defaultLearnings },
+		tracks: func(name string) bool {
+			return strings.HasPrefix(name, "claude/") || strings.HasPrefix(name, "shared/rules/")
+		},
+	})
 	assetRenderers["claude/hooks/hooks.json"] = hookManifest
 }
 

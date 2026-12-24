@@ -232,5 +232,5 @@ const herdrApproval = "macOS で進行役が Herdr に接続するとき（担�
 func tick(path string) string { return "\x60" + path + "\x60" }
 
 func init() {
-	installers.Register(agent.Codex, installer{apply: installation.codex, block: agentsBlock, learnings: func() string { return agent.Lookup(agent.Codex).Learnings("~") }})
+	installers.Register(agent.Codex, installer{apply: installation.codex, tracks: tracksSkill, block: agentsBlock, learnings: func() string { return agent.Lookup(agent.Codex).Learnings("~") }})
 }
