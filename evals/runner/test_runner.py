@@ -117,21 +117,67 @@ class CommandTest(unittest.TestCase):
         import time
         with tempfile.TemporaryDirectory() as tmp:
             done = []
-            run = lambda: done.append(claude.launch(["sh", "-c", "cat >/dev/null; sleep 30"], "", tmp, None, Path(tmp), 60))
+            command = ["sh", "-c", "sleep 30"]
+            prompt = "x" * (1 << 20)
+            run = lambda: done.append(claude.launch(command, prompt, tmp, None, Path(tmp), 60))
             worker = threading.Thread(target=run)
             worker.start()
-            while not claude.RUNNING:
+            deadline = time.monotonic() + 5
+            while worker.is_alive() and not claude.RUNNING and time.monotonic() < deadline:
                 time.sleep(0.05)
             try:
                 claude.stop_all()
                 worker.join(10)
                 self.assertFalse(worker.is_alive())
+                self.assertEqual(len(done), 1)
                 self.assertEqual(claude.RUNNING, set())
-                started = time.monotonic()
-                claude.launch(["sh", "-c", "cat >/dev/null; sleep 30"], "", tmp, None, Path(tmp), 60)
-                self.assertLess(time.monotonic() - started, 10)
+                with mock.patch.object(subprocess, "Popen") as start:
+                    claude.launch(command, prompt, tmp, None, Path(tmp), 60)
+                    start.assert_not_called()
             finally:
                 claude.STOPPED.clear()
+
+    def test_timeout_covers_writing_the_prompt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, _, _, expired = claude.launch(["sh", "-c", "sleep 4"], "x" * (1 << 20), tmp, None, Path(tmp), 0.1)
+            self.assertTrue(expired)
+            self.assertFalse(claude.RUNNING)
+
+    def test_unexpected_broken_pipe_is_not_a_timeout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(BrokenPipeError):
+                claude.launch(["sh", "-c", "exit 1"], "x" * (1 << 20), tmp, None, Path(tmp), 5)
+            self.assertFalse(claude.RUNNING)
+
+    def test_launch_closes_pipes_and_reaps_child(self):
+        real = subprocess.Popen
+        for mode in ("normal", "stop", "error"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                children = []
+
+                def capture(*args, **kwargs):
+                    children.append(real(*args, **kwargs))
+                    return children[-1]
+
+                def check(event):
+                    if mode == "error":
+                        raise ValueError("stop failed")
+                    return mode == "stop"
+
+                cmd = ["sh", "-c", 'cat >/dev/null; echo "{}"' + ("" if mode == "normal" else "; sleep 10")]
+                with mock.patch.object(subprocess, "Popen", side_effect=capture):
+                    if mode == "error":
+                        with self.assertRaisesRegex(ValueError, "stop failed"):
+                            claude.launch(cmd, "hello", tmp, None, Path(tmp), 4, check)
+                    else:
+                        events, stopped, _, expired = claude.launch(cmd, "hello", tmp, None, Path(tmp), 4, check)
+                        self.assertEqual(events, [{}])
+                        self.assertEqual(stopped is not None, mode == "stop")
+                        self.assertFalse(expired)
+                proc, = children
+                self.assertTrue(proc.stdin.closed and proc.stdout.closed)
+                self.assertIsNotNone(proc.returncode)
+                self.assertFalse(claude.RUNNING)
 
     def test_model_prefix(self):
         self.assertEqual(claude.model_prefix("opus"), "claude-opus")
