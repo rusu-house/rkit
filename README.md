@@ -70,6 +70,7 @@ cp -n examples/codex.json rkit.local.json
 | `rkit session` | 未完了の作業を確認する |
 | `rkit session checkpoint` | 作業を引き継ぐときに、確認した事実や判断の根拠を残す |
 | `rkit session continue` | 指定した検査のうち、まだ合格していないものを実行する |
+| `rkit worker plan` | [分担した場合の所要時間](evals/orchestration/planning.md)を見積もる。エージェントは起動しません |
 | `rkit review start` | コミットした変更の独立レビューを依頼する（文書だけの変更は自己確認になる場合があります） |
 | `rkit pr ship` | 検査と独立レビューを実行する。PR は作成しません |
 | `rkit --help` | コマンド一覧を見る |
@@ -139,6 +140,8 @@ rkit worker exec "$dir" --kind pi --role investigator
 </details>
 
 インストール後も指定した設定ファイルを参照します。現在の設定は `rkit config` で確認できます。
+
+別の実行環境に指示を渡すときは、`rkit setup` で出力先を指定して `--mode autonomous` を付けると、無人実行用の指示を書き出せます。権限や判断材料が不足する作業だけを保留し、理由と再開に必要な情報を呼び出し元に返すよう指示します。出力先の指定方法は `rkit setup --help` で確認できます。
 
 <details>
 <summary>プロジェクト共通の検査</summary>

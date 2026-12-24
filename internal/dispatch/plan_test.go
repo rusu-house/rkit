@@ -93,8 +93,15 @@ func TestPlanProperties(t *testing.T) {
 			t.Fatal(m, e)
 		}
 		seen := map[string]bool{}
+		total, handoffs := 0, 0
 		for _, wave := range m["waves"].([]object) {
 			group := append([]string{wave["local"].(string)}, wave["parallel"].([]string)...)
+			wall := all[group[0]].Seconds
+			for _, id := range group[1:] {
+				wall = max(wall, start+all[id].Seconds)
+			}
+			total += wall + merge*(len(group)-1)
+			handoffs += len(group) - 1
 			if len(group) > p.Limit {
 				t.Fatal(group)
 			}
@@ -119,6 +126,67 @@ func TestPlanProperties(t *testing.T) {
 		}
 		if len(seen) != len(all) {
 			t.Fatal("missing work")
+		}
+		if m["estimated_seconds"] != total || m["extra_agents"] != handoffs {
+			t.Fatal("estimate differs from returned schedule", m)
+		}
+	}
+}
+
+func TestWorkerPlanAccountsForLaterWaves(t *testing.T) {
+	cases := []struct {
+		name, input       string
+		seconds, handoffs int
+	}{
+		{"wait for the short prerequisite", `{"startup_seconds":10,"merge_seconds":60,"tasks":[
+			{"id":"schema","seconds":360,"resources":["ui"]},
+			{"id":"report","seconds":870,"resources":["report"]},
+			{"id":"form","seconds":840,"after":["schema"],"resources":["ui"]}]}`, 1290, 1},
+		{"share the same startup delay", `{"startup_seconds":30,"merge_seconds":10,"tasks":[
+			{"id":"a","seconds":40,"resources":[]},{"id":"b","seconds":40,"resources":[]},
+			{"id":"c","seconds":40,"resources":[]}]}`, 90, 2},
+		{"skip a handoff with no benefit", `{"startup_seconds":30,"merge_seconds":10,"tasks":[
+			{"id":"a","seconds":40,"resources":[]},{"id":"b","seconds":40,"resources":[]}]}`, 80, 0},
+		{"fewer handoffs over multiple waves", `{"startup_seconds":10,"merge_seconds":30,"limit":2,"tasks":[
+			{"id":"a","seconds":210,"resources":["report"]},
+			{"id":"b","seconds":330,"resources":["lib/io"],"after":["a"]},
+			{"id":"c","seconds":450,"resources":["test"],"after":["a","b"]},
+			{"id":"d","seconds":270,"resources":["lib/io"],"after":["a"]},
+			{"id":"e","seconds":660,"resources":["lib/io"]}]}`, 1500, 1},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := estimatePlan([]byte(c.input), run.Overhead{})
+			if err != nil || got["estimated_seconds"] != c.seconds || got["extra_agents"] != c.handoffs {
+				t.Fatal(got, err)
+			}
+		})
+	}
+	cycle := `{"startup_seconds":0,"merge_seconds":0,"tasks":[
+		{"id":"a","seconds":1,"after":["b"],"resources":[]},
+		{"id":"b","seconds":1,"after":["a"],"resources":[]}]}`
+	if _, err := estimatePlan([]byte(cycle), run.Overhead{}); err == nil {
+		t.Fatal("accepted cyclic dependencies")
+	}
+}
+
+func TestWorkerPlanSizeBoundary(t *testing.T) {
+	start, merge := 10, 60
+	p := batchEstimate{Startup: &start, Merge: &merge, Limit: 2, Tasks: []workload{
+		{ID: "design", Seconds: 360, Resources: []string{"ui"}},
+		{ID: "report", Seconds: 870, Resources: []string{}},
+		{ID: "form", Seconds: 840, Resources: []string{"ui"}, After: []string{"design"}},
+	}}
+	// The final tasks have unknown resources and must each run alone.
+	for i := 0; i < 10; i++ {
+		p.Tasks = append(p.Tasks, workload{ID: string(rune('a' + i)), Seconds: 1, After: []string{"form"}})
+	}
+	for _, test := range []struct{ size, seconds int }{{12, 1290 + 9}, {13, 1770 + 10}} {
+		q := p
+		q.Tasks = append([]workload(nil), p.Tasks[:test.size]...)
+		waves, seconds, handoffs, err := q.schedule()
+		if err != nil || len(waves) != test.size-1 || seconds != test.seconds || handoffs != 1 {
+			t.Fatal(test.size, waves, seconds, handoffs, err)
 		}
 	}
 }

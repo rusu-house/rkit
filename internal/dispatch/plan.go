@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/bits"
 	"os"
 	"path"
 	"rkit/internal/args"
@@ -163,6 +164,10 @@ func (p *batchEstimate) fillOverhead(measured run.Overhead) object {
 
 func (p batchEstimate) schedule() (waves []object, elapsed, extra int, err error) {
 	slices.SortStableFunc(p.Tasks, func(a, b workload) int { return b.Seconds - a.Seconds })
+	// The exact search visits at most 3^12 pairs of a remaining set and its next wave.
+	if p.Limit > 1 && p.Startup != nil && p.Merge != nil && len(p.Tasks) <= 12 && p.Tasks[len(p.Tasks)-1].Seconds > 0 {
+		return p.bestWaves()
+	}
 	done := map[string]bool{}
 	for len(done) < len(p.Tasks) {
 		group, wall := p.nextWave(done)
@@ -182,6 +187,84 @@ func (p batchEstimate) schedule() (waves []object, elapsed, extra int, err error
 		extra += len(delegated)
 	}
 	return waves, elapsed, extra, nil
+}
+
+// bestWaves compares complete schedules. Waiting for a prerequisite can let
+// two longer tasks share a later wave, avoiding an unnecessary handoff now.
+func (p batchEstimate) bestWaves() ([]object, int, int, error) {
+	ids := map[string]int{}
+	for i, t := range p.Tasks {
+		ids[t.ID] = 1 << i
+	}
+	needs, clashes := make([]int, len(p.Tasks)), make([]int, len(p.Tasks))
+	for i, t := range p.Tasks {
+		for _, dep := range t.After {
+			needs[i] |= ids[dep]
+		}
+		for j, other := range p.Tasks[:i] {
+			if exclusive(t, other) {
+				clashes[i] |= 1 << j
+			}
+		}
+	}
+
+	// Tasks are sorted longest first. Keeping the longest local minimizes
+	// the time of a wave because only the other tasks pay startup time.
+	type wave struct{ seconds, extra, needs int }
+	size := 1 << len(p.Tasks)
+	waves := make([]wave, size)
+	for group := 1; group < size; group++ {
+		i := bits.Len(uint(group)) - 1
+		rest := group ^ (1 << i)
+		t, w := p.Tasks[i], waves[rest]
+		if rest == 0 {
+			w.seconds = t.Seconds
+		} else {
+			if w.seconds == 0 || w.extra+1 >= p.Limit || clashes[i]&rest != 0 {
+				continue
+			}
+			// Each additional worker starts with the same delay, while
+			// handoffs add up. Later additions are no longer than the first.
+			if w.extra == 0 {
+				w.seconds = max(w.seconds, t.Seconds+*p.Startup)
+			}
+			w.seconds += *p.Merge
+			w.extra++
+		}
+		w.needs |= needs[i]
+		waves[group] = w
+	}
+
+	type plan struct{ seconds, extra, first int }
+	best := make([]plan, size)
+	for left := 1; left < size; left++ {
+		for group := left; group != 0; group = (group - 1) & left {
+			w := waves[group]
+			if w.seconds == 0 || w.needs&left != 0 {
+				continue
+			}
+			tail, old := best[left^group], best[left]
+			seconds, extra := w.seconds+tail.seconds, w.extra+tail.extra
+			// Groups are enumerated in descending order. On a full tie
+			// keep the group with the smaller mask.
+			if old.first == 0 || seconds < old.seconds || seconds == old.seconds && extra <= old.extra {
+				best[left] = plan{seconds, extra, group}
+			}
+		}
+		if best[left].first == 0 {
+			return nil, 0, 0, errors.New("Cyclic dependencies")
+		}
+	}
+	var result []object
+	for left := size - 1; left != 0; left ^= best[left].first {
+		names := []string{}
+		for mask := best[left].first; mask != 0; mask &= mask - 1 {
+			names = append(names, p.Tasks[bits.TrailingZeros(uint(mask))].ID)
+		}
+		result = append(result, object{"local": names[0], "parallel": names[1:]})
+	}
+	all := best[size-1]
+	return result, all.seconds, all.extra, nil
 }
 
 // Longest ready task stays local. Every extra seat must pay for itself
