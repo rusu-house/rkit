@@ -65,18 +65,25 @@ def compile_failure(build, cwd, env):
         return False
     if not isinstance(pkg, dict) or pkg.get("ImportPath") != "task":
         return False
-    imports = pkg.get("Imports", [])
+    imports, errors = pkg.get("Imports", []), pkg.get("DepsErrors", [])
+    if (not isinstance(imports, list) or not all(isinstance(i, str) for i in imports)
+            or not isinstance(errors, list)):
+        return False
+    excluded = False
+    for error in errors:
+        if not isinstance(error, dict):
+            return False
+        stack, message = error.get("ImportStack"), error.get("Err")
+        if (not isinstance(stack, list) or not all(isinstance(i, str) for i in stack)
+                or not isinstance(message, str)):
+            return False
+        if (len(stack) >= 2 and stack[0] == "task" and stack[1] in imports
+                and message.startswith("build constraints exclude all Go files")
+                and message in build.stderr.decode(errors="replace")):
+            excluded = True
     # With CGO_ENABLED=0, explicitly importing runtime/cgo can fail only
     # when linking, even when go list reports no dependency errors.
-    if "runtime/cgo" in imports and b"adddynsym: unsupported binary format" in build.stderr:
-        return True
-    for error in pkg.get("DepsErrors", []):
-        stack = error.get("ImportStack", [])
-        if (len(stack) >= 2 and stack[0] == "task" and stack[1] in imports
-                and error["Err"].startswith("build constraints exclude all Go files")
-                and error["Err"].encode() in build.stderr):
-            return True
-    return False
+    return excluded or ("runtime/cgo" in imports and b"adddynsym: unsupported binary format" in build.stderr)
 
 
 def probe_result(manifest, data, test, expected):
