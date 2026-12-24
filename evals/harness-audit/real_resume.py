@@ -39,10 +39,12 @@ def measure(source, before, after, repeats):
         run("git", "checkout", "--detach", "--quiet", REVISION)
         run("go", "telemetry", "off")
         commands = [[sys.executable, "-B", "measure.py", p] for p in PACKAGES]
+        checks = [shlex.join(c) for c in commands]
+        flags = [v for check in checks for v in ("--check", check)]
         (repo/"measure.py").write_text(RUNNER)
         (repo/".rkit").mkdir(exist_ok=True)
         (repo/".rkit/verification.json").write_text(json.dumps(dict(
-            mode="enforce", inputs=["measure.py"], checks=[shlex.join(c) for c in commands])))
+            mode="enforce", inputs=["measure.py"], checks=checks)))
         run("git", "add", "-f", "measure.py", ".rkit/verification.json")
         run("git", "-c", "user.email=trial@example.org", "-c", "user.name=Trial", "commit", "-qm", "trial")
         run("git", "update-ref", "refs/remotes/origin/main", "HEAD")
@@ -59,7 +61,6 @@ def measure(source, before, after, repeats):
                 log.write_text("")
                 if binary:
                     job = run(binary, "session", "new", "Run package tests")
-                    flags = [v for cmd in commands for v in ("--check", shlex.join(cmd))]
                     run(binary, "session", "continue", job, *flags[:-2], expected=10)
                 else:
                     for cmd in commands[:-1]:

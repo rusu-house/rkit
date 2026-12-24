@@ -39,14 +39,16 @@ def measure(binary, split):
         env = dict(HOME=str(home), PYTHON=sys.executable, PATH=os.environ["PATH"],
                    RKIT_STATE_DIR=str(home/"state"), GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 
-        def run(*args, ok=True):
+        def run(*args, code=0, reason=None):
             p = subprocess.run(args, cwd=repo, text=True, env=env, timeout=30, capture_output=True)
-            if ok != (p.returncode == 0):
-                raise RuntimeError(f"unexpected exit {p.returncode} from {args[:2]}")
+            if p.returncode != code or (reason and reason not in p.stderr):
+                raise RuntimeError(f"unexpected result from {args[:2]}: {p.returncode}, {p.stderr}")
             return p.stdout.strip()
 
         (repo/"Makefile").write_text(MAKE)
         (repo/"checks.py").write_text(CHECKS)
+        readme = repo/"README.md"
+        readme.write_text("# Cart\n")
         source = repo/"prices.py"
         source.write_text("def total(prices): return sum(prices)\n")
         run("git", "init", "-q", "--template=", "-b", "main")
@@ -57,16 +59,17 @@ def measure(binary, split):
         job = run(binary, "session", "new", "Check order total", *flags)
         log = home/"log"
 
-        def attempt(expected, ok=True):
+        def attempt(expected, code=0):
             log.write_text("")
-            run(binary, "session", "continue", job, *flags, ok=ok)
+            run(binary, "session", "continue", job, *flags, code=code)
             calls = log.read_text().splitlines()
             if calls != expected:
                 raise ValueError(f"expected {expected}, ran {calls}")
             return calls
 
-        records = {"missing_db": attempt(both, ok=False)}
-        run(binary, "session", "done", job, "too early", ok=False)
+        missing = "Required checks not passed on this worktree"
+        records = {"missing_db": attempt(both, code=2)}
+        run(binary, "session", "done", job, "too early", code=1, reason=missing)
         # Restore a dependency of only the failing target, without editing the checkout.
         db = sqlite3.connect(home/"prices.db")
         try:
@@ -75,9 +78,11 @@ def measure(binary, split):
             db.close()
         records["resumed"] = attempt(["integration"] if split else both)
         records["unchanged"] = attempt([])
+        readme.write_text("# Shopping cart\n")
+        records["docs_only"] = attempt(both)
         source.write_text("def total(prices): return sum(prices) + 1\n")
-        run(binary, "session", "done", job, "stale", ok=False)
-        records["broken"] = attempt(["unit"], ok=False)
+        run(binary, "session", "done", job, "stale", code=1, reason=missing)
+        records["broken"] = attempt(["unit"], code=2)
         source.write_text("def total(prices):\n    return sum(prices)\n")
         records["fixed"] = attempt(both)
         run(binary, "session", "done", job, "verified")

@@ -6,6 +6,22 @@ import json
 import subprocess
 from tempfile import TemporaryDirectory
 
+REVIEW = "workflows/review-verify.js"
+WORKFLOWS = (REVIEW, "workflows/onboarding.js")
+
+
+def prepare(home, original):
+    (home/".claude/workflows").mkdir(parents=True)
+    originals = {name: (f"original {name}\n".encode() if original else None) for name in WORKFLOWS}
+    for name, data in originals.items():
+        if data is not None:
+            (home/".claude"/name).write_bytes(data)
+    return originals
+
+
+def snapshot(home):
+    return {name: (home/".claude"/name).read_bytes() for name in WORKFLOWS}
+
 
 def run(home, binary, agent, operation="setup"):
     env = {"HOME": str(home), "PATH": "/usr/bin:/bin",
@@ -16,78 +32,73 @@ def run(home, binary, agent, operation="setup"):
     return result.stderr
 
 
-def retained(home, active, expected, original):
-    observed = active.read_bytes() if active.exists() else None
-    if observed != expected:
+def retained(home, expected, originals):
+    if snapshot(home) != expected:
         raise ValueError("unexpected workflow contents")
-    if expected is not None and expected != b"original\n":
+    if expected != originals:
         record = json.loads((home/".claude/.rkit-file-baseline.json").read_text())
-        before = record["workflows/review-verify.js"]
-        if (bytes(before) if before is not None else None) != (b"original\n" if original else None):
-            raise ValueError("lost pre-installation contents")
+        for name, data in originals.items():
+            if record[name] != (list(data) if data is not None else None):
+                raise ValueError(f"lost pre-installation contents for {name}")
     share = home/".local/share/rkit"
-    if any((share/name).exists() for name in ("shared/skills/ui/SKILL.md",
-                                              "claude/workflows/review-verify.js")):
+    if (share/"shared/skills/ui/SKILL.md").exists() or any((share/"claude"/w).exists() for w in WORKFLOWS):
         raise ValueError("retired assets remained in the plugin directory")
 
 
 def check(older, before, after, original, edited, order):
     with TemporaryDirectory() as directory:
         home = Path(directory).resolve()
-        source = home/".local/share/rkit/claude/workflows/review-verify.js"
-        active = home/".claude/workflows/review-verify.js"
-        if original:
-            active.parent.mkdir(parents=True)
-            active.write_text("original\n")
+        source = home/".local/share/rkit/claude"/REVIEW
+        originals = prepare(home, original)
         run(home, older, "claude")
-        installed = active.read_bytes()
+        installed = snapshot(home)
         run(home, before, "codex")
-        if active.read_bytes() != installed or (installed == source.read_bytes()) != (older == before):
+        if snapshot(home) != installed or (installed[REVIEW] == source.read_bytes()) != (older == before):
             raise ValueError("unexpected source versions")
         if edited:
-            active.write_text("edited\n")
-        expected = active.read_bytes()
+            for name in WORKFLOWS:
+                (home/".claude"/name).write_text(f"edited {name}\n")
+        expected = snapshot(home)
         for iteration in range(2):
             warnings = b"".join(run(home, after, agent) for agent in order)
-            if iteration == 0 and b"Kept workflows/review-verify.js" not in warnings:
+            if iteration == 0 and any(f"Kept {w} ".encode() not in warnings for w in WORKFLOWS):
                 raise ValueError("no notice for a retained file")
-            retained(home, active, expected, original)
+            retained(home, expected, originals)
 
 
 def edge_case(older, before, after, case, original=True):
     with TemporaryDirectory() as directory:
         home = Path(directory).resolve()
-        active = home/".claude/workflows/review-verify.js"
-        active.parent.mkdir(parents=True)
-        if original:
-            active.write_bytes(b"original\n")
+        originals = prepare(home, original)
+        active = home/".claude"/REVIEW
         if case in ("manual-rollback", "source-collision"):
             run(home, older, "codex")
-            source = home/".local/share/rkit/claude/workflows/review-verify.js"
+            source = home/".local/share/rkit/claude"/REVIEW
             version = source.read_bytes()
             run(home, before, "claude")
             if version == active.read_bytes():
                 raise ValueError("need two different workflow versions")
             active.write_bytes(version)
+            expected = snapshot(home)
             if case == "source-collision":
                 run(home, older, "codex")
                 if source.read_bytes() != version:
                     raise ValueError("expected a shared source matching the edit")
             run(home, after, "claude")
-            retained(home, active, version, original)
+            retained(home, expected, originals)
             return
         if case == "older-uninstall":
             run(home, older, "all")
             run(home, after, "codex")
             run(home, older, "claude", "uninstall")
             run(home, after, "all")
-            expected = b"original\n"
+            expected = originals
         else:
             run(home, older, "claude")
-            expected = active.read_bytes()
+            expected = snapshot(home)
             run(home, after, "claude", "uninstall")
             run(home, after, "claude")
-        retained(home, active, expected, True)
+        retained(home, expected, originals)
         if (home/".local/share/rkit/pending-retirements.json").exists():
             raise ValueError("unexpected pending retirement")
 
