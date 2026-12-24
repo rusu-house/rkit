@@ -102,24 +102,6 @@ func mainIsDefault(cwd string) error {
 	return nil
 }
 
-func (l landing) reviews(base string) ([]review.Review, error) {
-	if review.DocumentsOnly(l.cwd, base, l.head) {
-		return nil, nil
-	}
-	found, miss := review.ExactReviews([]string{l.ledger}, l.cwd, l.head, "origin/main")
-	if len(found) > 0 {
-		slices.Reverse(found)
-		return found, nil
-	}
-	message := fmt.Sprintf("Review incomplete for %s at %s. ", l.branch, core.Clip(l.head, 12))
-	if miss != "" {
-		message += miss + ". "
-	} else if dir, head := review.EarlierReview(l.ledger, l.cwd, l.branch, l.head, "origin/main"); dir != "" {
-		return nil, fmt.Errorf("%s%s reviewed through %s. Run review rereview %s, then finish after all reports arrive.", message, filepath.Base(dir), core.Clip(head, 12), dir)
-	}
-	return nil, errors.New(message + "Run review start.")
-}
-
 func (l landing) attempt(n int, flags []string) (bool, error) {
 	if _, err := landGit(l.cwd, "fetch", "--quiet", "origin", "main"); err != nil {
 		return false, err
@@ -138,7 +120,7 @@ func (l landing) attempt(n int, flags []string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	reviews, err := l.reviews(base)
+	reviews, err := review.Finished(l.ledger, l.cwd, l.branch, l.head, base, "origin/main")
 	if err != nil {
 		return false, err
 	}
