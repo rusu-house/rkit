@@ -15,7 +15,8 @@ GROUPS = ("tiny", "independent", "mixed", "shared", "critical", "chain")
 def inputs(seed, count):
     rng = random.Random(seed)
     for group in GROUPS:
-        for _ in range(count):
+        accepted = 0
+        while accepted < count:
             size = rng.randint(3, 8)
             costs = [rng.randrange(1, 11)*5 if group == "tiny" else rng.randrange(1, 31)*30
                      for _ in range(size)]
@@ -32,6 +33,11 @@ def inputs(seed, count):
                 if group in ("mixed", "shared"):
                     task["resources"] = [rng.choice(["lib", "lib/io", "lib/log", "report", "ui", "test"])]
                 tasks.append(task)
+            if group in ("mixed", "critical") and not any(t.get("after") for t in tasks):
+                continue
+            if group in ("mixed", "shared") and compatible(tasks):
+                continue
+            accepted += 1
             yield group, dict(tasks=tasks, limit=limit, startup_seconds=start, merge_seconds=merge)
 
 

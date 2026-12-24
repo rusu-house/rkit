@@ -246,7 +246,7 @@ func (p batchEstimate) bestWaves() ([]object, int, int, error) {
 			tail, old := best[left^group], best[left]
 			seconds, extra := w.seconds+tail.seconds, w.extra+tail.extra
 			// Groups are enumerated in descending order. On a full tie
-			// use the lower mask so equal local tasks keep their input order.
+			// keep the group with the smaller mask.
 			if old.first == 0 || seconds < old.seconds || seconds == old.seconds && extra <= old.extra {
 				best[left] = plan{seconds, extra, group}
 			}
