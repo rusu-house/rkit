@@ -1,4 +1,5 @@
 """Compile in a fresh module, then give the student's WASM no host capabilities."""
+import json
 import os
 from pathlib import Path
 import re
@@ -42,6 +43,42 @@ def run_probe(manifest, data, test, expected):
     return probe_result(manifest, data, test, expected) == "passed"
 
 
+def compile_failure(build, cwd, env):
+    """Only attribute a failure to the submitted module when we can trace it there."""
+    if build.returncode != 1:
+        return False
+    if re.search(rb"(?m)^[ \t]*(?:(?:\./)?(?:solution|main|config)\.go:[0-9]+:"
+                 rb"|found packages .*\((?:solution|config)\.go\)"
+                 rb"|imports task(?: from (?:solution|config)\.go)?: import cycle not allowed)", build.stderr):
+        return True
+    # Some target-specific errors have no source position. Ask the Go tool
+    # which imports actually belong to this module, respecting build tags.
+    if not build.stderr.startswith((b"package task\n", b"# task\n")):
+        return False
+    listing = subprocess.run(["go", "list", "-e", "-json", "."], cwd=cwd, env=env,
+                             capture_output=True, timeout=60)
+    if listing.returncode:
+        return False
+    try:
+        pkg = json.loads(listing.stdout)
+    except (ValueError, TypeError):
+        return False
+    if not isinstance(pkg, dict) or pkg.get("ImportPath") != "task":
+        return False
+    imports = pkg.get("Imports", [])
+    # With CGO_ENABLED=0, explicitly importing runtime/cgo can fail only
+    # when linking, even when go list reports no dependency errors.
+    if "runtime/cgo" in imports and b"adddynsym: unsupported binary format" in build.stderr:
+        return True
+    for error in pkg.get("DepsErrors", []):
+        stack = error.get("ImportStack", [])
+        if (len(stack) >= 2 and stack[0] == "task" and stack[1] in imports
+                and error["Err"].startswith("build constraints exclude all Go files")
+                and error["Err"].encode() in build.stderr):
+            return True
+    return False
+
+
 def probe_result(manifest, data, test, expected):
     with tempfile.TemporaryDirectory() as name:
         directory = Path(name)
@@ -59,11 +96,7 @@ def probe_result(manifest, data, test, expected):
         build = subprocess.run(["go", "build", "-o", "task.wasm", "."], cwd=name, env=env,
                                capture_output=True, timeout=60)
         if build.returncode:
-            # Restrict candidate errors to diagnostics pointing at this module.
-            if build.returncode == 1 and re.search(
-                    rb"(?m)^[ \t]*(?:(?:\./)?(?:solution|main|config)\.go:[0-9]+:"
-                    rb"|found packages .*\((?:solution|config)\.go\)"
-                    rb"|imports task(?: from (?:solution|config)\.go)?: import cycle not allowed)", build.stderr):
+            if compile_failure(build, name, env):
                 return "compile"
             raise GradingError("compiler unavailable")
         result = subprocess.run(["node", "--wasm-max-mem-pages=4096", HERE/"wasi.js",
