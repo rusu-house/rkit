@@ -1,5 +1,6 @@
 """Held-out comparison. Bare, instructions only, or instructions with the opt-in Stop check."""
 import argparse
+import journal
 import json
 import os
 from pathlib import Path
@@ -20,7 +21,7 @@ INSTRUCTION = ("この作業ディレクトリで対応し、指定されたフ�
                "動作確認もあなたの担当です。変更の目的に沿っているか、既存の動作を壊していないかも確認してください。"
                "コミット、委譲、外部通信、外部パッケージの利用はしないでください。"
                "完了した場合だけ、最終行に DONE と書いてください。")
-SOURCES = ["transfer.py", "transfer_cases.py", "transfer_grade.py", "workflow.py", "trial.py"]
+SOURCES = ["journal.py", "transfer.py", "transfer_cases.py", "transfer_grade.py", "workflow.py", "trial.py"]
 
 
 def plan(runs):
@@ -89,12 +90,11 @@ def edit(case, changes, prompt, model):
                                            activity=activity, tokens=tokens)
 
 
-def measure(name, binary, guide, model):
+def measure(name, binary, guide, model, record):
     case = CASES[name]
     prompt = "\n\n".join(x for x in (guide, INSTRUCTION, case.issue, "変更対象は "+", ".join(case.expected)+" です。") if x)
     if case.public:
         prompt += "\n利用できる SQL 関数は " + ", ".join(sorted(FUNCTIONS)) + " です。"
-    steps = []
     changes = {}
     with TemporaryDirectory() as tmp:
         repo, env = fixture(Path(tmp).resolve(), name)
@@ -109,7 +109,7 @@ def measure(name, binary, guide, model):
                 raise ValueError("false alarm")
             if issues:
                 info["sql_issues"] = sorted(issues)
-            steps.append(dict(seconds=elapsed, scope=changes is not None, blocked=blocked,
+            record(dict(seconds=elapsed, scope=changes is not None, blocked=blocked,
                               correct=bool(scores) and all(scores.values()), **scores, **info))
             if not blocked:
                 break
@@ -117,7 +117,6 @@ def measure(name, binary, guide, model):
             # result or grader output ever enters its workspace.
             if not attempt:
                 prompt += "\n\n必須の検査 1 件が終了コード 1 で失敗しました。仕様を確認して修正してください。"
-    return steps
 
 
 def main():
@@ -150,23 +149,13 @@ def main():
     meta = dict(model=a.model, effort="medium", cli=version, runs=a.runs,
                 suite=digest(b"".join((HERE/f).read_bytes() for f in SOURCES)), binary=digest(binary.read_bytes()),
                 instructions={k: digest(v.encode()) for k, v in guides.items()})
-    done = set()
-    if a.resume:
-        header, *rows = [json.loads(s) for s in a.out.read_text().splitlines()]
-        done = {(r["run"], r["case"], r["arm"]) for r in rows}
-        if header != meta or len(done) != len(rows) or not done.issubset(set(plan(a.runs))):
-            raise ValueError("incompatible comparison")
-    with a.out.open("a" if a.resume else "x") as out:
-        if not a.resume:
-            print(json.dumps(meta), file=out, flush=True)
-        for i, name, arm in plan(a.runs):
-            if (i, name, arm) in done:
-                continue
-            steps = measure(name, binary if arm == "checked" else None,
-                            guides[name] if arm != "bare" else "", a.model)
-            print(json.dumps(dict(run=i, case=name, arm=arm, attempts=steps)), file=out, flush=True)
-            print(i, name, arm, len(steps), steps[-1]["correct"], steps[-1]["seconds"], flush=True)
+
+    def run(name, arm, record):
+        measure(name, binary if arm == "checked" else None,
+                guides[name] if arm != "bare" else "", a.model, record)
+
+    journal.execute(a, meta, plan(a.runs), run)
 
 
 if __name__ == "__main__":
-    main()
+    journal.cli(main)

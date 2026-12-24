@@ -52,6 +52,10 @@ def invoke(repo, env, prompt, model, mode):
     return answer.strip().splitlines()[-1:] == ["DONE"], tokens
 
 
+class ModelFailure(subprocess.SubprocessError):
+    """Keep the failure class without retaining process arguments or output."""
+
+
 def message(repo, env, prompt, model, mode, *, read_only=False, activity=None):
     full = mode == "full"
     # Same filesystem and network policy in all arms, including Bare.
@@ -79,7 +83,14 @@ def message(repo, env, prompt, model, mode, *, read_only=False, activity=None):
                      "--enable", "skip_host_skill_discovery", "-c", "project_doc_max_bytes=0"])
     for value in settings:
         args.extend(["-c", value])
-    result = command([*args, "-"], repo, env, prompt=prompt, timeout=180)
+    try:
+        result = command([*args, "-"], repo, env, prompt=prompt, timeout=180)
+    except (OSError, subprocess.SubprocessError, UnicodeError) as exc:
+        reason = type(exc).__name__
+    else:
+        reason = None
+    if reason:
+        raise ModelFailure(reason)
     events = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
     if not events or events[-1]["type"] != "turn.completed":
         raise ValueError("missing completion")

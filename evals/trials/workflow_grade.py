@@ -26,8 +26,8 @@ def submission(repo, case):
     return out
 
 
-def probe(files, expressions):
-    program = 'package main\nimport "fmt"\nfunc main(){\n'
+def probe(files, expressions, contract=""):
+    program = 'package main\nimport "fmt"\n' + contract + '\nfunc main(){\n'
     program += "\n".join('fmt.Print((' + expr + '))' for expr in expressions) + "\n}\n"
     return probe_result(files, files["solution.go"], program.encode(), b"true"*len(expressions))
 
@@ -36,7 +36,7 @@ def failures(files, case, group):
     probes = [(label, expr) for kind, label, expr in case.probes if kind == group]
     if not probes:
         raise ValueError("empty test group")
-    result = probe(files, [expr for _, expr in probes])
+    result = probe(files, [expr for _, expr in probes], case.contract)
     if result == "passed":
         return []
     if result == "compile":

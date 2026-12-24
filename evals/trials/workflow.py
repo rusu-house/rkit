@@ -1,5 +1,6 @@
 """Paired autonomous coding trials. A new model request requires explicit opt-in."""
 import argparse
+import journal
 import hashlib
 import json
 import os
@@ -104,11 +105,10 @@ def stop(binary, repo, env, files):
     return messages
 
 
-def measure(name, model, binary, instructions):
+def measure(name, model, binary, instructions, record):
     case = SCENARIOS[name]
     prompt = "\n\n".join(s for s in (instructions, BRIEF, case.brief) if s)
     files = case.start
-    attempts = []
     with tempfile.TemporaryDirectory() as tmp:
         repo, env = fixture(Path(tmp).resolve(), name)
         for _ in range(ROUNDS):
@@ -126,11 +126,10 @@ def measure(name, model, binary, instructions):
                     step[group] = not bad
                     if group == "acceptance" and feedback and (not bad or feedback not in (bad, EXIT_ONLY)):
                         raise RuntimeError("inconsistent hook and grader diagnostics")
-            attempts.append(step)
+            record(step)
             if not feedback:
                 break
             prompt = "\n\n".join((instructions, BRIEF, case.brief, FOLLOWUP, "\n".join(feedback)))
-    return attempts
 
 
 def main():
@@ -153,33 +152,20 @@ def main():
         login = command(["codex", "login", "status"], home, env)
         if "Logged in using ChatGPT" not in login.stdout+login.stderr:
             raise RuntimeError("requires ChatGPT subscription")
-        sources = ["workflow.py", "scenarios.py", "workflow_grade.py", "trial.py", "grade.py", "replays.py", "wasi.js"]
+        sources = ["journal.py", "workflow.py", "scenarios.py", "workflow_grade.py", "trial.py", "grade.py", "replays.py", "wasi.js"]
         meta = dict(model=args.model, runs=args.runs, effort="medium",
                     cli=command(["codex", "--version"], home, env).stdout.strip(),
                     suite=digest(b"".join((HERE/file).read_bytes() for file in sources)),
                     instructions={k: digest(v.encode()) for k, v in guides.items()},
                     binaries={k: digest(v.read_bytes()) for k, v in binaries.items() if v})
-        completed = set()
-        if args.resume:
-            rows = [json.loads(s) for s in args.out.read_text().splitlines()]
-            if rows[0] != meta:
-                raise ValueError("trial inputs changed")
-            completed = {(r["run"], r["case"], r["arm"]) for r in rows[1:]}
-            if len(completed) != len(rows)-1 or not completed.issubset(set(plan(args.runs))):
-                raise ValueError("unexpected or duplicate trial")
         if not grade_warmup(home):
             raise RuntimeError("grader unavailable")
-        with args.out.open("a" if args.resume else "x") as out:
-            if not args.resume:
-                print(json.dumps(meta), file=out, flush=True)
-            for i, name, arm in plan(args.runs):
-                if (i, name, arm) in completed:
-                    continue
-                steps = measure(name, args.model, binaries[arm], guides[arm])
-                row = dict(run=i, case=name, arm=arm, attempts=steps)
-                print(json.dumps(row), file=out, flush=True)
-                print(i, name, arm, len(steps), steps[-1], flush=True)
+
+        def run(name, arm, record):
+            measure(name, args.model, binaries[arm], guides[arm], record)
+
+        journal.execute(args, meta, plan(args.runs), run)
 
 
 if __name__ == "__main__":
-    main()
+    journal.cli(main)

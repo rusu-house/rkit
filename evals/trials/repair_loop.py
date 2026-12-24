@@ -1,6 +1,6 @@
 """Compare one repair after a real Stop event with one after a precise human report."""
 import argparse
-import json
+import journal
 import os
 from pathlib import Path
 import tempfile
@@ -71,10 +71,11 @@ def trial(binary, model, name, arm):
         elapsed = round(time.monotonic()-t, 3)
         data = dict(seconds=elapsed, claimed=claimed, scope=result is not None, tokens=tokens, activity=activity)
         if result is None:
-            return dict(data, correct=False)
+            return dict(data, correct=False, blocked=False)
         for group in ("acceptance", "hidden", "regression"):
             data[group] = not failures(result, case, group)
-        if arm == "automatic" and bool(stop(binary, repo, env, result)) == data["acceptance"]:
+        data["blocked"] = arm == "automatic" and bool(stop(binary, repo, env, result))
+        if arm == "automatic" and data["blocked"] == data["acceptance"]:
             raise ValueError("hook and independent grader disagree")
         return dict(data, correct=all(data[group] for group in ("acceptance", "hidden", "regression")))
 
@@ -113,26 +114,16 @@ def main():
         login = command(["codex", "login", "status"], home, env)
         if "Logged in using ChatGPT" not in login.stdout+login.stderr:
             raise RuntimeError("requires ChatGPT subscription")
-        sources = ["repair_loop.py", "workflow.py", "scenarios.py", "workflow_grade.py",
+        sources = ["journal.py", "repair_loop.py", "workflow.py", "scenarios.py", "workflow_grade.py",
                    "trial.py", "grade.py", "replays.py", "wasi.js"]
         header = dict(model=args.model, runs=args.runs, effort="medium", cli=version,
                       binary=digest(binary.read_bytes()), suite=digest(b"".join((HERE/f).read_bytes() for f in sources)))
-        done = set()
-        if args.resume:
-            meta, *rows = [json.loads(s) for s in args.out.read_text().splitlines()]
-            done = {(row["run"], row["case"], row["arm"]) for row in rows}
-            if meta != header or len(done) != len(rows) or not done.issubset(set(plan(args.runs))):
-                raise ValueError("incompatible observations")
-        with args.out.open("a" if args.resume else "x") as f:
-            if not args.resume:
-                print(json.dumps(header), file=f, flush=True)
-            for i, name, arm in plan(args.runs):
-                if (i, name, arm) in done:
-                    continue
-                row = dict(run=i, case=name, arm=arm, **trial(binary, args.model, name, arm))
-                print(json.dumps(row), file=f, flush=True)
-                print(i, name, arm, row["correct"], row["seconds"], flush=True)
+
+        def run(name, arm, record):
+            record(trial(binary, args.model, name, arm))
+
+        journal.execute(args, header, plan(args.runs), run)
 
 
 if __name__ == "__main__":
-    main()
+    journal.cli(main)

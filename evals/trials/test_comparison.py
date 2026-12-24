@@ -15,7 +15,8 @@ def result():
 class Comparison(TestCase):
     def setUp(self):
         self.meta = dict(runs=1, model="fixture", cli="test", effort="medium", binary="a"*64, suite="b"*64)
-        self.repairs = [dict(run=i, case=c, arm=a, acceptance=True, regression=True, hidden=True, **result())
+        self.repairs = [dict(run=i, case=c, arm=a, attempts=[
+                            dict(blocked=False, acceptance=True, regression=True, hidden=True, **result())])
                         for i, c, a in repair_plan(1)]
         self.field = []
         for i, name, arm in field_plan(1):
@@ -26,8 +27,8 @@ class Comparison(TestCase):
 
     def test_repair_counts_and_pairs(self):
         rows = self.repairs
-        rows[0].update(seconds=4, hidden=False, correct=False)
-        rows[2].update(seconds=3, tokens=None, regression=False, correct=False)
+        rows[0]["attempts"][0].update(seconds=4, hidden=False, correct=False)
+        rows[2]["attempts"][0].update(seconds=3, tokens=None, regression=False, correct=False)
         out = comparison.report("repair", self.meta, rows[::-1])["all"]
         diff = out["automatic_vs_manual"]
         self.assertEqual((diff["gained"], diff["lost"], diff["unchanged"]), (1, 1, 4))
@@ -36,6 +37,16 @@ class Comparison(TestCase):
         self.assertEqual(out["manual"]["commands"], 12)
         self.assertEqual(out["automatic"]["false_done"], 1)
         self.assertEqual(out, comparison.report("repair", self.meta, rows)["all"])
+
+    def test_rejected_done_is_not_delivered(self):
+        rows = self.repairs
+        item = next(r["attempts"][0] for r in rows if r["arm"] == "automatic")
+        item.update(acceptance=False, correct=False, blocked=True)
+        group = comparison.report("repair", self.meta, rows)["all"]["automatic"]
+        self.assertEqual((group["stopped"], group["claimed"], group["false_done"]), (1, 5, 0))
+        item["blocked"] = False
+        with self.assertRaises(ValueError):
+            comparison.report("repair", self.meta, rows)
 
     def test_document_and_sql_retry(self):
         meta = dict(self.meta, instructions=dict.fromkeys(CASES, "c"*64))
@@ -69,7 +80,11 @@ class Comparison(TestCase):
         for edited in (self.repairs[:-1], self.repairs[:-1]+self.repairs[:1]):
             with self.assertRaises(ValueError):
                 comparison.index("repair", self.meta, edited)
-        for bad in (dict(correct=False), dict(run=True), dict(tokens=-1),
+        with self.assertRaises(ValueError):
+            comparison.index("repair", self.meta, [dict(self.repairs[0], run=True)]+self.repairs[1:])
+        for bad in (dict(correct=False), dict(tokens=-1),
                     dict(activity={"nonzero": 7, "commands": 1}), dict(claimed=1)):
+            changed = deepcopy(self.repairs)
+            changed[0]["attempts"][0].update(bad)
             with self.assertRaises(ValueError):
-                comparison.index("repair", self.meta, [dict(self.repairs[0], **bad)]+self.repairs[1:])
+                comparison.index("repair", self.meta, changed)

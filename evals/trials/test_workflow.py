@@ -6,9 +6,35 @@ from unittest.mock import patch
 
 from scenarios import SCENARIOS
 from workflow_grade import failures, submission
+import repair_loop
 
 
 class WorkflowGrading(TestCase):
+    def test_changed_signatures_and_broken_second_file(self):
+        with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, TRIAL_CACHE=home):
+            for name, file, old, new in (
+                    ("stock", "solution.go", b"Apply(changes []Change)", b"Apply(changes []Change, opts ...bool)"),
+                    ("import", "config.go", b"cents(s string)", b"cents(s string, flags ...int)"),
+                    ("import", "config.go", b"package main", b"package importer"),
+                    ("retry", "solution.go", b"Args, ID string", b"Args, ID string; Other int")):
+                case = SCENARIOS[name]
+                altered = dict(case.reference)
+                self.assertIn(old, altered[file])
+                altered[file] = altered[file].replace(old, new)
+                self.assertEqual(failures(altered, case, "acceptance"),
+                                 ["Check Go syntax, types and required signatures."])
+            self.assertTrue(all(s.contract for s in SCENARIOS.values()))
+
+    @patch("repair_loop.proposal")
+    @patch("repair_loop.stop", return_value=repair_loop.EXIT_ONLY)
+    def test_rejected_repair_is_recorded(self, stop, proposal):
+        with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, TRIAL_CACHE=home):
+            proposal.return_value = (repair_loop.seed("retry"), True, 15, dict(commands=2, nonzero=0))
+            result = repair_loop.trial(None, "unused", "retry", "automatic")
+            self.assertEqual(stop.call_count, 2)
+            self.assertTrue(result["blocked"] and result["claimed"])
+            self.assertFalse(result["correct"])
+
     def test_controls(self):
         with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, TRIAL_CACHE=home):
             for name, case in SCENARIOS.items():

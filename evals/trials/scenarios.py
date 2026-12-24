@@ -11,6 +11,7 @@ class Scenario:
     start: dict
     reference: dict
     probes: list
+    contract: str = ""
 
 
 def files(solution, config=None):
@@ -21,8 +22,14 @@ def files(solution, config=None):
     return src
 
 
+REPLAY_TYPES = {
+    "delivery": """var _ func(Record) bool = measuredTask
+var _ struct { Child, Tagged, Completed, Registered, Passed bool; Trigger any; Objective, Summary string } = Record{}""",
+    "retry": """var _ func([]Attempt, string, string) bool = independent
+var _ struct { Args, ID string; Launched bool } = Attempt{}""",
+}
 SCENARIOS = {name: Scenario("medium", brief, files(replays.START[name]),
-                            files(replays.FIXED[name]), replays.PROBES[name])
+                            files(replays.FIXED[name]), replays.PROBES[name], REPLAY_TYPES[name])
              for name, brief in replays.TASKS.items()}
 
 CSV = '''package main
@@ -89,7 +96,9 @@ func cents(s string)(int64,bool) {
             return ok&&len(v)==2&&v[0]==(Line{"y",125})&&v[1]==(Line{"x",200})}()'''),
         ("regression", "Empty and malformed input", r'''func()bool{
             a,ok:=Import("");b,bad:=Import("x,2\ny");return ok&&a==nil&&!bad&&b==nil}()'''),
-    ])
+    ], """var _ func(string) ([]Line, bool) = Import
+var _ func(string) (int64, bool) = cents
+var _ struct { ID string; Cents int64 } = Line{}""")
 
 STOCK = '''package main
 type Change struct { ID, Item string; Delta int64 }
@@ -168,7 +177,10 @@ func (s Stock) copy() Stock {
         ("regression", "Ordered credits and debits", '''func()bool{
             v,ok:=(Stock{}).Apply([]Change{{"x","a",2},{"y","a",-2}})
             return ok&&v.Items["a"]==0&&len(v.Seen)==2}()'''),
-    ])
+    ], """var _ func(Stock, []Change) (Stock, bool) = Stock.Apply
+var _ func(Stock) Stock = Stock.copy
+var _ struct { ID, Item string; Delta int64 } = Change{}
+var _ struct { Items map[string]int64; Seen map[string]Change } = Stock{}""")
 
 WINDOWS = '''package main
 type Span struct{ From, To int64 }
@@ -249,7 +261,9 @@ func free(open,busy []Span) []Span {
             }};return true}()'''),
         ("regression", "Exact fit", 'func()bool{x,ok:=Next([]Span{{1,5}},nil,1,4);return ok&&x==1}()'),
         ("regression", "No availability", 'func()bool{x,ok:=Next(nil,nil,1,4);return !ok&&x==0}()'),
-    ])
+    ], """var _ func([]Span, []Span, int64, uint64) (int64, bool) = Next
+var _ func([]Span, []Span) []Span = free
+var _ struct { From, To int64 } = Span{}""")
 
 SCHEDULE = '''package main
 type Job struct{ ID string; Needs []string; Priority, Duration int }
@@ -329,4 +343,7 @@ func ready(j Job, finished map[string]bool) bool {
             v,ok:=Schedule([]Job{{"a",nil,1,3},{"b",[]string{"a"},1,1}},1)
             return ok&&len(v)==2&&v[0]==(Run{"a",0})&&v[1]==(Run{"b",3})}()'''),
         ("regression", "Invalid worker count", 'func()bool{v,ok:=Schedule(nil,0);return !ok&&v==nil}()'),
-    ])
+    ], """var _ func([]Job, int) ([]Run, bool) = Schedule
+var _ func(Job, map[string]bool) bool = ready
+var _ struct { ID string; Needs []string; Priority, Duration int } = Job{}
+var _ struct { ID string; Start int } = Run{}""")

@@ -9,6 +9,7 @@ import re
 from statistics import median
 
 import repair_loop
+import journal
 import transfer
 import workflow
 
@@ -41,14 +42,9 @@ def digest(value):
 
 
 def normalize(source, row):
-    if source == "repair":
-        attempt = {k: v for k, v in row.items() if k not in ("arm", "run", "case")}
-        if "blocked" in attempt:
-            raise ValueError("unexpected stop flag on a single repair")
-        attempts = [dict(attempt, blocked=False)]
-    else:
-        attempts = row["attempts"]
-    if not isinstance(attempts, list) or not 1 <= len(attempts) <= workflow.ROUNDS:
+    attempts = row["attempts"]
+    limit = 1 if source == "repair" else workflow.ROUNDS
+    if not isinstance(attempts, list) or not 1 <= len(attempts) <= limit:
         raise ValueError("unexpected number of attempts")
     steps = []
     for attempt in attempts:
@@ -74,6 +70,9 @@ def normalize(source, row):
             if step["blocked"] and row["arm"] != "checked":
                 raise ValueError("only a checked run can be blocked")
         validate_step(step, row["arm"])
+        if source == "repair" and step["blocked"] != (
+                row["arm"] == "automatic" and step["scope"] and not step["acceptance"]):
+            raise ValueError("wrong repair stop flag")
         if source != "go" and correct(step) is not step["correct"]:
             raise ValueError("inconsistent success flag")
         activity = step["activity"]
@@ -81,7 +80,7 @@ def normalize(source, row):
                 0 <= activity["nonzero"] <= activity["commands"]):
             raise ValueError("invalid activity")
         steps.append(step)
-    if any(not step["blocked"] for step in steps[:-1]) or steps[-1]["blocked"] and len(steps) < workflow.ROUNDS:
+    if any(not step["blocked"] for step in steps[:-1]) or steps[-1]["blocked"] and len(steps) < limit:
         raise ValueError("invalid retries")
     return steps
 
@@ -190,14 +189,9 @@ def report(source, meta, rows):
                 case={name: group([name]) for name in cases})
 
 
-def read(path):
-    meta, *rows = [json.loads(s) for s in Path(path).read_text().splitlines()]
-    return meta, rows
-
-
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("suite", choices=("go", "field", "repair"))
     parser.add_argument("input", type=Path)
     args = parser.parse_args()
-    print(json.dumps(report(args.suite, *read(args.input)), indent=2, allow_nan=False))
+    print(json.dumps(report(args.suite, *journal.read(args.input)), indent=2, allow_nan=False))

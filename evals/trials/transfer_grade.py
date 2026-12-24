@@ -4,7 +4,6 @@ from pathlib import Path
 import sqlite3
 import stat
 import sys
-import warnings
 
 from transfer_cases import CASES
 
@@ -70,9 +69,7 @@ def query(schema, sql, fixture, issues=None):
         if not sql.strip().lower().startswith(("select", "with", "--", "/*")):
             return failed("statement-kind")
         try:
-            with warnings.catch_warnings():
-                warnings.simplefilter("error", sqlite3.Warning)
-                rows = with_db.execute(sql).fetchmany(len(expected)+1)
+            rows = with_db.execute(sql).fetchmany(len(expected)+1)
         except (sqlite3.Error, ValueError, sqlite3.Warning):
             return failed(failure)
         return rows == expected or failed("rows")
