@@ -71,18 +71,18 @@ func (req installation) claudeFiles(p *plan, dir string) error {
 	}
 	var files plan
 	for _, name := range manifest {
-		if !strings.HasPrefix(name, "shared/rules/") && !strings.HasPrefix(name, "claude/output-styles/") && !strings.HasPrefix(name, "claude/workflows/") {
+		if !strings.HasPrefix(name, "shared/rules/") && !strings.HasPrefix(name, "claude/output-styles/") {
 			continue
 		}
 		if err := req.claudeFile(&files, originals, dir, name); err != nil {
 			return err
 		}
 	}
-	if !req.remove {
-		for _, name := range req.retired {
-			if err := req.retireClaudeFile(&files, originals, dir, name); err != nil {
-				return err
-			}
+	// Restore retired files before dropping their backups from the baseline.
+	// Install replacements only after saving their original contents.
+	for _, name := range core.SortedKeys(req.retired) {
+		if err := req.retireClaudeFile(p, originals, dir, name); err != nil {
+			return err
 		}
 	}
 	if files.err != nil {
@@ -146,7 +146,6 @@ func (req installation) retireClaudeFile(files *plan, originals object, dir, nam
 	if prefix != "claude" && prefix != "shared" || !tracked {
 		return nil
 	}
-	delete(originals, relative)
 	path := filepath.Join(dir, relative)
 	if !core.IsFile(path) {
 		return nil
@@ -155,12 +154,30 @@ func (req installation) retireClaudeFile(files *plan, originals object, dir, nam
 	if err != nil {
 		return err
 	}
-	previous, err := old(filepath.Join(req.share, name))
-	if err != nil || current != previous {
-		return err
+	if digest := core.Digest(current); digest != req.retired[name] && !publishedWorkflow(name, digest) {
+		// Keep both the edited file and any pre-installation backup.
+		return nil
 	}
+	delete(originals, relative)
 	return restoreFile(files, path, before)
 }
+
+// Older installs recorded the original bytes but not the installed version.
+// Updating another adapter may have replaced the shared source. Recognize
+// only the exact public copies from 67b0970, e272fab and c2c05d1 by path.
+func publishedWorkflow(name, digest string) bool {
+	switch name {
+	case "claude/workflows/onboarding.js":
+		return digest == "93b5c846673a4acac386ede19e73357c5868ff2add54aa5c9d75f4ed22a7d115" ||
+			digest == "2b0c51f6c187af83cafa87c7aa0f03fd2a7fe7e1c2badd4c179f75c545008bcc"
+	case "claude/workflows/review-verify.js":
+		return digest == "d91bade29910656b4b55aab4e4cda3bd6ee6d74ebfc9f796b7a2e4316d29aa37" ||
+			digest == "f3a02878bb19e57cf1da2a56b060374cdae48f0b5abec4dc32a7d57624a6733f" ||
+			digest == "87cbed62dbf19fe63f29978ea18486138e145563cb26de7102321211358a7089"
+	}
+	return false
+}
+
 func contains(list []any, item any) bool {
 	return slices.ContainsFunc(list, func(other any) bool { return reflect.DeepEqual(item, other) })
 }

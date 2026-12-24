@@ -237,3 +237,80 @@ func TestPluginStopHoldsCoordinatorWithPendingRun(t *testing.T) {
 		t.Fatalf("second stop: %+v", got)
 	}
 }
+
+func TestCoordinatorStopChecks(t *testing.T) {
+	for _, handler := range []string{"codex-hook", "stop-run-guard"} {
+		t.Run(handler, func(t *testing.T) {
+			t.Parallel()
+			dir := repo(t)
+			event, err := json.Marshal(sampleEvent("Stop", "", dir))
+			if err != nil {
+				t.Fatal(err)
+			}
+			state := t.TempDir()
+			testkit.Setenv(t, "RKIT_STATE_DIR", state)
+			testkit.Setenv(t, "COUNTER", filepath.Join(state, "counter"))
+			if err := os.Mkdir(filepath.Join(dir, ".rkit"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			write := func(name, text string) {
+				t.Helper()
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write(".rkit/verification.json", `{"mode":"enforce","checks":["true","sh check PRIVATE_ARG"],"inputs":["check"]}`)
+			write("check", "echo run >> \"$COUNTER\"\ngrep -q fixed source && exit 0\ncat diagnostic\necho 'password=example-only'\necho 'wrong result' >&2\nexit 7\n")
+			for _, args := range [][]string{{"add", "."}, {"-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "checks"}, {"update-ref", "refs/remotes/origin/main", "HEAD"}} {
+				if _, err := git(dir, args...); err != nil {
+					t.Fatal(err)
+				}
+			}
+			stop := func(code int) string {
+				t.Helper()
+				got := invoke(t, dir, rkitBinary, string(event), handler)
+				if got.code != code {
+					t.Fatalf("expected %d, got %+v", code, got)
+				}
+				return got.stderr
+			}
+			write("source", "broken")
+			write("diagnostic", "password:\nvalue-only\n"+strings.Repeat("line\n", 57))
+			stop(0) // shadow by default
+			testkit.Setenv(t, "RKIT_STOP_CHECKS", "on")
+			testkit.Setenv(t, "RKIT_ROLE", "implementer")
+			stop(0) // a native worker has no run directory
+			testkit.Setenv(t, "RKIT_ROLE", "")
+			// None of the original command arguments, stdout or stderr may
+			// appear in the hook response, including across chunk boundaries.
+			failure := func() {
+				t.Helper()
+				msg := stop(2)
+				if !strings.Contains(msg, "exit 7") || !strings.Contains(msg, "check 2 of 2") || !strings.Contains(msg, "Rerun") {
+					t.Fatalf("missing diagnosis: %s", msg)
+				}
+				for _, raw := range []string{"PRIVATE_ARG", "example-only", "value-only", "wrong result", "HIDDEN", "Unexpected token", "EXPECTED_DIAGNOSTIC"} {
+					if strings.Contains(msg, raw) {
+						t.Fatalf("forwarded command or output to agent: %s", msg)
+					}
+				}
+			}
+			failure()
+			write("source", "fixed")
+			stop(0)
+			stop(0)
+			write("source", "regression")
+			for _, text := range []string{
+				"{'password': b'HIDDEN'}\n{'password': 'part ' \n 'value-only'}\npassword: 'part '' HIDDEN'\n",
+				strings.Repeat("Unexpected token\n", 5000) + "EXPECTED_DIAGNOSTIC\n",
+				"password=\"" + strings.Repeat("x", 65536) + "\nvalue-only\"\n",
+			} {
+				write("diagnostic", text)
+				failure()
+			}
+			if data, err := os.ReadFile(filepath.Join(state, "counter")); err != nil || string(data) != "run\nrun\nrun\nrun\nrun\n" {
+				t.Fatalf("unexpected invocations: %s (%v)", data, err)
+			}
+		})
+	}
+}

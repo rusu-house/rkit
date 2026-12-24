@@ -28,7 +28,7 @@ func (req installation) pi(p *plan) error {
 	if err != nil {
 		return err
 	}
-	if err := req.retireCodexSkills(p, skills, learn, markers); err != nil {
+	if err := req.retireCodexSkills(p, skills, markers); err != nil {
 		return err
 	}
 	p.block(filepath.Join(dir, "AGENTS.md"), piBlock, instructions("interactive"), req.remove)

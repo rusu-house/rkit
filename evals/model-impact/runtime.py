@@ -28,6 +28,7 @@ def bench(binaries, runs, foreign):
             ("SessionStart", {"source": "startup"}),
             ("PreToolUse", {"tool_name": "exec_command", "tool_input": {"cmd": "git status"}}),
             ("PostToolUse", {"tool_name": "update_plan"}),
+            ("Stop", {"session_id": "idle"}),
         ]:
             event = json.dumps(dict(hook_event_name=name, cwd=root, **fields))
             timings = {b: [] for b in binaries}

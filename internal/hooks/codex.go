@@ -61,8 +61,12 @@ func admitted(handler string, event object) bool {
 		return !run && event["source"] == "resume"
 	case "herdr-mark-pane":
 		return worker || launch
-	case "run-lifecycle", "stop-run-guard":
+	case "run-lifecycle":
 		return run
+	case "stop-run-guard":
+		// A coordinator has no worker directory. Its Stop hook checks
+		// outstanding assignments and the project's verification policy.
+		return run || role == "" && core.Str(event["session_id"]) != "" && core.Str(event["cwd"]) != ""
 	case "herdr-label-workspace":
 		return launch || run || origin.SessionIsRegistered(core.Str(event["session_id"]))
 	case "advisor-hook":
@@ -76,8 +80,8 @@ func (s step) invoke(exe, cwd string, args []string, event object) (int, string,
 	switch s.handler {
 	case "resume-runs", "post-pr-created":
 		seconds = 180
-	case "advisor-hook":
-		seconds = 270
+	case "advisor-hook", "stop-run-guard":
+		seconds = agent.CodexHookSeconds - 30
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(seconds)*time.Second)
 	defer cancel()

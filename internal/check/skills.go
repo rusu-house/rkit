@@ -8,9 +8,19 @@ import (
 )
 
 const skillDir = "shared/skills/"
+const exampleSkills = "examples/skills/"
+
+func skillPath(file string) (string, string, string) {
+	dir := skillDir
+	if strings.HasPrefix(file, exampleSkills) {
+		dir = exampleSkills
+	}
+	folder, rest, _ := strings.Cut(strings.TrimPrefix(file, dir), "/")
+	return dir, folder, rest
+}
 
 func (r *runner) skillLinks() (outcome, error) {
-	files, err := records(r.root, "ls-files", "--", skillDir+"*.md")
+	files, err := records(r.root, "ls-files", "--", skillDir+"*.md", exampleSkills+"*.md")
 	if err != nil {
 		return fail, err
 	}
@@ -20,8 +30,8 @@ func (r *runner) skillLinks() (outcome, error) {
 		if err != nil {
 			return fail, err
 		}
-		folder, _, _ := strings.Cut(strings.TrimPrefix(file, skillDir), "/")
-		root := skillDir + folder
+		dir, folder, _ := skillPath(file)
+		root := dir + folder
 		for _, line := range markdown(text) {
 			if line.fenced {
 				continue
@@ -49,7 +59,7 @@ var (
 )
 
 func (r *runner) skillShape() (outcome, error) {
-	files, err := records(r.root, "ls-files", "--", skillDir)
+	files, err := records(r.root, "ls-files", "--", skillDir, exampleSkills)
 	if err != nil {
 		return fail, err
 	}
@@ -59,10 +69,13 @@ func (r *runner) skillShape() (outcome, error) {
 		if !strings.HasSuffix(file, ".md") {
 			continue
 		}
-		folder, rest, _ := strings.Cut(strings.TrimPrefix(file, skillDir), "/")
+		dir, folder, rest := skillPath(file)
 		if rest == "SKILL.md" {
 			skills = append(skills, file)
-			names[folder] = true
+			// Bundled instructions must not depend on optional examples.
+			if dir == skillDir {
+				names[folder] = true
+			}
 		} else {
 			others = append(others, file)
 		}

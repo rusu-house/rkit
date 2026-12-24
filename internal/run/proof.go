@@ -11,6 +11,7 @@ import (
 	"rkit/internal/core"
 	"rkit/internal/shell"
 	"slices"
+	"strings"
 	"syscall"
 )
 
@@ -196,9 +197,14 @@ func continueChecks(dir string, commands []string) (code int, err error) {
 	if Terminal(s["state"]) || s["run_id"] != r["run_id"] {
 		return 1, errors.New("Session closed or changed")
 	}
+	var batch checkBatch
 	for _, c := range commands {
 		argv, _ := shell.Words(c)
-		if code, err = runCheck(dir, r, declared[commandKey(c)], argv, true); code != 0 || err != nil {
+		if code, err = runCheck(dir, r, declared[commandKey(c)], argv, &batch); code != 0 || err != nil {
+			if err != nil {
+				return 1, fmt.Errorf("Check %q: %w", c, err)
+			}
+			fmt.Fprintf(os.Stderr, "Check failed (exit %d): %s\nFix the cause and repeat session continue with the same --check arguments.\n", code, c)
 			return code, err
 		}
 	}
@@ -211,7 +217,11 @@ func continueChecks(dir string, commands []string) (code int, err error) {
 		return 1, err
 	}
 	if _, pending := checkReport(r, s, snapshot); len(pending) > 0 {
+		fmt.Fprintln(os.Stderr, "Required checks still pending:", clean(strings.Join(pending, ", ")))
 		return 10, nil
+	}
+	if batch.skipped > 0 {
+		fmt.Fprintf(os.Stderr, "Skipped %d previously passed checks on this worktree.\n", batch.skipped)
 	}
 	return 0, nil
 }

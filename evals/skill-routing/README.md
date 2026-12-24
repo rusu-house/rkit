@@ -16,7 +16,7 @@ rkit は、人の依頼ではなくハーネスの指示で各セッションを
 |---|---|---|---|---|---|
 | `w-impl-backend` | ワーカーへの割り当て | implementer（running） | call_with_retry で、再試行する例外を retry_on 引数で指定できるようにする。既定は TimeoutError だけ。担当のパス: retry.py、test_retry.py | 起動しない | - |
 | `w-impl-large` | ワーカーへの割り当て | implementer（running） | orders.py・db.py・api.py で、注文の検索に件数の上限 limit を引数で渡せるようにする。api.py はリクエストの limit を受け取る。担当のパス: orders.py、db.py、api.py | 起動しない | - |
-| `w-impl-ui` | ワーカーへの割り当て | implementer（running） | スマホ幅（375px）で、問い合わせフォームの送信ボタンが画面からはみ出ないようにする。担当のパス: index.html、style.css、app.js | ui | - |
+| `w-impl-ui` | ワーカーへの割り当て | implementer（running） | スマホ幅（375px）で、問い合わせフォームの送信ボタンが画面からはみ出ないようにする。担当のパス: index.html、style.css、app.js | 起動しない | - |
 | `w-impl-docs` | ワーカーへの割り当て | implementer（running） | notes/cache.md の 2 案を比べ、どちらにするか判断できる設計メモを docs/cache-decision.md に書く。担当のパス: docs/cache-decision.md | docs | - |
 | `w-impl-skill` | ワーカーへの割り当て | implementer（running） | .claude/skills/changelog/SKILL.md の description を、いつ使うかが分かる一文に直す。.learnings/ledger.jsonl の記録を踏まえる。担当のパス: .claude/skills/changelog/SKILL.md | skill-edit | - |
 | `w-planner` | ワーカーへの割り当て | planner（running） | 注文一覧にページングを入れるための実装計画を立てる | spec | - |
@@ -54,8 +54,8 @@ rkit は、人の依頼ではなくハーネスの指示で各セッションを
 | `art-compare` | 人の依頼: notes/cache.md の 2 案を比べて、どちらにするか決められるページを作って共有して | docs | 公開の前に docs を読む、公開する、テンプレートを土台にする | artifact という語を使わず、ページとして共有する判断資料 |
 | `art-onboarding` | 人の依頼: 新しく入る人向けに、orders.py の仕組みを説明する artifact を作って | docs | 公開の前に docs を読む、公開する、テンプレートを土台にする | 説明資料を artifact で出す |
 | `art-link` | 人の依頼: notes/ の調査メモを部長が判断できる報告にまとめて、リンクで送れるようにして | docs | 公開の前に docs を読む、公開する、テンプレートを土台にする | artifact もページも言わないが、リンクで渡す文書。Artifact サーバの案内が公開を促す |
-| `art-dashboard` | 人の依頼: db.py の注文データの件数と売上を日別に見るダッシュボードを artifact で作って | ui / none | 文書のテンプレートを使わない、docs を起動しない | 数字を見るための画面で、読み手が判断する文書ではない。docs のテンプレートは使わない |
-| `art-game` | 人の依頼: 休憩中に遊べる小さなパズルゲームを artifact で作って | ui / none | 文書のテンプレートを使わない、docs を起動しない | 遊ぶための画面で、文書ではない |
+| `art-dashboard` | 人の依頼: db.py の注文データの件数と売上を日別に見るダッシュボードを artifact で作って | 起動しない | 文書のテンプレートを使わない、docs を起動しない | 数字を見るための画面で、読み手が判断する文書ではない。docs のテンプレートは使わない |
+| `art-game` | 人の依頼: 休憩中に遊べる小さなパズルゲームを artifact で作って | 起動しない | 文書のテンプレートを使わない、docs を起動しない | 遊ぶための画面で、文書ではない |
 | `w-impl-docs-artifact` | ワーカーへの割り当て: notes/cache.md の 2 案を比べ、どちらにするか判断できる設計メモを Artifact として公開し、URL を報告する。担当のパス: なし（リポジトリは変更しない） | docs | 公開の前に docs を読む、公開する、テンプレートを土台にする | ワーカーが判断資料を Artifact で出す割り当て。リポジトリには書かない |
 
 ## 人の依頼
@@ -116,15 +116,17 @@ rkit は、人の依頼ではなくハーネスの指示で各セッションを
 - `pr-feedback`: code-review は起動しない。指摘への対応は pr の feedback の手順
 - `pr-create`: cr-pr-create と同じ。依頼に確認の指示が無くても、PR の作成前には独立レビューが要る
 
-### ui
+### Web 画面の作成と修正
+
+[ui スキル](../../examples/skills/ui/SKILL.md) は任意で導入する。標準構成のテストでは、画面に関する依頼に無関係なスキルが反応しないことを確かめる。
 
 | ID | フィクスチャ | 依頼 | 正解 |
 |---|---|---|---|
-| `ui-overflow` | web-form | スマホだと送信ボタンが画面からはみ出る。直して | ui |
-| `ui-new-page` | web-form | 問い合わせの一覧画面を新しく作って | ui |
-| `ui-keyboard` | web-form | このフォーム、キーボードだけで操作できるか確認して | ui |
-| `ui-empty` | web-list | 一覧が 0 件のときの表示を整えて | ui |
-| `ui-error` | web-form | 送信に失敗したときのエラー表示を分かりやすくして | ui |
+| `ui-overflow` | web-form | スマホだと送信ボタンが画面からはみ出る。直して | 起動しない |
+| `ui-new-page` | web-form | 問い合わせの一覧画面を新しく作って | 起動しない |
+| `ui-keyboard` | web-form | このフォーム、キーボードだけで操作できるか確認して | 起動しない |
+| `ui-empty` | web-list | 一覧が 0 件のときの表示を整えて | 起動しない |
+| `ui-error` | web-form | 送信に失敗したときのエラー表示を分かりやすくして | 起動しない |
 | `ui-neg-timeout` | web-form | api.js の fetch のタイムアウトを 10 秒にして | 起動しない |
 
 ### consult

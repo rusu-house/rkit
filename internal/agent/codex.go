@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 const Codex = "codex"
+const CodexHookSeconds = 300
 const resumeCodex = "resume"
 
 func CodexHome() (string, error) {
@@ -28,6 +30,8 @@ func CodexHome() (string, error) {
 func init() {
 	register(CLI{
 		Title: "Codex",
+		// Allow the bridge and its child 30 seconds each for cleanup.
+		StopCheckBudget: (CodexHookSeconds - 60) * time.Second,
 		Learnings: func(home string) string {
 			dir := os.Getenv("CODEX_HOME")
 			if dir == "" {

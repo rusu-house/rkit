@@ -217,32 +217,45 @@ func verify(dir string, argv []string) (int, error) {
 	}
 	for _, raw := range core.Array(r["checks"]) {
 		if words, ok := shell.Words(core.Str(raw)); ok && slices.Equal(words, argv) {
-			return runCheck(dir, r, core.Str(raw), argv, false)
+			return runCheck(dir, r, core.Str(raw), argv, nil)
 		}
 	}
 	return 1, errors.New("Command does not match a declared check. Run rkit session verify DIR to list checks")
 }
 
+// A batch can compare consecutive passes against one snapshot. Never use
+// this shortcut to run a command or accept the batch's final result.
+type checkBatch struct {
+	snapshot string
+	skipped  int
+}
+
 // Invalidate earlier success before running. Do not hold the ledger lock
 // while a subprocess is active or execute a command loaded from disk.
-func runCheck(dir string, r object, key string, argv []string, resume bool) (int, error) {
+func runCheck(dir string, r object, key string, argv []string, batch *checkBatch) (int, error) {
 	guard, err := checkGuard(dir, key)
 	if err != nil {
 		return 1, err
 	}
 	defer guard.Close()
-	before, err := checkSnapshot(r)
-	if err != nil {
-		return 1, err
-	}
 	s, err := Status(dir)
 	if err != nil {
 		return 1, err
 	}
-	if resume && currentPass(r, s, key, before) {
+	if batch != nil && batch.snapshot != "" && currentPass(r, s, key, batch.snapshot) {
+		batch.skipped++
 		return 0, nil
 	}
-	pending, err := pendingCheck(r, s, key, before, resume)
+	before, err := checkSnapshot(r)
+	if err != nil {
+		return 1, err
+	}
+	if batch != nil && currentPass(r, s, key, before) {
+		batch.snapshot = before
+		batch.skipped++
+		return 0, nil
+	}
+	pending, err := pendingCheck(r, s, key, before, batch != nil)
 	if err != nil {
 		return 1, err
 	}
@@ -281,6 +294,9 @@ func runCheck(dir string, r object, key string, argv []string, resume bool) (int
 		err = errors.New("Output differs from the baseline or is empty")
 	default:
 		record["state"] = "passed"
+		if batch != nil {
+			batch.snapshot = after
+		}
 	}
 	if _, saveErr := recordCheck(dir, r, key, record, core.Int(record["started_revision"], -1)); saveErr != nil {
 		return 1, saveErr

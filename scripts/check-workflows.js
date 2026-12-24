@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// claude/workflows/*.js の構文チェック。
+// examples/workflows/*.js の構文チェック。
 // workflow スクリプトはランタイムが async 関数としてラップ実行するため、
 // トップレベルの return が許可される。通常の `node --check` では検証できない。
 // ここでは AsyncFunction の関数本体として構文だけをチェックする。

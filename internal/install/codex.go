@@ -74,7 +74,7 @@ func (req installation) hooks(p *plan, dir string) error {
 			command += " " + shell.Quote(req.cfg)
 		}
 		for _, event := range events {
-			h := object{"type": "command", "command": command, "statusMessage": config.Marker, "timeout": 300}
+			h := object{"type": "command", "command": command, "statusMessage": config.Marker, "timeout": agent.CodexHookSeconds}
 			hooks[event] = append(core.Array(hooks[event]), object{"hooks": []any{h}})
 		}
 	}
@@ -117,7 +117,7 @@ func (req installation) codex(p *plan) error {
 	if err != nil {
 		return err
 	}
-	if err := req.retireCodexSkills(p, skills, learn, markers); err != nil {
+	if err := req.retireCodexSkills(p, skills, markers); err != nil {
 		return err
 	}
 	p.block(filepath.Join(dir, "AGENTS.md"), agentsBlock, req.codexInstructions(learn), req.remove)
@@ -174,9 +174,9 @@ func (req installation) codexSkills(p *plan, skills, learn string) (map[string]b
 	return markers, nil
 }
 
-func (req installation) retireCodexSkills(p *plan, skills, learn string, current map[string]bool) error {
+func (req installation) retireCodexSkills(p *plan, skills string, current map[string]bool) error {
 	archived := map[string]bool{}
-	for _, name := range req.retired {
+	for _, name := range core.SortedKeys(req.retired) {
 		relative, ok := strings.CutPrefix(name, skillsPrefix)
 		if !ok {
 			continue
@@ -201,7 +201,7 @@ func (req installation) retireCodexSkills(p *plan, skills, learn string, current
 			if req.remove {
 				continue
 			}
-			if err := req.dropSkillFile(p, filepath.Join(skills, relative), name, learn); err != nil {
+			if err := req.dropSkillFile(p, filepath.Join(skills, relative), name); err != nil {
 				return err
 			}
 		case !archived[root]:
@@ -213,7 +213,7 @@ func (req installation) retireCodexSkills(p *plan, skills, learn string, current
 }
 
 // dropSkillFile keeps a file that was edited after installation.
-func (req installation) dropSkillFile(p *plan, target, name, learn string) error {
+func (req installation) dropSkillFile(p *plan, target, name string) error {
 	if !core.IsFile(target) {
 		return nil
 	}
@@ -221,11 +221,7 @@ func (req installation) dropSkillFile(p *plan, target, name, learn string) error
 	if err != nil {
 		return err
 	}
-	before, err := old(filepath.Join(req.share, name))
-	if err != nil {
-		return err
-	}
-	if current == strings.ReplaceAll(before, defaultLearnings, learn) {
+	if core.Digest(current) == req.retired[name] {
 		p.remove(target)
 	}
 	return nil
