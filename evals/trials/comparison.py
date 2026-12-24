@@ -41,6 +41,10 @@ def digest(value):
     return isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value) is not None
 
 
+def rejected_repair(arm, step):
+    return arm == "automatic" and step["scope"] and not step["acceptance"]
+
+
 def normalize(source, row, archived=False):
     if source == "repair" and archived and "attempts" not in row:
         # Prior single-repair runs checked hook/acceptance agreement before
@@ -48,7 +52,7 @@ def normalize(source, row, archived=False):
         step = {k: v for k, v in row.items() if k not in ("run", "case", "arm")}
         if "blocked" in step:
             raise ValueError("unexpected stop flag in archived repair")
-        step["blocked"] = row["arm"] == "automatic" and step["scope"] and not step["acceptance"]
+        step["blocked"] = rejected_repair(row["arm"], step)
         attempts = [step]
     else:
         attempts = row.get("attempts")
@@ -79,8 +83,7 @@ def normalize(source, row, archived=False):
             if step["blocked"] and row["arm"] != "checked":
                 raise ValueError("only a checked run can be blocked")
         validate_step(step, row["arm"])
-        if source == "repair" and step["blocked"] != (
-                row["arm"] == "automatic" and step["scope"] and not step["acceptance"]):
+        if source == "repair" and step["blocked"] != rejected_repair(row["arm"], step):
             raise ValueError("wrong repair stop flag")
         if source != "go" and correct(step) is not step["correct"]:
             raise ValueError("inconsistent success flag")

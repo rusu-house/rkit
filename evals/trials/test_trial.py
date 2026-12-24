@@ -52,6 +52,38 @@ class Grading(TestCase):
         process.side_effect = [ok, CompletedProcess([], 1, stderr=b"./solution.go:2: syntax error")]
         self.assertFalse(grade("stats", b"", False))
 
+    @patch("grade.subprocess.run")
+    def test_target_errors_require_matching_module_evidence(self, process):
+        ok = CompletedProcess([], 0)
+        cgo = b"# task\ncrosscall2: adddynsym: unsupported binary format"
+        constraint = "build constraints exclude all Go files in src/syscall/js"
+        build = ("package task\n\timports syscall/js: "+constraint).encode()
+        dep = dict(ImportStack=["task", "syscall/js"], Err=constraint)
+        pkg = dict(ImportPath="task", Imports=["syscall/js"], DepsErrors=[dep])
+        for stderr, listing in [
+                (cgo, pkg),
+                (build, dict(pkg, ImportPath="elsewhere")),
+                (build, dict(pkg, Imports=["other"])),
+                (build, dict(pkg, Imports=None)),
+                (build, dict(pkg, Imports=["syscall/js", 42])),
+                (cgo, dict(pkg, Imports="other/runtime/cgo")),
+                (build, dict(pkg, DepsErrors=None)),
+                (build, dict(pkg, DepsErrors=[dep, None])),
+                (build, dict(pkg, DepsErrors=[dict(ImportStack=dep["ImportStack"])])),
+                (build, dict(pkg, DepsErrors=[dict(dep, ImportStack=None)])),
+                (build, dict(pkg, DepsErrors=[dict(dep, ImportStack=["task", []])])),
+                (build, dict(pkg, DepsErrors=[dict(dep, Err=42)])),
+                (build, dict(pkg, DepsErrors=[dict(dep, Err="other")])),
+                (b"# task\nlink: out of memory", dict(pkg, Imports=["runtime/cgo"]))]:
+            process.side_effect = [ok, CompletedProcess([], 1, stderr=stderr),
+                                   CompletedProcess([], 0, stdout=json.dumps(listing).encode())]
+            with self.assertRaises(GradingError):
+                grade("stats", b"", False)
+        for broken in [CompletedProcess([], 1), CompletedProcess([], 0, stdout=b"incomplete")]:
+            process.side_effect = [ok, CompletedProcess([], 1, stderr=build), broken]
+            with self.assertRaises(GradingError):
+                grade("stats", b"", False)
+
     @patch("trial.command")
     @patch("trial.invoke", return_value=(True, 30))
     @patch("trial.grade")

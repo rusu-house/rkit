@@ -18,6 +18,8 @@ class WorkflowGrading(TestCase):
                     ("import", "config.go", b"package main", b"package importer"),
                     ("import", "config.go", b"package main", b'package main\nimport _ "internal/abi"'),
                     ("import", "config.go", b"package main", b'package main\nimport _ "task"'),
+                    ("import", "config.go", b"package main", b'package main\nimport _ "syscall/js"'),
+                    ("import", "config.go", b"package main", b'package main\nimport _ "runtime/cgo"'),
                     ("schedule", "config.go", b"func ready(j Job, finished map[string]bool)",
                      b"func ready[M ~map[string]bool](j Job, finished M)"),
                     ("retry", "solution.go", b"Args, ID string", b"Args, ID string; Other int")):
