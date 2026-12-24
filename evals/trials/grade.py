@@ -61,9 +61,9 @@ def probe_result(manifest, data, test, expected):
         if build.returncode:
             # Restrict candidate errors to diagnostics pointing at this module.
             if build.returncode == 1 and re.search(
-                    rb"(?m)^(?:(?:\./)?(?:solution|main|config)\.go:[0-9]+:"
+                    rb"(?m)^[ \t]*(?:(?:\./)?(?:solution|main|config)\.go:[0-9]+:"
                     rb"|found packages .*\((?:solution|config)\.go\)"
-                    rb"|\s*imports task(?: from (?:solution|config)\.go)?: import cycle not allowed)", build.stderr):
+                    rb"|imports task(?: from (?:solution|config)\.go)?: import cycle not allowed)", build.stderr):
                 return "compile"
             raise GradingError("compiler unavailable")
         result = subprocess.run(["node", "--wasm-max-mem-pages=4096", HERE/"wasi.js",

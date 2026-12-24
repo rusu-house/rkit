@@ -48,6 +48,28 @@ class Comparison(TestCase):
         with self.assertRaises(ValueError):
             comparison.report("repair", self.meta, rows)
 
+    def test_archived_repair_and_incomplete_new_record(self):
+        old = deepcopy(self.repairs)
+        for row in old:
+            row.update(row.pop("attempts")[0])
+            del row["blocked"]
+        for row in old[:2]:
+            row.update(acceptance=False, correct=False)
+        totals = comparison.report("repair", self.meta, old)["all"]
+        self.assertEqual(totals["automatic"]["stopped"], 1)
+        self.assertEqual(totals["automatic"]["false_done"], 0)
+        self.assertEqual(totals["manual"]["false_done"], 1)
+        with self.assertRaises(ValueError):
+            comparison.index("repair", dict(self.meta, journal=1), old)
+        for kind in ("automatic", "manual"):
+            row = next(r for r in old if r["arm"] == kind)
+            row.update(scope=False)
+            for key in ("acceptance", "regression", "hidden"):
+                del row[key]
+        totals = comparison.report("repair", self.meta, old)["all"]
+        self.assertEqual(totals["automatic"]["outside"], 1)
+        self.assertEqual(totals["automatic"]["stopped"], 0)
+
     def test_document_and_sql_retry(self):
         meta = dict(self.meta, instructions=dict.fromkeys(CASES, "c"*64))
         rows = deepcopy(self.field)

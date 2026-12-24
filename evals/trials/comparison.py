@@ -41,8 +41,17 @@ def digest(value):
     return isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value) is not None
 
 
-def normalize(source, row):
-    attempts = row["attempts"]
+def normalize(source, row, archived=False):
+    if source == "repair" and archived and "attempts" not in row:
+        # Prior single-repair runs checked hook/acceptance agreement before
+        # saving the flat record, without storing the redundant stop flag.
+        step = {k: v for k, v in row.items() if k not in ("run", "case", "arm")}
+        if "blocked" in step:
+            raise ValueError("unexpected stop flag in archived repair")
+        step["blocked"] = row["arm"] == "automatic" and step["scope"] and not step["acceptance"]
+        attempts = [step]
+    else:
+        attempts = row.get("attempts")
     limit = 1 if source == "repair" else workflow.ROUNDS
     if not isinstance(attempts, list) or not 1 <= len(attempts) <= limit:
         raise ValueError("unexpected number of attempts")
@@ -108,7 +117,7 @@ def index(source, meta, rows):
         key = row["run"], row["case"], row["arm"]
         if type(key[0]) is not int or not 1 <= key[0] <= n or key[1] not in cases or key[2] not in arms or key in indexed:
             raise ValueError("unexpected trial or duplicate")
-        indexed[key] = normalize(source, row)
+        indexed[key] = normalize(source, row, archived="journal" not in meta)
     return arms, cases, indexed
 
 

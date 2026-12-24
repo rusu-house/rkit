@@ -50,6 +50,8 @@ python3 -B evals/trials/repair_loop.py --execute --model "$MODEL" --runs 3 \
 
 次の集計はモデルを呼び出しません。試行が不足、重複していれば集計せずに終了します。
 
+修正試験で過去に保存した 1 試行 1 行の記録も集計できます。当時は自動検査と公開テストの判定が一致したことを確認してから保存していたため、その記録に限り、範囲内の提出物が公開テストで不合格なら自動検査で拒否されたと判定します。
+
 ```sh
 python3 -B evals/trials/comparison.py go "$results/go.jsonl"
 python3 -B evals/trials/comparison.py field "$results/field.jsonl"

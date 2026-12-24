@@ -16,6 +16,10 @@ class WorkflowGrading(TestCase):
                     ("stock", "solution.go", b"Apply(changes []Change)", b"Apply(changes []Change, opts ...bool)"),
                     ("import", "config.go", b"cents(s string)", b"cents(s string, flags ...int)"),
                     ("import", "config.go", b"package main", b"package importer"),
+                    ("import", "config.go", b"package main", b'package main\nimport _ "internal/abi"'),
+                    ("import", "config.go", b"package main", b'package main\nimport _ "task"'),
+                    ("schedule", "config.go", b"func ready(j Job, finished map[string]bool)",
+                     b"func ready[M ~map[string]bool](j Job, finished M)"),
                     ("retry", "solution.go", b"Args, ID string", b"Args, ID string; Other int")):
                 case = SCENARIOS[name]
                 altered = dict(case.reference)
