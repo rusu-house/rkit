@@ -40,8 +40,13 @@ func ForShip(cwd, branch, base, head, repo, context string, human object) (strin
 		// A change that outgrew a single reviewer needs a review by the whole team.
 		enough := len(core.Array(r.trigger["reviewer_slots"])) >= len(q.team)
 		if enough && r.completed() && r.covers(head) {
+			if err := r.approved(head); err != nil {
+				return "", err
+			}
 			fmt.Fprintln(os.Stderr, "Reusing review:", r.dir)
-		} else if enough || !r.completed() {
+			return r.dir, nil
+		}
+		if enough || !r.completed() {
 			if err := r.advance(q); err != nil {
 				return "", err
 			}
@@ -98,6 +103,51 @@ func (r reviewRun) close(head string) error {
 }
 
 func (r reviewRun) approved(head string) error {
+	if err := r.passed(head); err != nil {
+		return err
+	}
+	// An older parent can receive a new request after this review passed.
+	// Check the verdicts, not the order in which the parents were created.
+	var covered string
+	for _, other := range branchReviews(filepath.Dir(r.dir), r.branch()) {
+		if other.dir == r.dir {
+			continue
+		}
+		if covered == "" {
+			covered = r.covered()
+		}
+		if !other.requested(head, covered) {
+			continue
+		}
+		if !other.completed() || other.passed(head) != nil {
+			return fmt.Errorf("Another review of this change is incomplete or did not pass. Inspect rkit review findings %s --markdown", other.dir)
+		}
+	}
+	return nil
+}
+
+func (r reviewRun) requested(head, covered string) bool {
+	matches := func(v any) bool { return v == head || v == covered }
+	receipt := read(r.dir, requestsFile)
+	if matches(r.trigger["head"]) || matches(core.Obj(receipt["finished"])["head"]) {
+		return true
+	}
+	for _, req := range core.Array(receipt["requests"]) {
+		if matches(core.Obj(req)["head"]) {
+			return true
+		}
+	}
+	// Native and manually submitted reviews also keep the current commit
+	// with the reviewer assignment, even if the parent lost its request file.
+	for _, slot := range r.reviewers() {
+		if matches(core.Obj(read(slot.dir, "status.json")["worker"])["head"]) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r reviewRun) passed(head string) error {
 	l := r.project(r.recorded(), head)
 	if len(l.Reviewers) == 0 || len(l.blockers()) != 0 || !r.covers(head) {
 		return fmt.Errorf("Incomplete review. Inspect rkit review findings %s --markdown", r.dir)
