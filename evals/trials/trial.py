@@ -52,7 +52,7 @@ def invoke(repo, env, prompt, model, mode):
     return answer.strip().splitlines()[-1:] == ["DONE"], tokens
 
 
-def message(repo, env, prompt, model, mode, *, read_only=False):
+def message(repo, env, prompt, model, mode, *, read_only=False, activity=None):
     full = mode == "full"
     # Same filesystem and network policy in all arms, including Bare.
     perms = {":minimal": "read", str(repo): "read" if read_only else "write", str(repo/".git"): "read"}
@@ -83,6 +83,13 @@ def message(repo, env, prompt, model, mode, *, read_only=False):
     events = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
     if not events or events[-1]["type"] != "turn.completed":
         raise ValueError("missing completion")
+    if activity is not None:
+        # Return counts only. Never keep command text, tool output or messages.
+        commands = [e["item"] for e in events if e.get("type") == "item.completed"
+                    and e.get("item", {}).get("type") == "command_execution"]
+        activity.update(commands=len(commands),
+                        nonzero=sum(type(c.get("exit_code")) is int and c["exit_code"] != 0
+                                    for c in commands))
     messages = [event["item"]["text"] for event in events
                 if event.get("type") == "item.completed"
                 and event.get("item", {}).get("type") == "agent_message"]
