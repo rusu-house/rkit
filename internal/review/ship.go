@@ -34,14 +34,21 @@ func ForShip(cwd, branch, base, head, repo, context string, human object) (strin
 		q.focus = append(q.focus, "read")
 	}
 	r, done := countedFrom(q.root, cwd, branch, head, base)
+	if r.dir != "" && r.completed() {
+		if reused := q.reusable(r); reused.dir != "" {
+			if err := reused.approved(head); err != nil {
+				return "", err
+			}
+			fmt.Fprintln(os.Stderr, "Reusing review:", reused.dir)
+			return reused.dir, nil
+		}
+	}
 	switch {
 	case r.dir == "":
 	case r.asked(q):
 		// A change that outgrew a single reviewer needs a review by the whole team.
-		enough := len(core.Array(r.trigger["reviewer_slots"])) >= len(q.team)
-		if enough && r.completed() && r.covers(head) {
-			fmt.Fprintln(os.Stderr, "Reusing review:", r.dir)
-		} else if enough || !r.completed() {
+		enough := r.enough(q)
+		if enough || !r.completed() {
 			if err := r.advance(q); err != nil {
 				return "", err
 			}
@@ -65,6 +72,29 @@ func ForShip(cwd, branch, base, head, repo, context string, human object) (strin
 	}
 	r = load(filepath.Join(q.root, id))
 	return r.dir, r.close(head)
+}
+
+func (r reviewRun) enough(q request) bool {
+	return len(core.Array(r.trigger["reviewer_slots"])) >= len(q.team)
+}
+
+// A later parent may be manual or have a different brief. Only fall back
+// to a completed native recheck of the same change, never an old first pass.
+func (q request) reusable(latest reviewRun) reviewRun {
+	if latest.asked(q) && latest.enough(q) && latest.covers(q.head) {
+		return latest
+	}
+	for _, r := range branchReviews(q.root, q.branch) {
+		if r.dir == latest.dir || !r.asked(q) || !r.enough(q) || !r.completed() {
+			continue
+		}
+		done := r.covered()
+		if done != r.trigger["head"] && done != r.trigger["base_sha"] && !r.merged(q.cwd, done, q.fork) &&
+			ancestor(q.cwd, core.Str(r.trigger["head"]), q.head) && r.unchangedSince(done, q.head) {
+			return r
+		}
+	}
+	return reviewRun{}
 }
 
 // asked reports whether this review had the same instructions and base.
@@ -98,12 +128,59 @@ func (r reviewRun) close(head string) error {
 }
 
 func (r reviewRun) approved(head string) error {
+	// Compare all targets against the base used for shipping. A second
+	// review may have pinned the same base by SHA before a clean merge.
+	same := map[string]bool{head: true}
+	matches := func(v any) bool {
+		sha := core.Str(v)
+		if _, known := same[sha]; !known {
+			same[sha] = fullSHA.MatchString(sha) && r.unchangedSince(sha, head)
+		}
+		return same[sha]
+	}
+	if err := r.passed(head, matches); err != nil {
+		return err
+	}
+	// An older parent can receive a new request after this review passed.
+	// Check the verdicts, not the order in which the parents were created.
+	for _, other := range branchReviews(filepath.Dir(r.dir), r.branch()) {
+		if other.dir == r.dir || !other.requested(matches) {
+			continue
+		}
+		if !other.completed() || other.passed(head, matches) != nil {
+			return fmt.Errorf("Another review of this change is incomplete or did not pass. Inspect rkit review findings %s --markdown", other.dir)
+		}
+	}
+	return nil
+}
+
+func (r reviewRun) requested(matches func(any) bool) bool {
+	receipt := read(r.dir, requestsFile)
+	if matches(r.trigger["head"]) || matches(core.Obj(receipt["finished"])["head"]) {
+		return true
+	}
+	for _, req := range core.Array(receipt["requests"]) {
+		if matches(core.Obj(req)["head"]) {
+			return true
+		}
+	}
+	// Native and manually submitted reviews also keep the current commit
+	// with the reviewer assignment, even if the parent lost its request file.
+	for _, slot := range r.reviewers() {
+		if matches(core.Obj(read(slot.dir, "status.json")["worker"])["head"]) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r reviewRun) passed(head string, matches func(any) bool) error {
 	l := r.project(r.recorded(), head)
-	if len(l.Reviewers) == 0 || len(l.blockers()) != 0 || !r.covers(head) {
+	if len(l.Reviewers) == 0 || len(l.blockers()) != 0 || !matches(r.covered()) {
 		return fmt.Errorf("Incomplete review. Inspect rkit review findings %s --markdown", r.dir)
 	}
 	for _, rv := range l.Reviewers {
-		if rv.last().Verdict != pass {
+		if rv.last().Report != "report.md" || rv.last().Verdict != pass {
 			return fmt.Errorf("Check the reviewer verdict in %s/report.md before shipping", rv.dir)
 		}
 	}

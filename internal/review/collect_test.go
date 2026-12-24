@@ -329,6 +329,110 @@ func shipVerdict(t *testing.T, s sandbox, fix bool) {
 	testkit.Command(t, filepath.Join(s.bin, "claude"), script)
 }
 
+// An earlier parent can be reopened after a second review has passed.
+// The parent creation order does not tell us which verdict came last.
+func TestShipWithCompetingReview(t *testing.T) {
+	for _, mode := range []string{"pending", "reported", "missing history", "external", "merge pending", "merge reported",
+		"merge missing", "both passed", "passed external", "passed context", "passed after merge",
+		"pinned merge passed", "pinned merge reported", "pinned merge missing", "missing report"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			s := teamFixture(t, `"claude"`)
+			start := func(base string, flags ...string) object {
+				t.Helper()
+				args := append([]string{"start", "--base", base}, flags...)
+				return core.Obj(decode(t, s.review(t, 0, args...)))
+			}
+			finish := func(dir string) { s.review(t, 0, "finish", dir, "--summary", "checked") }
+			flag := "--native"
+			if mode == "external" || strings.HasSuffix(mode, "pending") {
+				flag = "--external"
+			}
+			base := "origin/main"
+			if strings.HasPrefix(mode, "pinned") {
+				base = s.git(t, "rev-parse", base)
+			}
+			first := start(base, flag)
+			a := core.Str(first["review_run"])
+			submit := func(response object, verdict string) {
+				t.Helper()
+				info := core.Obj(core.Array(response["reviewers"])[0])
+				file := filepath.Join(s.root, "report.md")
+				write(t, file, core.Str(info["report_header"])+"\n"+verdict+"\n")
+				s.review(t, 0, "finish", core.Str(info["run_dir"]), "--file", file, "--summary", "read")
+			}
+			if flag == "--external" {
+				submit(first, "判定: 合格 — 対象 "+s.git(t, "rev-parse", "HEAD"))
+			}
+			finish(a)
+			head := s.commit(t, "new work")
+			other := []string{"--native"}
+			switch mode {
+			case "passed external", "passed after merge":
+				other = []string{"--external"}
+			case "passed context":
+				file := filepath.Join(s.root, "extra.md")
+				write(t, file, "additional checks")
+				other = append(other, "--context", file)
+			}
+			second := start("origin/main", other...)
+			b := core.Str(second["review_run"])
+			if other[0] == "--external" {
+				submit(second, "判定: 合格 — 対象 "+head)
+			}
+			finish(b)
+			merge := strings.Contains(mode, "merge")
+			if merge {
+				s.moveMain(t, "before.txt", "unrelated\n")
+			}
+			pass := strings.Contains(mode, "passed")
+			if !pass {
+				shipVerdict(t, s, false)
+			}
+			reply := core.Obj(decode(t, s.review(t, 0, "rereview", a)))
+			if mode == "external" {
+				submit(reply, "判定: 要修正 — 対象 "+head+"\n**R1 / 境界 / 必ず直す / sample.txt:1**\nincorrect result")
+			}
+			if mode == "external" || strings.Contains(mode, "missing") {
+				s.review(t, 0, "dispose", a, "claude-R1", "--deferred", "accepted by the user")
+				finish(a)
+				path := filepath.Join(a, requestsFile)
+				if mode == "missing report" {
+					path = filepath.Join(load(a).reviewers()[0].dir, "report.md")
+				}
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if pass {
+				finish(a)
+			}
+			if merge {
+				s.moveMain(t, "other.txt", "unrelated\n")
+				head = s.git(t, "rev-parse", "HEAD")
+			}
+			want := 1
+			if pass {
+				want = 0
+			}
+			s.asked(t)
+			out, msg := s.invoke(t, want, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+			if s.asked(t) != "" || (want == 1 && !strings.Contains(msg, a)) {
+				t.Fatal("unexpected review launch or no explanation", msg)
+			}
+			if strings.HasPrefix(mode, "passed") {
+				if !strings.Contains(out, a) {
+					t.Fatal("did not select the matching native review", out)
+				}
+				b = a
+			}
+			if err := CheckShip(b, s.repo, "feature", head); (err != nil) != (want != 0) {
+				t.Fatalf("final check: %v", err)
+			}
+		})
+	}
+}
+
 func TestShipForkedReview(t *testing.T) {
 	t.Parallel()
 	s := shipFixture(t)
