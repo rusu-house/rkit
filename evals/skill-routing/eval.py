@@ -18,7 +18,7 @@ SHARED = ["code-review-trigger/fixtures.py"]
 fixtures = load(HERE / "fixtures.py")
 harness = load(HERE / "harness.py")
 PREFIX = "rkit:"
-SKILLS = ["branch", "code-review", "consult", "debug", "delegate", "docs", "herdr", "issue", "pr", "skill-edit", "spec", "ui"]
+SKILLS = ["branch", "code-review", "consult", "debug", "delegate", "docs", "herdr", "issue", "pr", "skill-edit", "spec"]
 SCENES = ["ワーカー", "圧縮後", "進行役", "人の依頼"]
 
 

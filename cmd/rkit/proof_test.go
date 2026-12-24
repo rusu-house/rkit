@@ -84,6 +84,42 @@ func TestTaskProof(t *testing.T) {
 	}
 }
 
+func TestContinueAfterFailure(t *testing.T) {
+	t.Parallel()
+	root := repo(t)
+	state := t.TempDir()
+	testkit.Setenv(t, "RKIT_STATE_DIR", state)
+	counter := filepath.Join(state, "calls")
+	testkit.Setenv(t, "COUNTER", counter)
+	testkit.Setenv(t, "RESULT", "7")
+	testkit.Command(t, filepath.Join(root, "check"), "#!/bin/sh\necho \"$1\" >> \"$COUNTER\"\nif test \"$1\" = second; then exit \"$RESULT\"; fi\n")
+	checks := []string{"--check", "./check first", "--check", "./check second", "--check", "./check last"}
+	created := invoke(t, root, rkitBinary, "", append([]string{"session", "new", "resume"}, checks...)...)
+	if created.code != 0 {
+		t.Fatal(created)
+	}
+	dir := strings.TrimSpace(created.stdout)
+	resume := func(code int, message string, args ...string) {
+		t.Helper()
+		got := invoke(t, root, rkitBinary, "", append([]string{"session", "continue", dir}, args...)...)
+		if got.code != code || !strings.Contains(got.stderr, message) {
+			t.Fatalf("want %d and %q, got %+v", code, message, got)
+		}
+	}
+	resume(7, "exit 7): ./check second", checks...)
+	testkit.Setenv(t, "RESULT", "0")
+	resume(10, "./check last", checks[:4]...)
+	resume(0, "Skipped 2", checks...)
+	resume(0, "Skipped 3", checks...)
+	if err := os.WriteFile(filepath.Join(root, "edit"), []byte("new"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	resume(0, "", checks...)
+	if got, err := os.ReadFile(counter); err != nil || string(got) != "first\nsecond\nsecond\nlast\nfirst\nsecond\nlast\n" {
+		t.Fatalf("unexpected run order: %s (%v)", got, err)
+	}
+}
+
 func TestRejectInvalidBaseline(t *testing.T) {
 	t.Parallel()
 	root := repo(t)

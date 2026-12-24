@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 )
 
 // CLI contains only facts shared by more than one service. Installers,
@@ -23,6 +24,7 @@ type CLI struct {
 	SandboxEnv                string
 	Title                     string
 	ProjectEnv                string
+	StopCheckBudget           time.Duration
 	Learnings                 func(home string) string
 }
 

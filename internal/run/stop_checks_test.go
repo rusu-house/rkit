@@ -1,6 +1,7 @@
 package run
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -63,11 +64,86 @@ func TestStopChecksBlocksUntilChecksPass(t *testing.T) {
 	if stopChecks(event("two")) != 0 {
 		t.Fatal("blocked a passing check")
 	}
+	if stopChecks(event("one")) != 0 {
+		t.Fatal("blocked a cached pass after the final repair")
+	}
 	if err := os.Remove(filepath.Join(work, "ok.txt")); err != nil {
 		t.Fatal(err)
 	}
 	if stopChecks(event("two")) != 2 {
 		t.Fatal("reused a pass after the worktree changed")
+	}
+	if stopChecks(event("one")) != 2 {
+		t.Fatal("a past failure limit disabled later checks")
+	}
+}
+
+func TestStopChecksIncludesUntrackedFilesHiddenByGitConfig(t *testing.T) {
+	work := stopChecksRepo(t, `{"mode":"enforce","checks":["false"],"inputs":[]}`)
+	if err := exec.Command("git", "-C", work, "config", "status.showUntrackedFiles", "no").Run(); err != nil {
+		t.Fatal(err)
+	}
+	if stopChecks(object{"cwd": work, "session_id": "s"}) != 2 {
+		t.Fatal("missed an untracked change")
+	}
+}
+
+func TestStopChecksRearmAfterFinalRepairOrCleanTree(t *testing.T) {
+	for _, clean := range []bool{false, true} {
+		work := stopChecksRepo(t, `{"mode":"enforce","checks":["test -f ok.txt"],"inputs":[]}`)
+		if err := os.WriteFile(filepath.Join(work, ".git/info/exclude"), []byte("ok.txt\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		event := object{"cwd": work, "session_id": "same"}
+		for range stopChecksRounds {
+			if stopChecks(event) != 2 {
+				t.Fatal("released too soon")
+			}
+		}
+		dep, change := filepath.Join(work, "ok.txt"), filepath.Join(work, "change.txt")
+		if clean {
+			if err := os.Remove(change); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := os.WriteFile(dep, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if stopChecks(event) != 0 {
+			t.Fatal("blocked after resolution")
+		}
+		if !clean {
+			if err := os.Remove(dep); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(change, []byte("new work"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if stopChecks(event) != 2 {
+			t.Fatalf("old failures silenced the next task (clean=%t)", clean)
+		}
+	}
+}
+
+func TestStopChecksAcceptsRepairAtLimit(t *testing.T) {
+	work := stopChecksRepo(t, `{"mode":"enforce","checks":["test -f ok.txt"],"inputs":[]}`)
+	event := object{"cwd": work, "session_id": "same"}
+	for range stopChecksRounds {
+		if stopChecks(event) != 2 {
+			t.Fatal("released too soon")
+		}
+	}
+	if err := os.WriteFile(filepath.Join(work, "ok.txt"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if stopChecks(event) != 0 {
+		t.Fatal("rejected final repair")
+	}
+	if err := os.Remove(filepath.Join(work, "ok.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if stopChecks(event) != 2 {
+		t.Fatal("ignored a subsequent failure in the same session")
 	}
 }
 
@@ -82,6 +158,15 @@ func TestStopChecksHonorsBudgetWithChildren(t *testing.T) {
 	}
 	if elapsed := time.Since(start); elapsed > 10*time.Second {
 		t.Fatalf("waited %v for a timed-out check", elapsed)
+	}
+}
+
+func TestStopCheckTimeoutKeepsCause(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	out, code := runStopCheck(ctx, t.TempDir(), "sh -c 'printf %020000d 1; sleep 5'")
+	if code == 0 || !strings.Contains(out, "time budget") || strings.Contains(out, "000") {
+		t.Fatalf("missing timeout or unexpected output: %.120s", out)
 	}
 }
 
@@ -203,5 +288,32 @@ func TestStopChecksRefusesInputsChangedByAnEarlierCheck(t *testing.T) {
 	}
 	if stopChecks(object{"cwd": work, "session_id": "s"}) != 2 {
 		t.Fatal("recorded a pass after the inputs changed")
+	}
+}
+
+func TestStopChecksNeverCreditsAChangedWorktree(t *testing.T) {
+	work := stopChecksRepo(t, `{"mode":"enforce","checks":["sh -c 'echo changed > change.txt'","touch later"],"inputs":[]}`)
+	for range 2 {
+		if err := os.WriteFile(filepath.Join(work, "change.txt"), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if stopChecks(object{"cwd": work, "session_id": "s"}) != 2 {
+			t.Fatal("credited a check that rewrote the files under test")
+		}
+		if _, err := os.Stat(filepath.Join(work, "later")); !os.IsNotExist(err) {
+			t.Fatal("ran a later check on different content")
+		}
+	}
+}
+
+func TestStopCheckDoesNotForwardOutput(t *testing.T) {
+	const command = "sh -c 'printf %0200000d 1; echo HIDDEN >&2; exit 7'"
+	diagnosis, code := runStopCheck(context.Background(), t.TempDir(), command)
+	if code != 7 || !strings.Contains(diagnosis, "Rerun") || strings.Contains(diagnosis, "HIDDEN") || strings.Contains(diagnosis, "000") {
+		t.Fatal("expected fixed diagnosis for a failing test", code, diagnosis)
+	}
+	diagnosis, code = runStopCheck(context.Background(), t.TempDir(), "./missing-HIDDEN")
+	if code == 0 || !strings.Contains(diagnosis, "Cannot start") || strings.Contains(diagnosis, "HIDDEN") {
+		t.Fatal("expected fixed diagnosis for missing executable", code, diagnosis)
 	}
 }

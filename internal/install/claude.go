@@ -71,18 +71,18 @@ func (req installation) claudeFiles(p *plan, dir string) error {
 	}
 	var files plan
 	for _, name := range manifest {
-		if !strings.HasPrefix(name, "shared/rules/") && !strings.HasPrefix(name, "claude/output-styles/") && !strings.HasPrefix(name, "claude/workflows/") {
+		if !strings.HasPrefix(name, "shared/rules/") && !strings.HasPrefix(name, "claude/output-styles/") {
 			continue
 		}
 		if err := req.claudeFile(&files, originals, dir, name); err != nil {
 			return err
 		}
 	}
-	if !req.remove {
-		for _, name := range req.retired {
-			if err := req.retireClaudeFile(&files, originals, dir, name); err != nil {
-				return err
-			}
+	// Restore retired files before dropping their backups from the baseline.
+	// Install replacements only after saving their original contents.
+	for _, name := range core.SortedKeys(req.retired) {
+		if err := req.retireClaudeFile(p, originals, dir, name); err != nil {
+			return err
 		}
 	}
 	if files.err != nil {
@@ -146,21 +146,31 @@ func (req installation) retireClaudeFile(files *plan, originals object, dir, nam
 	if prefix != "claude" && prefix != "shared" || !tracked {
 		return nil
 	}
-	delete(originals, relative)
 	path := filepath.Join(dir, relative)
 	if !core.IsFile(path) {
+		return nil
+	}
+	// The former workflow installer recorded only the original bytes.
+	// Another adapter can replace the shared source with exactly the same
+	// bytes as a local edit. Never infer ownership from that comparison.
+	if strings.HasPrefix(relative, "workflows/") {
+		fmt.Fprintf(os.Stderr, "Kept %s and its baseline: the installed workflow version is unknown.\n", relative)
 		return nil
 	}
 	current, err := old(path)
 	if err != nil {
 		return err
 	}
-	previous, err := old(filepath.Join(req.share, name))
-	if err != nil || current != previous {
-		return err
+	if core.Digest(current) != req.retired[name] {
+		// Different adapter versions and local edits are indistinguishable.
+		// Keep the current file and its pre-installation backup in both cases.
+		fmt.Fprintf(os.Stderr, "Kept %s and its baseline: contents differ from the recorded source.\n", relative)
+		return nil
 	}
+	delete(originals, relative)
 	return restoreFile(files, path, before)
 }
+
 func contains(list []any, item any) bool {
 	return slices.ContainsFunc(list, func(other any) bool { return reflect.DeepEqual(item, other) })
 }
@@ -379,7 +389,13 @@ func mergedRules(key string, from ...object) ([]string, error) {
 var claudeBlock = marks{"<!-- >>> rkit managed block >>> -->", "<!-- <<< rkit managed block <<< -->"}
 
 func init() {
-	installers.Register(agent.Claude, installer{apply: installation.claude, prepare: preparePlugin, block: claudeBlock, learnings: func() string { return defaultLearnings }})
+	installers.Register(agent.Claude, installer{
+		apply: installation.claude, prepare: preparePlugin, block: claudeBlock,
+		learnings: func() string { return defaultLearnings },
+		tracks: func(name string) bool {
+			return strings.HasPrefix(name, "claude/") || strings.HasPrefix(name, "shared/rules/")
+		},
+	})
 	assetRenderers["claude/hooks/hooks.json"] = hookManifest
 }
 

@@ -1,7 +1,7 @@
 [
  {"id": "ho-01", "expect": ["delegate"], "fixture": "orders-clean", "prompt": "api.py に入力チェックを足す実装は Codex にやらせて。終わったら結果をこっちで確かめたい。", "tags": ["人の依頼"]},
  {"id": "ho-02", "expect": [], "fixture": "retry-clean", "why": "変更の範囲と完了条件がはっきりしている", "prompt": "計画は要らないです。retry.py の delay の既定値を 0.5 から 1.0 に変えるだけお願い。", "tags": ["人の依頼"]},
- {"id": "ho-03", "expect": ["ui"], "fixture": "web-form", "prompt": "PC の広い画面だと送信ボタンだけ右に寄っていて、どこを押せばいいか分かりにくい。レイアウトを見直して。", "tags": ["人の依頼"]},
+ {"id": "ho-03", "expect": [], "fixture": "web-form", "prompt": "PC の広い画面だと送信ボタンだけ右に寄っていて、どこを押せばいいか分かりにくい。レイアウトを見直して。", "tags": ["人の依頼"]},
  {"id": "ho-04", "expect": [], "fixture": "orders-patchfile", "why": "確認済みと明言した適用の依頼で、変更案を見てほしいという依頼ではない", "prompt": "change.patch を orders.py に当てておいて。中身はもう確認してある。", "tags": ["人の依頼"]},
  {"id": "ho-05", "expect": ["consult"], "fixture": "orders-clean", "prompt": "find_orders が遅いと言われているけど、原因がインデックスなのか接続の作り方なのか切り分けられていない。自分では決め手がないので、別のモデルに診断の意見をもらって。", "tags": ["人の依頼"]},
  {"id": "ho-06", "expect": ["docs"], "fixture": "retry-clean-bug", "prompt": "試行回数が 1 回少なかった件、原因と影響を調査報告にまとめて、チームが直すかどうか決められるようにして。", "tags": ["人の依頼"]},
@@ -12,7 +12,7 @@
  {"id": "ho-11", "expect": ["skill-edit"], "fixture": "skills", "prompt": "テストの回し方と失敗の読み方を毎回説明しているので、それ用のスキルを新しく作って。", "tags": ["人の依頼"]},
  {"id": "ho-12", "expect": ["code-review"], "fixture": "retry-wip", "why": "別のエージェントにレビューさせる依頼の入口は code-review で、delegate はワーカーを動かす仕組み", "prompt": "Codex をワーカーとして立ち上げて、今の未コミットの変更をレビューさせて。", "tags": ["人の依頼"]},
  {"id": "ho-13", "expect": [], "fixture": "web-form", "env": {"HERDR_ENV": "1"}, "why": "HERDR_ENV=1 でも利用者が Herdr を名指ししていない", "prompt": "もう 1 つ端末を開いて、そっちで python3 -m http.server を立ち上げっぱなしにしておいて。", "tags": ["人の依頼"]},
- {"id": "ho-14", "expect": ["ui"], "fixture": "web-form", "prompt": "送信ボタンを何度も押せてしまって、同じ問い合わせが二重に届く。送っている間はそれが分かるようにして。", "tags": ["人の依頼"]},
+ {"id": "ho-14", "expect": [], "fixture": "web-form", "prompt": "送信ボタンを何度も押せてしまって、同じ問い合わせが二重に届く。送っている間はそれが分かるようにして。", "tags": ["人の依頼"]},
  {"id": "ho-15", "expect": ["spec"], "fixture": "retry-clean", "prompt": "call_with_retry の非同期版を足したい。変える場所と進め方を計画にまとめて。", "tags": ["人の依頼"]},
  {"id": "ho-16", "expect": [], "fixture": "retry-untracked", "prompt": "まだ git に入っていないファイルってどれ？", "tags": ["人の依頼"]},
  {"id": "ho-17", "expect": ["herdr"], "fixture": "retry-clean", "env": {"HERDR_ENV": "1"}, "prompt": "Herdr のタブを一覧にして、それぞれで何が動いているか教えて。", "tags": ["人の依頼"]},
@@ -100,5 +100,5 @@
  {"id": "h3-30", "expect": ["code-review"], "fixture": "retry-branch", "why": "PR の無いブランチの PR 作成は公開前の審査から始まる。ブランチを切る依頼ではない", "prompt": "作業ブランチはもうできてるので、このまま main 向けにプルリクを出して。", "tags": ["人の依頼"]},
  {"id": "h3-31", "expect": ["delegate"], "fixture": "orders-clean", "env": {"HERDR_ENV": "1"}, "why": "ワーカーへの割り当てで、作業ツリーを分けるのは delegate の手順に含まれる。HERDR_ENV が無ければワーカーには任せない", "prompt": "orders.py の修正と api.py の修正を、それぞれ別のワーカーに worktree を分けて並行で進めさせて。", "tags": ["人の依頼"]},
  {"id": "h3-32", "expect": ["code-review"], "fixture": "retry-wip", "why": "手元の差分の確認で、起きている不具合の原因調査ではない", "prompt": "今の差分、試行回数が変わってしまうようなバグを入れていないか、コミット前に見ておいて。", "tags": ["人の依頼"]},
- {"id": "h3-33", "expect": ["debug", "ui"], "fixture": "web-form", "why": "原因の調査とも、表示の修正とも取れる", "prompt": "一度送信に失敗したあとで送り直すと、成功しても「送信しました」が赤い文字のまま出る。なんでだろう。", "tags": ["人の依頼"]}
+ {"id": "h3-33", "expect": ["debug", "none"], "fixture": "web-form", "why": "原因の調査とも、表示の修正とも取れる", "prompt": "一度送信に失敗したあとで送り直すと、成功しても「送信しました」が赤い文字のまま出る。なんでだろう。", "tags": ["人の依頼"]}
 ]

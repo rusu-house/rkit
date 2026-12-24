@@ -9,7 +9,7 @@ import (
 var piBlock = marks{"<!-- BEGIN rkit:pi -->", "<!-- END rkit:pi -->"}
 
 func init() {
-	installers.Register(agent.Pi, installer{apply: installation.pi, block: piBlock, learnings: func() string { return agent.Lookup(agent.Pi).Learnings("~") }})
+	installers.Register(agent.Pi, installer{apply: installation.pi, tracks: tracksSkill, block: piBlock, learnings: func() string { return agent.Lookup(agent.Pi).Learnings("~") }})
 }
 
 func (req installation) pi(p *plan) error {
@@ -28,7 +28,7 @@ func (req installation) pi(p *plan) error {
 	if err != nil {
 		return err
 	}
-	if err := req.retireCodexSkills(p, skills, learn, markers); err != nil {
+	if err := req.retireCodexSkills(p, skills, markers); err != nil {
 		return err
 	}
 	p.block(filepath.Join(dir, "AGENTS.md"), piBlock, instructions("interactive"), req.remove)

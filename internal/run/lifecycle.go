@@ -38,14 +38,19 @@ func readHook(name string) int {
 	}
 	value, err := core.DecodeJSON(input)
 	data := core.Obj(value)
+	if err != nil || data == nil {
+		return 0
+	}
 	if name == "stop-run-guard" && dir == "" {
+		// Native workers have a role but no run directory. Some hosts
+		// invoke this guard directly, without an adapter event filter.
+		if os.Getenv("RKIT_ROLE") != "" {
+			return 0
+		}
 		if code := coordinatorStop(data); code != 0 {
 			return code
 		}
 		return stopChecks(data)
-	}
-	if err != nil || data == nil {
-		return 0
 	}
 	role := env("RKIT_ROLE", "worker")
 	worker := env("RKIT_WORKER_ID", role)

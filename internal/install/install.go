@@ -200,9 +200,12 @@ const skillsPrefix = "shared/skills/"
 type installer struct {
 	apply     func(installation, *plan) error
 	prepare   func(home, share, version string) (func() error, error)
+	tracks    func(string) bool
 	block     marks
 	learnings func() string
 }
+
+func tracksSkill(name string) bool { return strings.HasPrefix(name, skillsPrefix) }
 
 var installers = agent.Bindings[installer]{}
 var assetRenderers = map[string]func([]byte, string) ([]byte, error){}
@@ -346,7 +349,7 @@ func registryError(err error) error {
 type installation struct {
 	options
 	home, share, binary, cfg string
-	retired                  []string
+	retired                  map[string]string
 }
 
 func stringList(data object, key string) ([]string, error) {
@@ -405,7 +408,8 @@ func (o options) install() error {
 		return err
 	}
 	req := installation{options: o, home: home, share: share, binary: core.InstalledBin(home), cfg: cmp.Or(cfg, previous.config)}
-	if req.retired, err = retiredAssets(previous.assets); err != nil {
+	p := &plan{}
+	if err := req.plan(p, kinds, previous); err != nil {
 		return err
 	}
 	var after []func() error
@@ -414,10 +418,6 @@ func (o options) install() error {
 		if err != nil {
 			return err
 		}
-	}
-	p := &plan{}
-	if err := req.plan(p, kinds, previous); err != nil {
-		return err
 	}
 	if o.herdr && !o.dry {
 		if err := installHerdr(); err != nil {
@@ -462,15 +462,18 @@ func lockShare(share string) (*os.File, error) {
 
 // profile records what the previous installation connected and copied.
 type profile struct {
-	agents map[string]bool
-	assets []string
-	config string
+	agents  map[string]bool
+	assets  []string
+	pending map[string]map[string]string
+	config  string
 }
 
 func profilePath(share string) string { return filepath.Join(share, "install-profile.json") }
 
+func pendingPath(share string) string { return filepath.Join(share, "pending-retirements.json") }
+
 func readProfile(share string) (profile, error) {
-	saved := profile{agents: map[string]bool{}}
+	saved := profile{agents: map[string]bool{}, pending: map[string]map[string]string{}}
 	data, err := readObject(profilePath(share))
 	if err != nil {
 		return saved, err
@@ -490,6 +493,31 @@ func readProfile(share string) (profile, error) {
 		}
 	}
 	saved.config = core.Str(data["config"])
+	pending, err := readObject(pendingPath(share))
+	if err != nil {
+		return saved, err
+	}
+	for kind, raw := range pending {
+		values := core.Obj(raw)
+		if values == nil {
+			return saved, errors.New("Invalid retirement record")
+		}
+		// Validate all paths and ignore any assets reintroduced since then.
+		names, err := retiredAssets(core.SortedKeys(values))
+		if err != nil {
+			return saved, err
+		}
+		// An older binary can remove an adapter without updating this file.
+		if !saved.agents[kind] {
+			continue
+		}
+		for _, name := range names {
+			if saved.pending[kind] == nil {
+				saved.pending[kind] = map[string]string{}
+			}
+			saved.pending[kind][name] = core.Str(values[name])
+		}
+	}
 	return saved, nil
 }
 
@@ -508,7 +536,51 @@ func retiredAssets(previous []string) ([]string, error) {
 	return retired, nil
 }
 
+// An adapter updated separately still needs to recognize the old
+// installed copy. Keep its digest outside the plugin's skill tree.
+func (req installation) rememberRetired(previous profile, retired []string) error {
+	for _, name := range retired {
+		path := filepath.Join(req.share, name)
+		source, err := old(path)
+		if err != nil {
+			return err
+		}
+		for kind := range previous.agents {
+			target, err := installers.Require(kind)
+			if err != nil {
+				return err
+			}
+			if target.tracks == nil || !target.tracks(name) {
+				continue
+			}
+			if previous.pending[kind] == nil {
+				previous.pending[kind] = map[string]string{}
+			}
+			if _, ok := previous.pending[kind][name]; ok {
+				continue
+			}
+			digest := ""
+			if core.IsFile(path) {
+				text := source
+				if host := agent.Lookup(kind); strings.HasPrefix(name, skillsPrefix) && host.Learnings != nil {
+					text = strings.ReplaceAll(text, defaultLearnings, host.Learnings(req.home))
+				}
+				digest = core.Digest(text)
+			}
+			previous.pending[kind][name] = digest
+		}
+	}
+	return nil
+}
+
 func (req installation) plan(p *plan, kinds []string, previous profile) error {
+	retired, err := retiredAssets(previous.assets)
+	if err != nil {
+		return err
+	}
+	if err := req.rememberRetired(previous, retired); err != nil {
+		return err
+	}
 	if !req.remove {
 		if err := req.copyAssets(p); err != nil {
 			return err
@@ -519,9 +591,11 @@ func (req installation) plan(p *plan, kinds []string, previous profile) error {
 		if err != nil {
 			return err
 		}
+		req.retired = previous.pending[kind]
 		if err := target.apply(req, p); err != nil {
 			return err
 		}
+		delete(previous.pending, kind)
 		if p.err != nil {
 			return p.err
 		}
@@ -531,12 +605,20 @@ func (req installation) plan(p *plan, kinds []string, previous profile) error {
 			previous.agents[kind] = true
 		}
 	}
-	if !req.remove {
-		for _, path := range req.retired {
-			p.remove(filepath.Join(req.share, path))
-		}
-		if req.cfg != "" {
-			p.json(config.Pointer(), object{"config_path": req.cfg}, false)
+	if !req.remove && req.cfg != "" {
+		p.json(config.Pointer(), object{"config_path": req.cfg}, false)
+	}
+	// Persist the remaining adapters' digests before deleting any sources.
+	// Commit the new manifest only after every deletion succeeds. On an
+	// interrupted upgrade, the old manifest still lists the work to retry.
+	if len(previous.pending) > 0 {
+		p.json(pendingPath(req.share), previous.pending, false)
+	} else {
+		p.remove(pendingPath(req.share))
+	}
+	if !req.remove || len(previous.agents) == 0 {
+		for _, name := range retired {
+			p.remove(filepath.Join(req.share, name))
 		}
 	}
 	if len(previous.agents) == 0 {

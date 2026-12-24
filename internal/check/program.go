@@ -45,7 +45,7 @@ func (r *runner) programEnv(env []string, args ...string) (outcome, error) {
 }
 
 func (r *runner) workflows() (outcome, error) {
-	const folder = "claude/workflows"
+	const folder = "examples/workflows"
 	files, err := os.ReadDir(filepath.Join(r.root, folder))
 	if err != nil {
 		return fail, err

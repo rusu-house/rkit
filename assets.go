@@ -25,8 +25,6 @@ func version() string {
 //go:embed claude/agents/ci-manager-settings.json
 //go:embed claude/hooks/hooks.json
 //go:embed claude/settings.json
-//go:embed claude/workflows/onboarding.js
-//go:embed claude/workflows/review-verify.js
 //go:embed shared/AGENTS.md
 //go:embed shared/agents/advisor-prompt.txt
 //go:embed shared/agents/ci-manager.md
@@ -63,5 +61,4 @@ func version() string {
 //go:embed shared/skills/skill-edit/SKILL.md
 //go:embed shared/skills/skill-edit/references/propose.md
 //go:embed shared/skills/spec/SKILL.md
-//go:embed shared/skills/ui/SKILL.md
 var Files embed.FS
