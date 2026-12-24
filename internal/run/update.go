@@ -79,20 +79,16 @@ func changeLocked(cmd, dir string, o options, worker any) (object, error) {
 		return nil, ErrRevisionChanged
 	}
 	actor := o.get("--actor", "coordinator")
-	var d display
 	switch cmd {
 	case "heartbeat":
 		return s, heartbeat(dir, s, actor, o.number("--lease-seconds", 21600))
 	case "set-worker":
 		err = setWorker(dir, s, actor, worker, o.has("--replace"))
 	default:
-		if cmd == "checkpoint" {
-			d = display{o.all("--done"), o.all("--evidence"), o.all("--blocker"), o.text("--decision-needed")}
-		}
 		err = transition(dir, r, s, o, worker, nil)
 	}
 	if err == nil {
-		err = progress(dir, s, d)
+		err = Progress(dir, s)
 	}
 	return s, err
 }

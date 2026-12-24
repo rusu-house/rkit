@@ -85,6 +85,30 @@ func TestCheckpointSurvivesRoutineUpdates(t *testing.T) {
 	}
 }
 
+func TestCheckpointKeepsCurrentOutcomeSeparateFromEarlierEvidence(t *testing.T) {
+	for _, state := range []string{"completed", "cancelled", "failed", "blocked"} {
+		t.Run(state, func(t *testing.T) {
+			dir := newRun(t)
+			if _, err := Checkpoint(dir, options{"--state": {"running"}, "--summary": {"Compare invoices"},
+				"--done": {"Checked companies"}, "--evidence": {"old.csv"}}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Checkpoint(dir, options{"--state": {state}, "--summary": {"Current outcome"}}); err != nil {
+				t.Fatal(err)
+			}
+			text, err := core.ReadText(filepath.Join(dir, "progress.md"))
+			current, previous, ok := strings.Cut(text, "## Previous checkpoint")
+			if err != nil || !ok || !strings.Contains(current, "Current outcome") ||
+				strings.Contains(current, "old.csv") || !strings.Contains(previous, "old.csv") {
+				t.Fatalf("missing outcome or misplaced evidence: %v\n%s", err, text)
+			}
+			if (state == "failed" || state == "blocked") && !strings.Contains(current, "## Blockers\n\n- Current outcome") {
+				t.Fatal("missing reason", current)
+			}
+		})
+	}
+}
+
 func TestInboxFollowsCurrentCoordinator(t *testing.T) {
 	t.Setenv("RKIT_RUN_DIR", "")
 	r := object{"coordinator": object{"session_id": "creator", "pane_id": "first"}}
