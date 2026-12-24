@@ -194,7 +194,7 @@ func Reopen(dir string, o options) (object, error) {
 	}
 	actor := o.text("--actor")
 	maps.Copy(s, object{"state": "queued", "actor": actor, "summary": clean(o.text("--summary")), "next_action": clean(o.text("--next-action")), "updated_at": at, "heartbeat_at": at, "lease_owner": nil, "lease_expires_at": nil, "revision": rev(s) + 1, "worker": object{}})
-	for _, k := range []string{"worker_session", "context_release", "followup_request", "outcome", "outcome_prompted"} {
+	for _, k := range []string{"worker_session", "context_release", "followup_request", "outcome", "outcome_prompted", "last_checkpoint"} {
 		delete(s, k)
 	}
 	if err := saveSettled(dir, s, actor); err != nil {

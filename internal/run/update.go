@@ -192,6 +192,15 @@ func transition(dir string, r, s object, o options, worker any, outcome object) 
 	}
 	s["actor"], s["state"], s["summary"], s["next_action"] = actor, target, clean(o.text("--summary")), clean(o.text("--next-action"))
 	s["updated_at"], s["heartbeat_at"], s["revision"] = at, at, rev(s)+1
+	if o.has("--done") || o.has("--evidence") || o.has("--blocker") || o.has("--decision-needed") {
+		// Replace the entire note under the revision lock. Never attach
+		// evidence from a previous result to a new claim.
+		s["last_checkpoint"] = object{
+			"revision": rev(s), "attempt": attempt(s), "summary": s["summary"],
+			"done": checkpointItems(o["--done"]), "evidence": checkpointItems(o["--evidence"]),
+			"blockers": checkpointItems(o["--blocker"]), "decision_needed": clean(o.text("--decision-needed")),
+		}
+	}
 	if outcome == nil {
 		delete(s, "outcome")
 	} else {
@@ -259,7 +268,7 @@ func nextAttempt(dir string, r, s object, at string) (object, error) {
 	if entry != nil {
 		s["attempts"] = append(core.Array(s["attempts"]), entry)
 	}
-	for _, key := range []string{"context_release", "followup_request", "report_evidence", "outcome_prompted"} {
+	for _, key := range []string{"context_release", "followup_request", "report_evidence", "outcome_prompted", "last_checkpoint"} {
 		delete(s, key)
 	}
 	s["attempt"] = next
