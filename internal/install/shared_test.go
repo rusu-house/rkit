@@ -106,7 +106,7 @@ func TestUpgradeRetiresOptionalAssets(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Model a previous release, including an original file and a user edit.
-	for _, file := range []string{"workflows/onboarding.js", "workflows/review-verify.js", "workflows/old.js"} {
+	for _, file := range []string{"workflows/onboarding.js", "workflows/review-verify.js", "output-styles/old.md"} {
 		name := "claude/" + file
 		if exists(filepath.Join(dir, file)) || exists(filepath.Join(share, name)) {
 			t.Fatalf("new install still ships %s", file)
@@ -124,7 +124,7 @@ func TestUpgradeRetiresOptionalAssets(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	originals["workflows/old.js"] = []int{109, 105, 110, 101}      // mine
+	originals["output-styles/old.md"] = []int{109, 105, 110, 101}  // mine
 	originals["workflows/review-verify.js"] = []int{111, 108, 100} // old
 	record["assets"] = append(core.Array(record["assets"]), "shared/skills/ui/SKILL.md")
 	plugin := filepath.Join(share, "shared/skills/ui/SKILL.md")
@@ -166,8 +166,8 @@ func TestUpgradeRetiresOptionalAssets(t *testing.T) {
 	if err := (options{agent: "claude"}).install(); err != nil {
 		t.Fatal(err)
 	}
-	if exists(plugin) || exists(filepath.Join(dir, "workflows/onboarding.js")) {
-		t.Fatal("separate upgrades left retired files active")
+	if exists(plugin) || exists(filepath.Join(share, "claude/workflows/onboarding.js")) {
+		t.Fatal("separate upgrades left retired plugin files active")
 	}
 	install()
 	install()
@@ -190,11 +190,8 @@ func TestUpgradeRetiresOptionalAssets(t *testing.T) {
 			t.Errorf("missing user edits in %s: %v", file, err)
 		}
 	}
-	if exists(filepath.Join(dir, "workflows/onboarding.js")) {
-		t.Error("unchanged bundled workflow remained installed")
-	}
-	for file, want := range map[string]string{"review-verify.js": "edited", "old.js": "mine"} {
-		if got, err := old(filepath.Join(dir, "workflows", file)); err != nil || got != want {
+	for file, want := range map[string]string{"workflows/onboarding.js": "bundled", "workflows/review-verify.js": "edited", "output-styles/old.md": "mine"} {
+		if got, err := old(filepath.Join(dir, file)); err != nil || got != want {
 			t.Errorf("%s: got %q, want %q (%v)", file, got, want, err)
 		}
 	}
@@ -212,14 +209,16 @@ func TestKnownWorkflowFromAnotherVersionIsNotProof(t *testing.T) {
 	if err := stageFile(path, data, false); err != nil {
 		t.Fatal(err)
 	}
-	req := installation{retired: map[string]string{name: core.Digest("another adapter's source")}}
-	var p plan
-	before := object{file: []any{1, 2, 3}}
-	if err := req.retireClaudeFile(&p, before, dir, name); err != nil {
-		t.Fatal(err)
-	}
-	if len(p.normal) != 0 || before[file] == nil {
-		t.Fatal("overwrote an ambiguous installation or forgot the original")
+	for _, source := range []string{"another adapter's source", string(data)} {
+		req := installation{retired: map[string]string{name: core.Digest(source)}}
+		var p plan
+		before := object{file: []any{1, 2, 3}}
+		if err := req.retireClaudeFile(&p, before, dir, name); err != nil {
+			t.Fatal(err)
+		}
+		if len(p.normal) != 0 || before[file] == nil {
+			t.Fatal("overwrote an ambiguous installation or forgot the original")
+		}
 	}
 }
 
@@ -263,7 +262,7 @@ func TestRetirementAfterOlderUninstall(t *testing.T) {
 	}
 }
 
-func TestRestoreRetiredWorkflowAfterInterruption(t *testing.T) {
+func TestRestoreRetiredStyleAfterInterruption(t *testing.T) {
 	home := isolatedHome(t)
 	t.Setenv("PATH", home)
 	share := os.Getenv("RKIT_ROOT")
@@ -271,7 +270,7 @@ func TestRestoreRetiredWorkflowAfterInterruption(t *testing.T) {
 	if err := (options{agent: "claude"}).install(); err != nil {
 		t.Fatal(err)
 	}
-	const file = "workflows/onboarding.js"
+	const file = "output-styles/old.md"
 	path := filepath.Join(dir, file)
 	baseline := filepath.Join(dir, ".rkit-file-baseline.json")
 	originals, err := core.Object(baseline)

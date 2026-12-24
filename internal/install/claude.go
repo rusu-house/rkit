@@ -150,6 +150,13 @@ func (req installation) retireClaudeFile(files *plan, originals object, dir, nam
 	if !core.IsFile(path) {
 		return nil
 	}
+	// The former workflow installer recorded only the original bytes.
+	// Another adapter can replace the shared source with exactly the same
+	// bytes as a local edit. Never infer ownership from that comparison.
+	if strings.HasPrefix(relative, "workflows/") {
+		fmt.Fprintf(os.Stderr, "Kept %s and its baseline: the installed workflow version is unknown.\n", relative)
+		return nil
+	}
 	current, err := old(path)
 	if err != nil {
 		return err
