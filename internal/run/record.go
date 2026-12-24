@@ -220,6 +220,34 @@ type display struct {
 	decision                 string
 }
 
+func checkpointItems(items []string) []any {
+	out := make([]any, len(items))
+	for i, item := range items {
+		out[i] = clean(item)
+	}
+	return out
+}
+
+// Historical context only. A checkpoint is never a verification record,
+// a current blocker or permission to act.
+func previousCheckpoint(s object) string {
+	c := core.Obj(s["last_checkpoint"])
+	if c == nil || rev(c) >= rev(s) || attempt(c) != attempt(s) {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "\n## Previous checkpoint (revision %d)\n\n%s\n", rev(c), clean(core.Str(c["summary"])))
+	for _, key := range []string{"done", "evidence", "blockers"} {
+		for _, v := range core.Array(c[key]) {
+			fmt.Fprintf(&b, "- %s: %s\n", key, clean(core.Str(v)))
+		}
+	}
+	if decision := core.Str(c["decision_needed"]); decision != "" {
+		fmt.Fprintf(&b, "- decision requested: %s\n", clean(decision))
+	}
+	return b.String()
+}
+
 func bullets(items []string, empty string) string {
 	if len(items) == 0 {
 		return "- " + empty
@@ -232,6 +260,12 @@ func bullets(items []string, empty string) string {
 }
 func progress(dir string, s object, d display) error {
 	state, summary := core.Str(s["state"]), core.Str(s["summary"])
+	// A refresh can rewrite progress.md without advancing the revision.
+	// In that case render the current note, not an empty transition.
+	if c := core.Obj(s["last_checkpoint"]); c != nil && rev(c) == rev(s) && attempt(c) == attempt(s) {
+		d = display{done: paths(c["done"]), evidence: paths(c["evidence"]),
+			blockers: paths(c["blockers"]), decision: core.Str(c["decision_needed"])}
+	}
 	if d.done == nil && Terminal(state) && summary != "" {
 		d.done = []string{summary}
 	}
@@ -251,8 +285,11 @@ func progress(dir string, s object, d display) error {
 	if next == "" {
 		next = "No next action."
 	}
+	if summary != "" && !Terminal(state) && summary != next {
+		next = clean(summary) + "\n- " + next
+	}
 	text := fmt.Sprintf("# Progress\n\nRevision: %d\n\nUpdated: %s  \nActor: %s  \nState: %s\n\n## Done\n\n%s\n\n## Evidence\n\n%s\n\n## Now\n\n- %s\n\n## Blockers\n\n%s\n\n## Decision needed\n\n- %s\n", rev(s), core.Str(s["updated_at"]), clean(core.Str(s["actor"])), state, bullets(d.done, "Nothing new."), bullets(d.evidence, "No new evidence."), next, bullets(d.blockers, "None."), clean(d.decision))
-	return core.AtomicText(filepath.Join(dir, "progress.md"), []byte(text))
+	return core.AtomicText(filepath.Join(dir, "progress.md"), []byte(text+previousCheckpoint(s)))
 }
 
 func SameAssignment(s, m object) bool {

@@ -21,6 +21,94 @@ func newRun(t *testing.T) string {
 	return dir
 }
 
+func TestCheckpointSurvivesRoutineUpdates(t *testing.T) {
+	dir := newRun(t)
+	spec, ok := Session.Child("checkpoint")
+	_, opts, parseErr := parse([]string{dir, "--state", "running", "--actor", "coordinator", "--summary", "Compare totals", "--expected-revision", "0"}, spec, true)
+	if !ok || parseErr != nil || opts.text("--expected-revision") != "0" {
+		t.Fatal("checkpoint must accept the current revision", parseErr)
+	}
+	_, err := Checkpoint(dir, options{"--state": {"running"}, "--actor": {"coordinator"},
+		"--expected-revision": {opts.text("--expected-revision")},
+		"--increment-attempt": {"true"}, "--summary": {"Compare totals"},
+		"--done": {"Legacy total is 100", "Tax included"}, "--evidence": {"old.csv", "password=HIDDEN"},
+		"--blocker": {"missing export"}, "--decision-needed": {"Confirm rounding"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Checkpoint(dir, options{"--state": {"running"}, "--expected-revision": {"0"}, "--done": {"stale"}}); !errors.Is(err, ErrRevisionChanged) {
+		t.Fatalf("expected stale write to fail: %v", err)
+	}
+	current, err := Status(dir)
+	if err != nil || Progress(dir, current) != nil {
+		t.Fatal("refresh failed", err)
+	}
+	if text, err := core.ReadText(filepath.Join(dir, "progress.md")); err != nil || !strings.Contains(text, "old.csv") || !strings.Contains(text, "Compare totals") {
+		t.Fatal("refresh lost the current note", err)
+	}
+	if _, err := Update(dir, options{"--state": {"running"}, "--summary": {"Implementation started"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Checkpoint(dir, options{"--state": {"running"}, "--summary": {"More work"}}); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Status(dir)
+	c := core.Obj(s["last_checkpoint"])
+	if err != nil || s["summary"] != "More work" || rev(c) != 1 || attempt(c) != attempt(s) ||
+		c["summary"] != "Compare totals" || c["decision_needed"] != "Confirm rounding" ||
+		!reflect.DeepEqual(core.Array(c["done"]), []any{"Legacy total is 100", "Tax included"}) ||
+		!reflect.DeepEqual(core.Array(c["blockers"]), []any{"missing export"}) ||
+		!reflect.DeepEqual(core.Array(c["evidence"]), []any{"old.csv", "password=[REDACTED]"}) {
+		t.Fatalf("bad checkpoint: %v (%v)", c, err)
+	}
+	for _, name := range []string{"progress.md", "status.json", "events.jsonl"} {
+		text, err := core.ReadText(filepath.Join(dir, name))
+		if err != nil || strings.Contains(text, "HIDDEN") || strings.Contains(text, "stale") ||
+			(name == "progress.md" && (!strings.Contains(text, "old.csv") || !strings.Contains(text, "Legacy total is 100") || !strings.Contains(text, "More work"))) {
+			t.Fatalf("wrong evidence in %s", name)
+		}
+	}
+	if _, err := Checkpoint(dir, options{"--state": {"running"}, "--done": {"new result"}}); err != nil {
+		t.Fatal(err)
+	}
+	s, _ = Status(dir)
+	if c := core.Obj(s["last_checkpoint"]); rev(c) != rev(s) || len(core.Array(c["evidence"])) != 0 || core.Str(c["decision_needed"]) != "" {
+		t.Fatal("combined old evidence with new claims", c)
+	}
+	if _, err := Update(dir, options{"--state": {"running"}, "--increment-attempt": {"true"}}); err != nil {
+		t.Fatal(err)
+	}
+	s, _ = Status(dir)
+	archive, err := core.ReadText(filepath.Join(dir, "attempts", "1", "progress.md"))
+	if s["last_checkpoint"] != nil || err != nil || !strings.Contains(archive, "new result") {
+		t.Fatal("did not isolate attempts", err)
+	}
+}
+
+func TestCheckpointKeepsCurrentOutcomeSeparateFromEarlierEvidence(t *testing.T) {
+	for _, state := range []string{"completed", "cancelled", "failed", "blocked"} {
+		t.Run(state, func(t *testing.T) {
+			dir := newRun(t)
+			if _, err := Checkpoint(dir, options{"--state": {"running"}, "--summary": {"Compare invoices"},
+				"--done": {"Checked companies"}, "--evidence": {"old.csv"}}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Checkpoint(dir, options{"--state": {state}, "--summary": {"Current outcome"}}); err != nil {
+				t.Fatal(err)
+			}
+			text, err := core.ReadText(filepath.Join(dir, "progress.md"))
+			current, previous, ok := strings.Cut(text, "## Previous checkpoint")
+			if err != nil || !ok || !strings.Contains(current, "Current outcome") ||
+				strings.Contains(current, "old.csv") || !strings.Contains(previous, "old.csv") {
+				t.Fatalf("missing outcome or misplaced evidence: %v\n%s", err, text)
+			}
+			if (state == "failed" || state == "blocked") && !strings.Contains(current, "## Blockers\n\n- Current outcome") {
+				t.Fatal("missing reason", current)
+			}
+		})
+	}
+}
+
 func TestInboxFollowsCurrentCoordinator(t *testing.T) {
 	t.Setenv("RKIT_RUN_DIR", "")
 	r := object{"coordinator": object{"session_id": "creator", "pane_id": "first"}}
