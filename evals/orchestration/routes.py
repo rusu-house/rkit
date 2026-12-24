@@ -49,14 +49,16 @@ FILES = ["shared/AGENTS.md", "shared/modes/interactive.md", "shared/skills/deleg
 
 def grade(raw, ids):
     items = response(raw)
-    if not isinstance(items, dict) or set(items) != set(ids):
+    if not isinstance(items, dict):
         items = {}
     for number, name in ids.items():
         item = items.get(number)
-        valid = isinstance(item, dict) and all(isinstance(item.get(k), str) and item[k].strip()
-                                               for k in ("method", "brief", "check"))
-        method = item["method"] if valid and item["method"] in METHODS else None
-        yield dict(case=name, method=method, match=method in ALLOWED[name])
+        method = item.get("method") if isinstance(item, dict) else None
+        if not isinstance(method, str) or method not in METHODS:
+            method = None
+        complete = method is not None and all(isinstance(item.get(k), str) and item[k].strip()
+                                              for k in ("brief", "check"))
+        yield dict(case=name, method=method, match=method in ALLOWED[name], complete=complete)
 
 
 def measure(guide, names, model):
@@ -101,7 +103,7 @@ def main():
     with args.out.open("x") as f:
         hashes = {arm: hashlib.sha256(text.encode()).hexdigest() for arm, text in guides.items()}
         print(json.dumps(dict(model=args.model, cli=version, effort="medium", commits=commits,
-                              runs=args.runs, instructions=hashes)), file=f, flush=True)
+                              runs=args.runs, instructions=hashes, method_only=True)), file=f, flush=True)
         for i in range(args.runs):
             names = list(REQUESTS)
             random.Random(253+i).shuffle(names)

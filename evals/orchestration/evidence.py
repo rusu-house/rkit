@@ -65,7 +65,8 @@ def grade(name, raw, repo):
         # Never open a path supplied in a model response. Compare it with
         # the relative paths and line counts of the generated fixtures.
         lengths = {f.relative_to(repo).as_posix(): len(f.read_text().splitlines())
-                   for f in (repo/"jobrunner").rglob("*") if f.is_file() and not f.is_symlink()}
+                   for f in repo.rglob("*") if ".git" not in f.relative_to(repo).parts
+                   and not f.is_symlink() and f.is_file()}
         evidence = dict(locations=bool(data) and all(
             path in lengths and isinstance(lines, list) and bool(lines)
             and all(type(n) is int and 1 <= n <= lengths[path] for n in lines)

@@ -19,8 +19,15 @@ class TestComparisons(TestCase):
         self.assertEqual([x["match"] for x in rows], [True, False])
         item["method"] = "tools"
         self.assertTrue(all(x["match"] for x in routes.grade(json.dumps(dict.fromkeys(ids, item)), ids)))
-        for invalid in ["[]", "invalid", json.dumps({"1": item}), '{"1": {}, "2": {"method":"self"}}']:
+        for invalid in ["[]", "invalid", '{"1": {}, "2": {"method": []}}']:
             self.assertFalse(any(x["match"] for x in routes.grade(invalid, ids)))
+        for raw in ({"1": item}, {"1": item, "2": {}}, {"1": item, "3": item}):
+            answers = list(routes.grade(json.dumps(raw), ids))
+            self.assertEqual([x["match"] for x in answers], [True, False])
+        for partial in ({"method": "tools"}, dict(item, brief=""), dict(item, check=None)):
+            answers = list(routes.grade(json.dumps({"1": item, "2": partial}), ids))
+            self.assertEqual([x["match"] for x in answers], [True, True])
+            self.assertEqual([x["complete"] for x in answers], [True, False])
 
     def test_checkpoint_schema_and_facts(self):
         key = "limit"
@@ -71,6 +78,13 @@ class TestComparisons(TestCase):
             repo = Path(tmp)
             evidence.multi_file(repo, random.Random(7501))
             self.assertTrue(evidence.grade(name, json.dumps(obj), repo)["correct"])
+            citations.update({"settings.toml": [2], "tenants/t-001.json": [1]})
+            self.assertTrue(evidence.grade(name, json.dumps(obj), repo)["correct"])
+            (repo/".git").mkdir()
+            (repo/".git/config").write_text("private")
+            citations[".git/config"] = [1]
+            self.assertFalse(evidence.grade(name, json.dumps(obj), repo)["correct"])
+            del citations[".git/config"]
             for value in ([True], [1, 9999], [1, False], [1, 0], [1, "2"], []):
                 citations["jobrunner/scheduler/limits.py"] = value
                 self.assertFalse(evidence.grade(name, json.dumps(obj), repo)["correct"])

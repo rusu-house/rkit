@@ -51,8 +51,12 @@ func Allowed(plan string, count int, retry bool) bool {
 }
 """,
         tuple(f'Allowed("{plan}",{n},{str(retry).lower()})=={str(0 < n <= (limit + (3 if retry and limit > 17 else 0))).lower()}'
-              for plan, limit in (("free", 17), ("team", 65), ("pro", 240), ("TEAM", 0))
-              for retry in (True, False) for n in (-1, 0, 1, limit, limit+1, limit+3, limit+4))),
+              for plan, limit in (("free", 17), ("team", 65), ("pro", 240))
+              for retry in (True, False) for n in (-1, 0, 1, limit, limit+1, limit+3, limit+4))
+        + tuple(f'!Allowed("{plan}",{n},{str(retry).lower()})'
+                for plan, n in (("TEAM", -1), ("TEAM", 0), ("TEAM", 1), ("PRO", 1),
+                                ("Free", 1), ("enterprise", 1), ("", 7))
+                for retry in (True, False))),
     "window": Case(
         "会議室の利用可能時間を算出する",
         "var _ func(int, int, [][2]int) int = Available\nvar _ = Available",
@@ -79,7 +83,13 @@ func Available(from,to int, bookings [][2]int) int {
          "Available(0,60,[][2]int{{10,15},{50,60}})==38",
          "Available(0,60,[][2]int{{25,35},{0,10},{1,5},{15,20}})==18",
          "Available(0,60,[][2]int{{-20,-3},{8,8},{50,48},{70,90}})==56",
-         "func()bool{v:=[][2]int{{50,60},{4,7}};return Available(0,60,v)==40 && v[0][0]==50 && v[1][1]==7}()")),
+         """func()bool{
+            v:=[][2]int{{50,80},{4,7},{30,30},{26,28}}
+            original:=append([][2]int(nil), v...)
+            if Available(0,60,v)!=31 {return false}
+            for i:=range v { if v[i]!=original[i] {return false} }
+            return true
+         }()""")),
     "rank": Case(
         "一覧の並び順と表示件数を統一する",
         "var _ func([]Item) []int = Top\nvar _ = Top\nvar _ struct { ID, Score, Created int; Hidden bool } = Item{}",
@@ -112,5 +122,11 @@ func Top(items []Item) []int {
         ("len(Top(nil))==0", "len(Top([]Item{{1,8,3,true}}))==0",
          'fmt.Sprint(Top([]Item{{5,9,2,false},{7,9,1,false},{1,9,2,false}}))=="[7 1 5]"',
          'fmt.Sprint(Top([]Item{{3,-4,4,false},{7,0,1,false},{1,-3,1,false},{9,10,1,true},{4,-4,3,false},{8,-5,6,false}}))=="[7 1 4 3]"',
-         'func()bool{v:=[]Item{{5,9,2,false},{7,10,1,false}};return fmt.Sprint(Top(v))=="[7 5]" && v[0].ID==5}()')),
+         """func()bool{
+            v:=[]Item{{5,9,2,false},{8,100,1,true},{7,10,1,false}}
+            original:=append([]Item(nil), v...)
+            if fmt.Sprint(Top(v))!="[7 5]" {return false}
+            for i:=range v { if v[i]!=original[i] {return false} }
+            return true
+         }()""")),
 }

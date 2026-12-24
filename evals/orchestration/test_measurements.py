@@ -18,6 +18,21 @@ COST = dict(seconds=1, tokens=10)
 
 
 class Measurements(TestCase):
+    def test_no_duplicate_keys_in_observations(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp)/"events.jsonl"
+            for raw in ('{}\n{"arms":{"after":false,"after":true}}',
+                        '{"journal":1}\n{"event":"start","case":"quota","run":1,"arm":"note"}\n'
+                        '{"event":"attempt","data":{"role":"writer","role":"note"}}\n{"event":"finish"}'):
+                path.write_text(raw)
+                with self.assertRaisesRegex(ValueError, "duplicate field"):
+                    read("code", path)
+
+    def test_distinct_checks(self):
+        checks = [c for example in resume_code.CASES.values() for c in example.checks]
+        self.assertEqual(len(checks), 85)
+        self.assertEqual(len(set(checks)), len(checks))
+
     def test_duplicate_and_nonfinite_response_fields(self):
         self.assertEqual(experiment.response('{"x": {"n": 1}}'), {"x": {"n": 1}})
         for value in ('{"x": {"n": 0, "n": 1}}', '{"n": NaN}', '{"n": Infinity}'):
@@ -72,6 +87,13 @@ class Measurements(TestCase):
         out = report("routes", HEADER, rows)
         self.assertEqual(out["all"]["after"]["match"], 12)
         self.assertEqual(out["requests"]["after"]["tokens"], 20)
+        for row in rows:
+            for plan in row["plans"]:
+                plan["complete"] = True
+        rows[0]["plans"][0]["complete"] = False
+        counted = report("routes", dict(HEADER, method_only=True), rows)
+        self.assertEqual(counted["all"]["bare"]["match"], 12)
+        self.assertEqual(counted["all"]["bare"]["complete"], 11)
         rows[0]["plans"].reverse()
         with self.assertRaises(ValueError):
             report("routes", HEADER, rows)

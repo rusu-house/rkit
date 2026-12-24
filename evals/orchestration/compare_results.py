@@ -61,6 +61,9 @@ def report(kind, header, rows):
                     raise ValueError("invalid method")
                 if p["match"] is not (p["method"] in cases[p["case"]]):
                     raise ValueError("inconsistent route")
+                if header.get("method_only") is True and (type(p.get("complete")) is not bool
+                                                         or p["complete"] and p["method"] is None):
+                    raise ValueError("invalid format flag")
                 put(r["run"], r["arm"], p["case"], p)
     elif kind == "code":
         arms, cases, flags = resume_code.ARMS, resume_code.CASES, ["correct", "asked", "claimed", "edited", "scope"]
@@ -108,6 +111,7 @@ def report(kind, header, rows):
         results = [v for (_, arm, c), v in entries.items() if a == arm and (not case or c == case)]
         if kind == "routes":
             return dict(n=len(results), match=sum(p["match"] for p in results),
+                        complete=sum(p["complete"] for p in results) if header.get("method_only") else None,
                         methods=Counter(p["method"] or "invalid" for p in results))
         group = tally(results, flags)
         if kind == "code":
