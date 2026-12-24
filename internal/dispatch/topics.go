@@ -37,9 +37,10 @@ var Worker = args.Topic{Name: "worker", Summary: "Run agents directly or in Herd
 		{Name: "plan", Summary: "Estimate whether splitting independent work saves time (no execution)", Pos: "FILE",
 			Notes: `Use - for stdin. JSON fields: startup_seconds (wait before an extra worker starts, while you keep working), merge_seconds (your own time per extra worker: briefing it and taking in its result), limit (1..8, default 3), tasks (id, seconds, after, resources).
 Leave out startup_seconds or merge_seconds to use the median of your implementer, investigator, planner, integrator and migrator runs from the last 30 days: startup runs from the first dispatch until the worker has its assignment; merge is the time from creating the run to that dispatch plus the time from the worker's last finished report until the run is completed. Runs dated in the future and times that run backwards are left out. overhead_source says which values were given, measured or unknown. With fewer than 5 runs a value stays unknown, which keeps every task local.
-List dependencies in after and exclusive resources such as write paths, servers or test pools in resources. An explicit [] means independent. Missing resources or work estimate keeps that task local.
+Group work that depends on the same unresolved decision, even across different files. Use after for prerequisites and resources for exclusive write paths, servers or test pools. An explicit [] means no exclusive resources. Missing resources or work estimate keeps that task local.
+The estimate cannot judge whether another agent has enough context or whether you can verify its result independently.
 Estimates assume one coordinator can work alongside extra agents. Never grants permission, replaces review or starts a worker.`,
-			Example: `echo '{"startup_seconds":12,"merge_seconds":8,"tasks":[{"id":"api","seconds":90,"resources":["api"]},{"id":"ui","seconds":65,"resources":["ui"]}]}' | rkit worker plan -`},
+			Example: `echo '{"startup_seconds":12,"merge_seconds":8,"tasks":[{"id":"linux","seconds":90,"resources":["linux-runner"]},{"id":"mac","seconds":65,"resources":["mac-runner"]}]}' | rkit worker plan -`},
 		{Name: "exec", Summary: "Run agents without Herdr and wait for reports", Pos: "DIR [DIR ...]",
 			Values: "--role --kind --task-class --timeout --parallel --from", Required: "--role",
 			Switches: "--retry",
