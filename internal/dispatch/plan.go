@@ -162,12 +162,85 @@ func (p *batchEstimate) fillOverhead(measured run.Overhead) object {
 	return object{"startup_seconds": choose(&p.Startup, measured.Startup), "merge_seconds": choose(&p.Merge, measured.Merge)}
 }
 
+// Exact search visits at most 3^12 pairs of a remaining set and its next wave.
+const exactPlanLimit = 12
+
 func (p batchEstimate) schedule() (waves []object, elapsed, extra int, err error) {
 	slices.SortStableFunc(p.Tasks, func(a, b workload) int { return b.Seconds - a.Seconds })
-	// The exact search visits at most 3^12 pairs of a remaining set and its next wave.
-	if p.Limit > 1 && p.Startup != nil && p.Merge != nil && len(p.Tasks) <= 12 && p.Tasks[len(p.Tasks)-1].Seconds > 0 {
-		return p.bestWaves()
+	if len(p.Tasks) < 2 || p.Limit == 1 || p.Startup == nil || p.Merge == nil || p.Tasks[len(p.Tasks)-1].Seconds == 0 {
+		return p.greedyWaves()
 	}
+	stages := [][]workload{p.Tasks}
+	if len(p.Tasks) > exactPlanLimit {
+		stages = serialStages(p.Tasks)
+		if len(stages) == 0 {
+			return nil, 0, 0, errors.New("Cyclic dependencies")
+		}
+	}
+	for _, stage := range stages {
+		p.Tasks = stage
+		solve := p.bestWaves
+		if len(stage) > exactPlanLimit {
+			solve = p.greedyWaves
+		}
+		next, seconds, handoffs, err := solve()
+		if err != nil {
+			return nil, 0, 0, err
+		}
+		waves = append(waves, next...)
+		elapsed += seconds
+		extra += handoffs
+	}
+	return waves, elapsed, extra, nil
+}
+
+// A new stage is safe only if every remaining task must wait for all prior
+// work. Every remaining task is ready or depends on a ready task. Every
+// finished task is a leaf of the finished graph or a prerequisite of one.
+func serialStages(tasks []workload) [][]workload {
+	stage := make(map[string]int, len(tasks))
+	leaves := map[string]bool{}
+	count := 0
+	for len(stage) < len(tasks) {
+		var ready []workload
+		separate := true
+		for _, t := range tasks {
+			if stage[t.ID] != 0 || slices.ContainsFunc(t.After, func(id string) bool { return stage[id] == 0 }) {
+				continue
+			}
+			ready = append(ready, t)
+			for id := range leaves {
+				if !slices.Contains(t.After, id) {
+					separate = false
+					break
+				}
+			}
+		}
+		if len(ready) == 0 {
+			return nil
+		}
+		if separate {
+			count++
+		}
+		for _, t := range ready {
+			stage[t.ID] = count
+			leaves[t.ID] = true
+			for _, id := range t.After {
+				delete(leaves, id)
+			}
+		}
+	}
+	// Keep the longest tasks first. Prerequisites in earlier stages are met.
+	parts := make([][]workload, count)
+	for _, t := range tasks {
+		k := stage[t.ID]
+		t.After = slices.DeleteFunc(slices.Clone(t.After), func(id string) bool { return stage[id] < k })
+		parts[k-1] = append(parts[k-1], t)
+	}
+	return parts
+}
+
+func (p batchEstimate) greedyWaves() (waves []object, elapsed, extra int, err error) {
 	done := map[string]bool{}
 	for len(done) < len(p.Tasks) {
 		group, wall := p.nextWave(done)

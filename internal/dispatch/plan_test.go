@@ -79,7 +79,7 @@ func TestPlanProperties(t *testing.T) {
 		start, merge := rng.Intn(90), rng.Intn(50)
 		p := batchEstimate{Startup: &start, Merge: &merge, Limit: rng.Intn(8) + 1}
 		all := map[string]workload{}
-		for i := 0; i <= rng.Intn(20); i++ {
+		for i, n := 0, 1+rng.Intn(32); i < n; i++ {
 			task := workload{ID: string(rune('a' + i)), Seconds: 1 + rng.Intn(600), Resources: []string{string(rune('A' + rng.Intn(5)))}}
 			if i > 0 && rng.Intn(2) == 0 {
 				task.After = []string{p.Tasks[rng.Intn(i)].ID}
@@ -188,5 +188,90 @@ func TestWorkerPlanSizeBoundary(t *testing.T) {
 		if err != nil || len(waves) != test.size-1 || seconds != test.seconds || handoffs != 1 {
 			t.Fatal(test.size, waves, seconds, handoffs, err)
 		}
+	}
+}
+
+func TestWorkerPlanSerialStages(t *testing.T) {
+	start, merge := 10, 60
+	p := batchEstimate{Startup: &start, Merge: &merge, Limit: 2}
+	// Each release depends on both files from the preceding release.
+	// Inside a release, holding the report for the implementation is faster.
+	var previous []string
+	for _, id := range []string{"a", "b", "c", "d", "e"} {
+		p.Tasks = append(p.Tasks,
+			workload{ID: id + "-form", Seconds: 840, Resources: []string{"ui"}, After: []string{id + "-design"}},
+			workload{ID: id + "-design", Seconds: 360, Resources: []string{"ui"}, After: previous},
+			workload{ID: id + "-report", Seconds: 870, Resources: []string{"report"}, After: previous})
+		previous = []string{id + "-form", id + "-report"}
+	}
+	waves, elapsed, extra, err := p.schedule()
+	if err != nil || elapsed != 5*1290 || extra != 5 || len(waves) != 10 {
+		t.Fatal(waves, elapsed, extra, err)
+	}
+	for i, id := range []string{"a", "b", "c", "d", "e"} {
+		first, second := waves[2*i], waves[2*i+1]
+		parallel := second["parallel"].([]string)
+		if first["local"] != id+"-design" || len(first["parallel"].([]string)) != 0 ||
+			second["local"] != id+"-report" || len(parallel) != 1 || parallel[0] != id+"-form" {
+			t.Fatal(id, first, second)
+		}
+	}
+	// A cycle must fail the whole plan even after a valid first stage.
+	p.Tasks = append(p.Tasks, workload{ID: "loop", Seconds: 1, After: []string{"loop", "e-report"}})
+	if _, _, _, err := p.schedule(); err == nil {
+		t.Fatal("accepted a cycle in a later stage")
+	}
+}
+
+func TestWorkerPlanMixedStageSizes(t *testing.T) {
+	start, merge := 10, 60
+	p := batchEstimate{Startup: &start, Merge: &merge, Limit: 2}
+	var prior []string
+	addStage := func(id string, size int) {
+		p.Tasks = append(p.Tasks,
+			workload{ID: id + "-design", Seconds: 360, After: prior, Resources: []string{"ui"}},
+			workload{ID: id + "-report", Seconds: 870, After: prior, Resources: []string{}},
+			workload{ID: id + "-form", Seconds: 840, After: []string{id + "-design"}, Resources: []string{"ui"}})
+		prior = []string{id + "-form", id + "-report"}
+		// Each final check runs alone. The report is independent of them all.
+		for i := 0; i < size-3; i++ {
+			check := id + "-check-" + string(rune('a'+i))
+			p.Tasks = append(p.Tasks, workload{ID: check, Seconds: 1, After: []string{id + "-form"}})
+			prior = append(prior, check)
+		}
+	}
+	addStage("a", 12)
+	addStage("b", 13)
+	addStage("c", 3)
+	waves, elapsed, extra, err := p.schedule()
+	if err != nil || len(waves) != 25 || elapsed != (1290+9)+(1770+10)+1290 || extra != 3 {
+		t.Fatal(waves, elapsed, extra, err)
+	}
+	// Only the middle stage should pair the report with design instead of implementation.
+	for i, want := range map[int]string{1: "a-form", 11: "b-design", 24: "c-form"} {
+		if parallel := waves[i]["parallel"].([]string); len(parallel) != 1 || parallel[0] != want {
+			t.Fatal(i, waves[i])
+		}
+	}
+}
+
+func TestSerialStagesKeepIndependentWorkTogether(t *testing.T) {
+	// b is still independent of d even though it was ready before c.
+	// Only e must wait for both branches. Input order is deliberately mixed.
+	after := []string{"d", "b"}
+	tasks := []workload{
+		{ID: "d", After: []string{"c"}},
+		{ID: "e", After: after},
+		{ID: "b"},
+		{ID: "c", After: []string{"a"}},
+		{ID: "a"},
+	}
+	stages := serialStages(tasks)
+	if len(stages) != 2 || len(stages[0]) != 4 || len(stages[1]) != 1 ||
+		stages[1][0].ID != "e" || len(stages[1][0].After) != 0 {
+		t.Fatal(stages)
+	}
+	if after[0] != "d" || after[1] != "b" || stages[0][0].ID != "d" || stages[0][0].After[0] != "c" {
+		t.Fatal("dependency or task order changed", tasks, stages)
 	}
 }
