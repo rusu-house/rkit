@@ -54,43 +54,83 @@ def command(plugin, work, model, max_turns, tools, mcp=None):
     return cmd + ["--allowedTools", *tools, *(f"mcp__{name}" for name in mcp or {})]
 
 
+def _signal_group(proc, sig):
+    try:
+        os.killpg(proc.pid, sig)
+    except ProcessLookupError:
+        pass
+    except PermissionError:
+        # macOS can return EPERM when only an exited child is left in the group.
+        if proc.poll() is None:
+            raise
+
+
+def _write_prompt(proc, prompt, cancelled):
+    try:
+        with proc.stdin:
+            proc.stdin.write(prompt)
+    except BrokenPipeError:
+        if not cancelled():
+            raise
+
+
 def launch(cmd, prompt, cwd, env, work, timeout, stop=None):
     """claude を動かし、(イベント列, stop で打ち切った時刻, 所要秒, 制限時間で止めたか) を返す。"""
     events, stopped_at = [], None
     start = time.monotonic()
-    with open(work / "stream.jsonl", "w") as raw, open(work / "stderr.txt", "w") as err:
-        proc = subprocess.Popen(cmd, cwd=cwd, env=env, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                stderr=err, start_new_session=True)
+    with open(work / "stream.jsonl", "w", encoding="utf-8") as raw, open(work / "stderr.txt", "w") as err:
         with _running:
-            RUNNING.add(proc.pid)
             if STOPPED.is_set():
-                os.killpg(proc.pid, signal.SIGKILL)
-        proc.stdin.write(prompt)
-        proc.stdin.close()
+                return events, None, time.monotonic() - start, False
+            proc = subprocess.Popen(cmd, cwd=cwd, env=env, encoding="utf-8", stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    stderr=err, start_new_session=True)
+            RUNNING.add(proc)
         killed = threading.Event()
 
+        def cancelled():
+            return killed.is_set() or STOPPED.is_set()
+
         def kill():
-            killed.set()
-            os.killpg(proc.pid, signal.SIGKILL)
-        killer = threading.Timer(timeout, kill)
-        killer.start()
-        try:
-            for line in proc.stdout:
-                raw.write(line)
-                try:
-                    ev = json.loads(line)
-                except ValueError:
-                    continue
-                events.append(ev)
-                if stop and stop(ev):
-                    stopped_at = time.monotonic() - start
-                    os.killpg(proc.pid, signal.SIGTERM)
-                    break
-            proc.wait(timeout=30)
-        finally:
-            killer.cancel()
             with _running:
-                RUNNING.discard(proc.pid)
+                killed.set()
+                _signal_group(proc, signal.SIGKILL)
+
+        killer = threading.Timer(timeout, kill)
+        with proc:
+            try:
+                killer.start()
+                _write_prompt(proc, prompt, cancelled)
+                # Decode one line at a time so a truncated last character cannot
+                # hide a complete event earlier in the same read.
+                for data in proc.stdout.buffer:
+                    try:
+                        line = data.decode("utf-8")
+                    except UnicodeDecodeError as err_decode:
+                        if cancelled() and err_decode.reason == "unexpected end of data" and err_decode.end == len(data):
+                            break
+                        raise
+                    raw.write(line)
+                    try:
+                        ev = json.loads(line)
+                    except ValueError:
+                        continue
+                    events.append(ev)
+                    if stop and not cancelled() and stop(ev):
+                        with _running:
+                            if cancelled():
+                                continue
+                            stopped_at = time.monotonic() - start
+                            _signal_group(proc, signal.SIGTERM)
+                        break
+                proc.wait(timeout=30)
+            finally:
+                killer.cancel()
+                if killer.ident is not None:
+                    killer.join()
+                with _running:
+                    RUNNING.discard(proc)
+                if proc.returncode is None:
+                    _signal_group(proc, signal.SIGKILL)
     return events, stopped_at, time.monotonic() - start, killed.is_set() and stopped_at is None
 
 
@@ -98,12 +138,8 @@ def stop_all():
     """動いている claude をすべて止め、これから起動するものもすぐ止める。中断したときに使う。"""
     with _running:
         STOPPED.set()
-        pids = list(RUNNING)
-    for pid in pids:
-        try:
-            os.killpg(pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        for proc in RUNNING:
+            _signal_group(proc, signal.SIGKILL)
 
 
 def summarize(events):

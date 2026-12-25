@@ -114,24 +114,103 @@ class CommandTest(unittest.TestCase):
 
     def test_stop_all_kills_running_children(self):
         import threading
-        import time
         with tempfile.TemporaryDirectory() as tmp:
             done = []
-            run = lambda: done.append(claude.launch(["sh", "-c", "cat >/dev/null; sleep 30"], "", tmp, None, Path(tmp), 60))
+            command = ["sh", "-c", "sleep 30"]
+            prompt = "x" * (1 << 20)
+            run = lambda: done.append(claude.launch(command, prompt, tmp, None, Path(tmp), 60))
             worker = threading.Thread(target=run)
-            worker.start()
-            while not claude.RUNNING:
-                time.sleep(0.05)
+            writing = threading.Event()
+            write = claude._write_prompt
+
+            def signal_start(*args):
+                writing.set()
+                write(*args)
+
             try:
-                claude.stop_all()
-                worker.join(10)
+                with mock.patch.object(claude, "_write_prompt", signal_start):
+                    worker.start()
+                    try:
+                        self.assertTrue(writing.wait(5))
+                        self.assertTrue(claude.RUNNING)
+                    finally:
+                        claude.stop_all()
+                        worker.join(10)
                 self.assertFalse(worker.is_alive())
+                self.assertEqual(len(done), 1)
                 self.assertEqual(claude.RUNNING, set())
-                started = time.monotonic()
-                claude.launch(["sh", "-c", "cat >/dev/null; sleep 30"], "", tmp, None, Path(tmp), 60)
-                self.assertLess(time.monotonic() - started, 10)
+                with mock.patch.object(subprocess, "Popen") as start:
+                    claude.launch(command, prompt, tmp, None, Path(tmp), 60)
+                    start.assert_not_called()
             finally:
                 claude.STOPPED.clear()
+
+    def test_timeout_covers_writing_the_prompt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cmd = ["sh", "-c", 'echo "{}"; exec sleep 4']
+            events, stopped, _, expired = claude.launch(cmd, "x" * (1 << 20), tmp, None, Path(tmp),
+                                                        0.5, stop=lambda event: True)
+            self.assertEqual(events, [{}])
+            self.assertIsNone(stopped)
+            self.assertTrue(expired)
+            self.assertFalse(claude.RUNNING)
+
+    def test_unexpected_broken_pipe_is_not_a_timeout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(BrokenPipeError):
+                claude.launch(["sh", "-c", "exit 1"], "x" * (1 << 20), tmp, None, Path(tmp), 5)
+            self.assertFalse(claude.RUNNING)
+
+    def test_only_cancellation_allows_a_truncated_last_character(self):
+        script = r"printf '{}\n\343\201'"
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            with self.assertRaises(UnicodeDecodeError):
+                claude.launch(["sh", "-c", script], "", tmp, None, work, 5)
+            cmd = ["sh", "-c", script + "; exec sleep 4"]
+            for timeout in (True, False):
+                with self.subTest(timeout=timeout):
+                    try:
+                        events, stopped, _, expired = claude.launch(
+                            cmd, "x" * (1 << 20) if timeout else "", tmp, None, work,
+                            0.5 if timeout else 5, stop=lambda event: claude.stop_all())
+                        self.assertEqual(events, [{}])
+                        self.assertEqual((work / "stream.jsonl").read_text(), "{}\n")
+                        self.assertIsNone(stopped)
+                        self.assertEqual(expired, timeout)
+                        self.assertEqual(claude.STOPPED.is_set(), not timeout)
+                    finally:
+                        claude.STOPPED.clear()
+
+    def test_launch_closes_pipes_and_reaps_child(self):
+        real = subprocess.Popen
+        for mode in ("normal", "stop", "error"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                children = []
+
+                def capture(*args, **kwargs):
+                    children.append(real(*args, **kwargs))
+                    return children[-1]
+
+                def check(event):
+                    if mode == "error":
+                        raise ValueError("stop failed")
+                    return mode == "stop"
+
+                cmd = ["sh", "-c", 'cat >/dev/null; echo "{}"' + ("" if mode == "normal" else "; sleep 10")]
+                with mock.patch.object(subprocess, "Popen", side_effect=capture):
+                    if mode == "error":
+                        with self.assertRaisesRegex(ValueError, "stop failed"):
+                            claude.launch(cmd, "hello", tmp, None, Path(tmp), 4, check)
+                    else:
+                        events, stopped, _, expired = claude.launch(cmd, "hello", tmp, None, Path(tmp), 4, check)
+                        self.assertEqual(events, [{}])
+                        self.assertEqual(stopped is not None, mode == "stop")
+                        self.assertFalse(expired)
+                proc, = children
+                self.assertTrue(proc.stdin.closed and proc.stdout.closed)
+                self.assertIsNotNone(proc.returncode)
+                self.assertFalse(claude.RUNNING)
 
     def test_model_prefix(self):
         self.assertEqual(claude.model_prefix("opus"), "claude-opus")
@@ -179,6 +258,15 @@ class TrialTest(unittest.TestCase):
             self.assertTrue(s["stopped"])
             self.assertIsNone(t.cost_usd)
             self.assertEqual(t.latency_s, 1.5)
+
+    def test_timeout_takes_precedence_over_buffered_stop_event(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Trial(tmp, ROOT, "after", "opus")
+            cmd = ["sh", "-c", 'echo "$1"; exec sleep 4', "trial", json.dumps(assistant([]))]
+            with mock.patch.object(claude, "command", return_value=cmd), self.assertRaises(Plumbing) as err:
+                t.claude("x" * (1 << 20), tmp, timeout=0.5, stop=lambda ev: True)
+            self.assertEqual(err.exception.kind, "timeout")
+            self.assertEqual(json.loads((Path(tmp) / "stream.jsonl").read_text()), assistant([]))
 
     def test_plumbing_failures(self):
         cases = [
@@ -345,7 +433,7 @@ class ExecuteTest(unittest.TestCase):
                         mock.patch.object(execute.claude, "plugin_sha", side_effect=lambda p: "sha-" + p.name),
                         mock.patch.object(execute.claude, "hook_binary_sha", return_value="rkit-sha"),
                         mock.patch.object(execute.claude, "version", return_value="test"),
-                        mock.patch.object(execute.time, "sleep"),
+                        mock.patch.object(claude.STOPPED, "wait", return_value=False),
                         mock.patch.object(execute, "_modules", {})]
         for p in self.patches:
             p.start()
@@ -439,6 +527,27 @@ class ExecuteTest(unittest.TestCase):
             stopped.is_set.return_value = True
             out, _ = self.quiet(execute.start, ["fake"], self.arms, self.opts)
         self.assertEqual(execute.rows(out / "fake" / "results.jsonl"), [])
+
+    def test_interruption_skips_grading_errors_and_retries(self):
+        def interrupt(case, trial):
+            claude.stop_all()
+            if case["id"] == "serving":
+                raise Plumbing("serving", "interrupted", retry=True)
+            return {}
+
+        root = Path(self.tmp.name)
+        mod = execute.module("fake")
+        with mock.patch.object(mod, "run", interrupt), mock.patch.object(mod, "grade") as grade:
+            for key in ("serving", "partial"):
+                try:
+                    execute.one(root, "fake", "train", {"id": key}, 1, "before", self.arms["before"], "opus", root)
+                    self.assertTrue(claude.STOPPED.is_set())
+                    claude.STOPPED.wait.assert_not_called()
+                    grade.assert_not_called()
+                    self.assertFalse((root / "fake" / "errors.jsonl").exists())
+                    self.assertFalse((root / "fake" / "results.jsonl").exists())
+                finally:
+                    claude.STOPPED.clear()
 
     def test_readme_and_tests_do_not_need_approval(self):
         self.quiet(execute.approve, ["fake"])
