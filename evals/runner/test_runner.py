@@ -268,6 +268,26 @@ class TrialTest(unittest.TestCase):
             self.assertEqual(err.exception.kind, "timeout")
             self.assertEqual(json.loads((Path(tmp) / "stream.jsonl").read_text()), assistant([]))
 
+    def test_interrupted_diagnostics_are_not_decoded_as_a_service_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Trial(tmp, ROOT, "after", "opus")
+            cmd = ["sh", "-c", r"""printf '\343\201' >&2; echo '{}'; exec sleep 4"""]
+            try:
+                with mock.patch.object(claude, "command", return_value=cmd), self.assertRaises(Plumbing) as err:
+                    t.claude("", tmp, timeout=5, stop=lambda ev: claude.stop_all())
+                self.assertEqual(err.exception.kind, "interrupted")
+                self.assertFalse(err.exception.retry)
+                self.assertEqual((Path(tmp) / "stderr.txt").read_bytes(), b"\xe3\x81")
+            finally:
+                claude.STOPPED.clear()
+
+    def test_service_diagnostics_remain_strict_after_normal_exit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            t, launch = self.trial(tmp, [])
+            (Path(tmp) / "stderr.txt").write_bytes(b"\xe3\x81")
+            with launch, self.assertRaises(UnicodeDecodeError):
+                t.claude("", tmp)
+
     def test_plumbing_failures(self):
         cases = [
             ([assistant([])], None, True, "timeout", False),
