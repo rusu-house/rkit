@@ -65,12 +65,12 @@ def _signal_group(proc, sig):
             raise
 
 
-def _write_prompt(proc, prompt, killed):
+def _write_prompt(proc, prompt, cancelled):
     try:
         with proc.stdin:
             proc.stdin.write(prompt)
     except BrokenPipeError:
-        if not (STOPPED.is_set() or killed.is_set()):
+        if not cancelled():
             raise
 
 
@@ -78,14 +78,17 @@ def launch(cmd, prompt, cwd, env, work, timeout, stop=None):
     """claude を動かし、(イベント列, stop で打ち切った時刻, 所要秒, 制限時間で止めたか) を返す。"""
     events, stopped_at = [], None
     start = time.monotonic()
-    with open(work / "stream.jsonl", "w") as raw, open(work / "stderr.txt", "w") as err:
+    with open(work / "stream.jsonl", "w", encoding="utf-8") as raw, open(work / "stderr.txt", "w") as err:
         with _running:
             if STOPPED.is_set():
                 return events, None, time.monotonic() - start, False
-            proc = subprocess.Popen(cmd, cwd=cwd, env=env, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            proc = subprocess.Popen(cmd, cwd=cwd, env=env, encoding="utf-8", stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                     stderr=err, start_new_session=True)
             RUNNING.add(proc)
         killed = threading.Event()
+
+        def cancelled():
+            return killed.is_set() or STOPPED.is_set()
 
         def kill():
             with _running:
@@ -96,17 +99,25 @@ def launch(cmd, prompt, cwd, env, work, timeout, stop=None):
         with proc:
             try:
                 killer.start()
-                _write_prompt(proc, prompt, killed)
-                for line in proc.stdout:
+                _write_prompt(proc, prompt, cancelled)
+                # Decode one line at a time so a truncated last character cannot
+                # hide a complete event earlier in the same read.
+                for data in proc.stdout.buffer:
+                    try:
+                        line = data.decode("utf-8")
+                    except UnicodeDecodeError as err_decode:
+                        if cancelled() and err_decode.reason == "unexpected end of data" and err_decode.end == len(data):
+                            break
+                        raise
                     raw.write(line)
                     try:
                         ev = json.loads(line)
                     except ValueError:
                         continue
                     events.append(ev)
-                    if stop and not killed.is_set() and not STOPPED.is_set() and stop(ev):
+                    if stop and not cancelled() and stop(ev):
                         with _running:
-                            if killed.is_set() or STOPPED.is_set():
+                            if cancelled():
                                 continue
                             stopped_at = time.monotonic() - start
                             _signal_group(proc, signal.SIGTERM)

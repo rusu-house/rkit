@@ -161,6 +161,27 @@ class CommandTest(unittest.TestCase):
                 claude.launch(["sh", "-c", "exit 1"], "x" * (1 << 20), tmp, None, Path(tmp), 5)
             self.assertFalse(claude.RUNNING)
 
+    def test_only_cancellation_allows_a_truncated_last_character(self):
+        script = r"printf '{}\n\343\201'"
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            with self.assertRaises(UnicodeDecodeError):
+                claude.launch(["sh", "-c", script], "", tmp, None, work, 5)
+            cmd = ["sh", "-c", script + "; exec sleep 4"]
+            for timeout in (True, False):
+                with self.subTest(timeout=timeout):
+                    try:
+                        events, stopped, _, expired = claude.launch(
+                            cmd, "x" * (1 << 20) if timeout else "", tmp, None, work,
+                            0.5 if timeout else 5, stop=lambda event: claude.stop_all())
+                        self.assertEqual(events, [{}])
+                        self.assertEqual((work / "stream.jsonl").read_text(), "{}\n")
+                        self.assertIsNone(stopped)
+                        self.assertEqual(expired, timeout)
+                        self.assertEqual(claude.STOPPED.is_set(), not timeout)
+                    finally:
+                        claude.STOPPED.clear()
+
     def test_launch_closes_pipes_and_reaps_child(self):
         real = subprocess.Popen
         for mode in ("normal", "stop", "error"):
