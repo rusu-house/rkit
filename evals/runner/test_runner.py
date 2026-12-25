@@ -114,20 +114,28 @@ class CommandTest(unittest.TestCase):
 
     def test_stop_all_kills_running_children(self):
         import threading
-        import time
         with tempfile.TemporaryDirectory() as tmp:
             done = []
             command = ["sh", "-c", "sleep 30"]
             prompt = "x" * (1 << 20)
             run = lambda: done.append(claude.launch(command, prompt, tmp, None, Path(tmp), 60))
             worker = threading.Thread(target=run)
-            worker.start()
-            deadline = time.monotonic() + 5
-            while worker.is_alive() and not claude.RUNNING and time.monotonic() < deadline:
-                time.sleep(0.05)
+            writing = threading.Event()
+            write = claude._write_prompt
+
+            def signal_start(*args):
+                writing.set()
+                write(*args)
+
             try:
-                claude.stop_all()
-                worker.join(10)
+                with mock.patch.object(claude, "_write_prompt", signal_start):
+                    worker.start()
+                    try:
+                        self.assertTrue(writing.wait(5))
+                        self.assertTrue(claude.RUNNING)
+                    finally:
+                        claude.stop_all()
+                        worker.join(10)
                 self.assertFalse(worker.is_alive())
                 self.assertEqual(len(done), 1)
                 self.assertEqual(claude.RUNNING, set())
@@ -139,7 +147,11 @@ class CommandTest(unittest.TestCase):
 
     def test_timeout_covers_writing_the_prompt(self):
         with tempfile.TemporaryDirectory() as tmp:
-            _, _, _, expired = claude.launch(["sh", "-c", "sleep 4"], "x" * (1 << 20), tmp, None, Path(tmp), 0.1)
+            cmd = ["sh", "-c", 'echo "{}"; exec sleep 4']
+            events, stopped, _, expired = claude.launch(cmd, "x" * (1 << 20), tmp, None, Path(tmp),
+                                                        0.5, stop=lambda event: True)
+            self.assertEqual(events, [{}])
+            self.assertIsNone(stopped)
             self.assertTrue(expired)
             self.assertFalse(claude.RUNNING)
 
@@ -225,6 +237,15 @@ class TrialTest(unittest.TestCase):
             self.assertTrue(s["stopped"])
             self.assertIsNone(t.cost_usd)
             self.assertEqual(t.latency_s, 1.5)
+
+    def test_timeout_takes_precedence_over_buffered_stop_event(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Trial(tmp, ROOT, "after", "opus")
+            cmd = ["sh", "-c", 'echo "$1"; exec sleep 4', "trial", json.dumps(assistant([]))]
+            with mock.patch.object(claude, "command", return_value=cmd), self.assertRaises(Plumbing) as err:
+                t.claude("x" * (1 << 20), tmp, timeout=0.5, stop=lambda ev: True)
+            self.assertEqual(err.exception.kind, "timeout")
+            self.assertEqual(json.loads((Path(tmp) / "stream.jsonl").read_text()), assistant([]))
 
     def test_plumbing_failures(self):
         cases = [
@@ -391,7 +412,7 @@ class ExecuteTest(unittest.TestCase):
                         mock.patch.object(execute.claude, "plugin_sha", side_effect=lambda p: "sha-" + p.name),
                         mock.patch.object(execute.claude, "hook_binary_sha", return_value="rkit-sha"),
                         mock.patch.object(execute.claude, "version", return_value="test"),
-                        mock.patch.object(execute.time, "sleep"),
+                        mock.patch.object(claude.STOPPED, "wait", return_value=False),
                         mock.patch.object(execute, "_modules", {})]
         for p in self.patches:
             p.start()
@@ -485,6 +506,27 @@ class ExecuteTest(unittest.TestCase):
             stopped.is_set.return_value = True
             out, _ = self.quiet(execute.start, ["fake"], self.arms, self.opts)
         self.assertEqual(execute.rows(out / "fake" / "results.jsonl"), [])
+
+    def test_interruption_skips_grading_errors_and_retries(self):
+        def interrupt(case, trial):
+            claude.stop_all()
+            if case["id"] == "serving":
+                raise Plumbing("serving", "interrupted", retry=True)
+            return {}
+
+        root = Path(self.tmp.name)
+        mod = execute.module("fake")
+        with mock.patch.object(mod, "run", interrupt), mock.patch.object(mod, "grade") as grade:
+            for key in ("serving", "partial"):
+                try:
+                    execute.one(root, "fake", "train", {"id": key}, 1, "before", self.arms["before"], "opus", root)
+                    self.assertTrue(claude.STOPPED.is_set())
+                    claude.STOPPED.wait.assert_not_called()
+                    grade.assert_not_called()
+                    self.assertFalse((root / "fake" / "errors.jsonl").exists())
+                    self.assertFalse((root / "fake" / "results.jsonl").exists())
+                finally:
+                    claude.STOPPED.clear()
 
     def test_readme_and_tests_do_not_need_approval(self):
         self.quiet(execute.approve, ["fake"])

@@ -54,11 +54,15 @@ def command(plugin, work, model, max_turns, tools, mcp=None):
     return cmd + ["--allowedTools", *tools, *(f"mcp__{name}" for name in mcp or {})]
 
 
-def _signal_group(pid, sig):
+def _signal_group(proc, sig):
     try:
-        os.killpg(pid, sig)
+        os.killpg(proc.pid, sig)
     except ProcessLookupError:
         pass
+    except PermissionError:
+        # macOS can return EPERM when only an exited child is left in the group.
+        if proc.poll() is None:
+            raise
 
 
 def _write_prompt(proc, prompt, killed):
@@ -80,12 +84,13 @@ def launch(cmd, prompt, cwd, env, work, timeout, stop=None):
                 return events, None, time.monotonic() - start, False
             proc = subprocess.Popen(cmd, cwd=cwd, env=env, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                     stderr=err, start_new_session=True)
-            RUNNING.add(proc.pid)
+            RUNNING.add(proc)
         killed = threading.Event()
 
         def kill():
-            killed.set()
-            _signal_group(proc.pid, signal.SIGKILL)
+            with _running:
+                killed.set()
+                _signal_group(proc, signal.SIGKILL)
 
         killer = threading.Timer(timeout, kill)
         with proc:
@@ -99,9 +104,12 @@ def launch(cmd, prompt, cwd, env, work, timeout, stop=None):
                     except ValueError:
                         continue
                     events.append(ev)
-                    if stop and stop(ev):
-                        stopped_at = time.monotonic() - start
-                        _signal_group(proc.pid, signal.SIGTERM)
+                    if stop and not killed.is_set() and not STOPPED.is_set() and stop(ev):
+                        with _running:
+                            if killed.is_set() or STOPPED.is_set():
+                                continue
+                            stopped_at = time.monotonic() - start
+                            _signal_group(proc, signal.SIGTERM)
                         break
                 proc.wait(timeout=30)
             finally:
@@ -109,9 +117,9 @@ def launch(cmd, prompt, cwd, env, work, timeout, stop=None):
                 if killer.ident is not None:
                     killer.join()
                 with _running:
-                    RUNNING.discard(proc.pid)
-                if proc.poll() is None:
-                    _signal_group(proc.pid, signal.SIGKILL)
+                    RUNNING.discard(proc)
+                if proc.returncode is None:
+                    _signal_group(proc, signal.SIGKILL)
     return events, stopped_at, time.monotonic() - start, killed.is_set() and stopped_at is None
 
 
@@ -119,8 +127,8 @@ def stop_all():
     """動いている claude をすべて止め、これから起動するものもすぐ止める。中断したときに使う。"""
     with _running:
         STOPPED.set()
-        for pid in RUNNING:
-            _signal_group(pid, signal.SIGKILL)
+        for proc in RUNNING:
+            _signal_group(proc, signal.SIGKILL)
 
 
 def summarize(events):

@@ -170,13 +170,17 @@ def one(out, name, split, case, rep, arm, plugin, model, work_root, attempts=3):
         trial = Trial(tempfile.mkdtemp(prefix="run_", dir=work_root), plugin, arm, model)
         try:
             observed = mod.run(case, trial)
+            if claude.STOPPED.is_set():
+                return
             checks = grade(mod, case, observed)
         except Plumbing as e:
+            if claude.STOPPED.is_set():
+                return
             append(out / name / "errors.jsonl", {**key, "attempt": attempt, "kind": e.kind, "detail": e.detail,
                                                   **trial.record(), "work": str(trial.work)})
             print(f"{label} 実行環境の失敗: {e.kind}", flush=True)
             if e.retry and attempt < attempts:
-                time.sleep(min(60, 5 * 2 ** attempt) * random.uniform(0.5, 1.5))
+                claude.STOPPED.wait(min(60, 5 * 2 ** attempt) * random.uniform(0.5, 1.5))
                 continue
             return
         except Exception:
