@@ -223,6 +223,38 @@ func TestWorkerPlanSerialStages(t *testing.T) {
 	}
 }
 
+func TestWorkerPlanMixedStageSizes(t *testing.T) {
+	start, merge := 10, 60
+	p := batchEstimate{Startup: &start, Merge: &merge, Limit: 2}
+	var prior []string
+	addStage := func(id string, size int) {
+		p.Tasks = append(p.Tasks,
+			workload{ID: id + "-design", Seconds: 360, After: prior, Resources: []string{"ui"}},
+			workload{ID: id + "-report", Seconds: 870, After: prior, Resources: []string{}},
+			workload{ID: id + "-form", Seconds: 840, After: []string{id + "-design"}, Resources: []string{"ui"}})
+		prior = []string{id + "-form", id + "-report"}
+		// Each final check runs alone. The report is independent of them all.
+		for i := 0; i < size-3; i++ {
+			check := id + "-check-" + string(rune('a'+i))
+			p.Tasks = append(p.Tasks, workload{ID: check, Seconds: 1, After: []string{id + "-form"}})
+			prior = append(prior, check)
+		}
+	}
+	addStage("a", 12)
+	addStage("b", 13)
+	addStage("c", 3)
+	waves, elapsed, extra, err := p.schedule()
+	if err != nil || len(waves) != 25 || elapsed != (1290+9)+(1770+10)+1290 || extra != 3 {
+		t.Fatal(waves, elapsed, extra, err)
+	}
+	// Only the middle stage should pair the report with design instead of implementation.
+	for i, want := range map[int]string{1: "a-form", 11: "b-design", 24: "c-form"} {
+		if parallel := waves[i]["parallel"].([]string); len(parallel) != 1 || parallel[0] != want {
+			t.Fatal(i, waves[i])
+		}
+	}
+}
+
 func TestSerialStagesKeepIndependentWorkTogether(t *testing.T) {
 	// b is still independent of d even though it was ready before c.
 	// Only e must wait for both branches. Input order is deliberately mixed.
