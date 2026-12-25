@@ -27,8 +27,8 @@ class Trial:
     def claude(self, prompt, cwd, *, env=None, max_turns=12, timeout=420, tools=claude.TOOLS, mcp=None, stop=None):
         """claude -p を 1 回動かし、summarize の結果に events、stopped、latency_s を足して返す。
 
-        stop(event) が真を返したら打ち切る。制限時間を超えた、応答が無い、API がエラーを返した、
-        想定外のモデルが答えた、のどれかなら Plumbing を送出する。
+        stop(event) が真を返したら打ち切る。制限時間の超過、全体の中断、応答の欠落、
+        API エラー、想定外のモデルからの応答があった場合は Plumbing を送出する。
         """
         cmd = claude.command(self.plugin, self.work, self.model, max_turns, tools, mcp)
         events, stopped_at, elapsed, timed_out = claude.launch(cmd, prompt, cwd, self.env(env), self.work, timeout, stop)
@@ -36,6 +36,8 @@ class Trial:
         self._account(prompt, cwd, s, stopped_at if stopped_at is not None else elapsed)
         if timed_out:
             raise Plumbing("timeout", f"{timeout}s を超えた")
+        if claude.STOPPED.is_set():
+            raise Plumbing("interrupted", "評価を中断しました")
         result = s["result"]
         if stopped_at is None and (result is None or (result.get("is_error") and result.get("subtype") != "error_max_turns")):
             detail = json.dumps(result, ensure_ascii=False) if result else (self.work / "stderr.txt").read_text()
