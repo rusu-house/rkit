@@ -141,3 +141,33 @@ func TestExecFailures(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+func TestTaskInstructions(t *testing.T) {
+	newTask := execFixture(t)
+	dir := newTask("invoice")
+	meta, err := run.Spec(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta["why"] = "match totals"
+	meta["constraints"] = []string{"offline"}
+	meta["background"] = []string{"sample B7"}
+	meta["suggestions"] = []string{"inspect rounding"}
+	meta["trigger"] = object{"private": "coordinator-only"}
+	if err := core.AtomicJSON(filepath.Join(dir, "run.json"), meta); err != nil {
+		t.Fatal(err)
+	}
+	script := strings.Replace(fakeCLI, "input=$(cat)", `input=$(cat)
+for value in '"why":"match totals"' '"constraints":["offline"]' '"background":["sample B7"]' '"suggestions":["inspect rounding"]' '任意'; do
+ printf '%s' "$input" | grep -qF "$value"
+done
+case "$input" in *coordinator-only*) exit 1 ;; esac`, 1)
+	testkit.Command(t, filepath.Join(os.Getenv("HOME"), "codex"), script)
+	if execWorker([]string{dir, "--role", "investigator", "--kind", "codex"}) != 0 {
+		t.Fatal("incorrect task handoff")
+	}
+	prompt, err := assignmentPrompt(dir, object{"brief": "custom instructions", "kind": "codex"}, nil, "investigator")
+	if err != nil || !strings.Contains(prompt, filepath.Join(dir, "run.json")) || !strings.Contains(prompt, "suggestions") || strings.Contains(prompt, "coordinator-only") {
+		t.Fatal(prompt, err)
+	}
+}

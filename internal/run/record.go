@@ -88,13 +88,32 @@ func initRecord(dir string, o options, policy object) (bool, error) {
 	}
 	defer l.Close()
 	old, runErr := Spec(dir)
+	// A failed write can leave a partial record. Check the saved request
+	// before trying to finish initialization, even if a projection is absent.
+	if runErr != nil && !os.IsNotExist(runErr) {
+		return false, runErr
+	}
 	s, statusErr := Status(dir)
-	created := runErr != nil || statusErr != nil || !core.IsFile(filepath.Join(dir, "events.jsonl")) || !core.IsFile(filepath.Join(dir, "progress.md"))
-	if !created {
+	if runErr == nil {
 		if err := sameRecord(dir, o, policy, parent, old, s); err != nil {
 			return false, err
 		}
-	} else {
+	}
+	events, eventErr := os.Lstat(filepath.Join(dir, "events.jsonl"))
+	progress, progressErr := os.Lstat(filepath.Join(dir, "progress.md"))
+	created := runErr != nil || statusErr != nil || eventErr != nil || !events.Mode().IsRegular() || progressErr != nil || !progress.Mode().IsRegular()
+	if created {
+		if statusErr != nil && !os.IsNotExist(statusErr) {
+			return false, statusErr
+		}
+		// createRecord writes an empty event file before progress.md. Only
+		// this initial prefix is safe to retry. Missing status is not proof
+		// that a session never ran.
+		emptyEvents := os.IsNotExist(eventErr) || eventErr == nil && events.Mode().IsRegular() && events.Size() == 0
+		initial := s == nil || runErr == nil && rev(s) == 0 && s["state"] == "queued"
+		if !initial || !emptyEvents || !os.IsNotExist(progressErr) {
+			return false, errors.New("Incomplete session with existing progress. Restore the missing records before retrying")
+		}
 		if parent != nil {
 			p, err := checkParent(dir, o.get("--mode", "execution"), core.Str(parent), false)
 			if err != nil {
@@ -118,6 +137,9 @@ func initRecord(dir string, o options, policy object) (bool, error) {
 }
 
 func validateInit(dir string, o options) (trigger any, cwd string, err error) {
+	if err := validateNotes(o); err != nil {
+		return nil, "", err
+	}
 	trigger, err = core.DecodeJSON([]byte(o.get("--trigger-json", "{}")))
 	if err != nil {
 		return nil, "", err
@@ -147,10 +169,13 @@ func validateInit(dir string, o options) (trigger any, cwd string, err error) {
 // sameRecord lets a repeated init succeed only for the same request.
 func sameRecord(dir string, o options, policy object, parent any, r, s object) error {
 	id := o.text("--run-id")
-	if r["run_id"] != id || s["run_id"] != id {
+	if r["run_id"] != id || s != nil && s["run_id"] != id {
 		return fmt.Errorf("Session directory %s belongs to another run_id", dir)
 	}
-	if o.has("--check") {
+	if err := MatchTask(r, o); err != nil {
+		return err
+	}
+	if o.has("--check") || r["checks"] != nil {
 		existing := core.Array(r["checks"])
 		if len(existing) != len(o["--check"]) {
 			return errors.New("Session has different required checks")
@@ -175,6 +200,7 @@ func newSpec(o options, policy object, trigger any, cwd string) object {
 	r := object{"schema_version": 2, "run_id": o.text("--run-id"), "mode": o.get("--mode", "execution"), "kind": o.text("--kind"), "objective": o.text("--objective"),
 		"acceptance_criteria": o.all("--acceptance"), "cwd": cwd, "coordinator": object{"pane_id": o.text("--coordinator-pane"), "session_id": o.text("--session-id")},
 		"retry_policy": object{"max_attempts": o.number("--max-attempts", 3)}, "trigger": trigger, "created_at": core.Timestamp()}
+	saveNotes(r, o)
 	if o.has("--check") {
 		r["checks"] = o.all("--check")
 		if policy != nil {
@@ -196,6 +222,8 @@ func createRecord(dir string, r object) error {
 		s["children"] = object{}
 	case r["checks"] != nil:
 		s["summary"], s["next_action"] = "Checks registered", "run rkit session verify DIR to inspect checks"
+	case r["kind"] == "task":
+		s["summary"], s["next_action"] = "Task recorded", "review the objective and acceptance criteria in run.json"
 	default:
 		s["summary"], s["next_action"] = "Worker not started", "start the assigned worker"
 	}

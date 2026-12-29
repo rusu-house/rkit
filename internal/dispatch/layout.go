@@ -183,6 +183,14 @@ func openTask(task, kind, cwd string, o args.Args) (object, error) {
 		}
 	} else if data["workspace_id"] != workspace {
 		return nil, errors.New("Task ID belongs to another Space. Resume there.")
+	} else {
+		spec, err := run.Spec(core.Str(data["run_dir"]))
+		if err != nil {
+			return nil, err
+		}
+		if err := run.MatchTask(spec, o.Values); err != nil {
+			return nil, err
+		}
 	}
 	id := core.Obj(data["coordinator"])
 	name := "orch-" + task
@@ -197,7 +205,7 @@ func openTask(task, kind, cwd string, o args.Args) (object, error) {
 	}
 	dir := core.Str(data["run_dir"])
 	if prompt := o.Get("--prompt"); prompt != "" && !core.Truth(data["prompt_sent_at"]) {
-		if _, err := herdr("agent", "prompt", name, prompt+"\n\n作業セッション: "+dir+"（目的と完了条件は run.json）。"); err != nil {
+		if _, err := herdr("agent", "prompt", name, prompt+"\n\n作業セッション: "+dir+"（依頼内容は run.json）。"); err != nil {
 			return nil, err
 		}
 		data["prompt_sent_at"] = core.Timestamp()
@@ -214,7 +222,11 @@ func beginTask(task, workspace, cwd string, o args.Args) (object, error) {
 	}
 	objective := o.Get("--objective")
 	trigger := object{"type": "task-open", "task_id": task}
-	_, err := run.Init(dir, options{"--run-id": {"task-" + task}, "--kind": {"task"}, "--objective": {objective}, "--cwd": {cwd}, "--acceptance": o.Values["--acceptance"], "--trigger-json": {core.Compact(trigger)}, "--max-attempts": {"1"}})
+	opts := options{"--run-id": {"task-" + task}, "--kind": {"task"}, "--objective": {objective}, "--cwd": {cwd}, "--acceptance": o.Values["--acceptance"], "--trigger-json": {core.Compact(trigger)}, "--max-attempts": {"1"}}
+	for _, flag := range strings.Fields(run.TaskOptions) {
+		opts[flag] = o.Values[flag]
+	}
+	_, err := run.Init(dir, opts)
 	if err != nil {
 		return nil, err
 	}

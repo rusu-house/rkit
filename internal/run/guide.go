@@ -124,7 +124,7 @@ func clockLine(dir string) string {
 	} else if minutes > 0 {
 		spent = fmt.Sprintf("%d 分", minutes)
 	}
-	return "経過時間: 割り当てを受けた " + at + " から " + spent + "。この run には期限もトークンの上限もない。依頼文が速さを求めていなければ、受け入れ基準に必要なだけ時間を使う。"
+	return "経過時間: 割り当てを受けた " + at + " から " + spent + "。期限や費用の制約は依頼に従う。"
 }
 func renderGuide(dir, role string) string {
 	exe, run := shell.Quote(core.Executable()), shell.Quote(core.RealPath(dir))

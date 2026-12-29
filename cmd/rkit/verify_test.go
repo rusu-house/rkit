@@ -409,6 +409,9 @@ func TestProjectVerification(t *testing.T) {
 	call(1, append(opts, "--check", "false")...)
 	call(0, "done", advice, "optional")
 	dir = call(0, "new", "observe", "--check", "'true'")
+	if out := call(0, "brief", dir); !strings.Contains(out, `"observe_only":["false"]`) {
+		t.Fatal(out)
+	}
 	if out := call(0, "list"); !strings.Contains(out, "Required checks (1)") || !strings.Contains(out, "Optional checks (1)") {
 		t.Fatal(out)
 	}

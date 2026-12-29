@@ -165,6 +165,11 @@ func execute(cmd, dir string, o options) (v any, code int, err error) {
 		if !created {
 			code = 3
 		}
+	case "brief":
+		var r object
+		if r, err = Spec(dir); err == nil {
+			v = Brief(r)
+		}
 	case "show":
 		var data []byte
 		data, err = os.ReadFile(filepath.Join(dir, "status.json"))
@@ -222,7 +227,7 @@ func finishSession(action string, args []string) int {
 // Keep the on-disk run ID separate from the agent conversation that owns it.
 func newSession(args []string) int {
 	spec, _ := Session.Child("new")
-	const usage = `Usage: rkit session new "GOAL" [--acceptance TEXT] [--check COMMAND]`
+	const usage = `Usage: rkit session new "GOAL" [--why TEXT] [--acceptance TEXT] [--check COMMAND]`
 	parsed, err := spec.Parse(args)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -265,6 +270,9 @@ func newTask(goal string, supplied options) (string, error) {
 		"--run-id": {filepath.Base(dir)}, "--kind": {"task"}, "--cwd": {cwd},
 		"--objective": {goal}, "--trigger-json": supplied["--trigger-json"], "--acceptance": supplied["--acceptance"], "--check": supplied["--check"],
 		"--prove": supplied["--prove"], "--regression": supplied["--regression"], "--equivalent": supplied["--equivalent"], "--session-id": {core.CallerSession()},
+	}
+	for _, flag := range strings.Fields(TaskOptions) {
+		o[flag] = supplied[flag]
 	}
 	for _, k := range proofKinds {
 		o["--check"] = append(o["--check"], o["--"+k]...)
