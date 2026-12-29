@@ -99,12 +99,19 @@ func initRecord(dir string, o options, policy object) (bool, error) {
 			return false, err
 		}
 	}
-	created := runErr != nil || statusErr != nil || !core.IsFile(filepath.Join(dir, "events.jsonl")) || !core.IsFile(filepath.Join(dir, "progress.md"))
+	events, eventErr := os.Lstat(filepath.Join(dir, "events.jsonl"))
+	progress, progressErr := os.Lstat(filepath.Join(dir, "progress.md"))
+	created := runErr != nil || statusErr != nil || eventErr != nil || !events.Mode().IsRegular() || progressErr != nil || !progress.Mode().IsRegular()
 	if created {
 		if statusErr != nil && !os.IsNotExist(statusErr) {
 			return false, statusErr
 		}
-		if s != nil && (runErr != nil || rev(s) != 0 || s["state"] != "queued") {
+		// createRecord writes an empty event file before progress.md. Only
+		// this initial prefix is safe to retry. Missing status is not proof
+		// that a session never ran.
+		emptyEvents := os.IsNotExist(eventErr) || eventErr == nil && events.Mode().IsRegular() && events.Size() == 0
+		initial := s == nil || runErr == nil && rev(s) == 0 && s["state"] == "queued"
+		if !initial || !emptyEvents || !os.IsNotExist(progressErr) {
 			return false, errors.New("Incomplete session with existing progress. Restore the missing records before retrying")
 		}
 		if parent != nil {

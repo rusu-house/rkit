@@ -62,17 +62,36 @@ func TestSessionBrief(t *testing.T) {
 	call(1, args...)
 	args[len(args)-1] = "offline"
 	call(0, "checkpoint", id, "--state", "running", "--actor", "coordinator", "--summary", "work started")
-	status := call(0, "show", id)
-	// A missing progress projection must not allow another task to replace the brief.
-	if err := os.Rename(filepath.Join(id, "progress.md"), filepath.Join(id, "saved.md")); err != nil {
-		t.Fatal(err)
+	// Losing any one file must not turn an active session into a new one.
+	saved := map[string]string{}
+	for _, name := range []string{"status.json", "events.jsonl", "progress.md", "run.json"} {
+		path := filepath.Join(id, name)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved[path] = string(data)
 	}
-	call(1, args...)
-	if call(0, "show", id) != status {
-		t.Fatal("progress reset")
+	for path := range saved {
+		if err := os.Rename(path, path+".saved"); err != nil {
+			t.Fatal(err)
+		}
+		call(1, args...)
+		args[len(args)-1] = "online"
+		call(1, args...)
+		args[len(args)-1] = "offline"
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("recreated %s", path)
+		}
+		if err := os.Rename(path+".saved", path); err != nil {
+			t.Fatal(err)
+		}
+		for file, want := range saved {
+			if data, err := os.ReadFile(file); err != nil || string(data) != want {
+				t.Fatalf("missing %s changed %s: %v", path, file, err)
+			}
+		}
 	}
-	args[len(args)-1] = "online"
-	call(1, args...)
 	if out := call(0, "brief", id); !strings.Contains(out, "offline") || strings.Contains(out, "online") {
 		t.Fatal(out)
 	}
