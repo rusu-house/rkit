@@ -88,13 +88,25 @@ func initRecord(dir string, o options, policy object) (bool, error) {
 	}
 	defer l.Close()
 	old, runErr := Spec(dir)
+	// A failed write can leave a partial record. Check the saved request
+	// before trying to finish initialization, even if a projection is absent.
+	if runErr != nil && !os.IsNotExist(runErr) {
+		return false, runErr
+	}
 	s, statusErr := Status(dir)
-	created := runErr != nil || statusErr != nil || !core.IsFile(filepath.Join(dir, "events.jsonl")) || !core.IsFile(filepath.Join(dir, "progress.md"))
-	if !created {
+	if runErr == nil {
 		if err := sameRecord(dir, o, policy, parent, old, s); err != nil {
 			return false, err
 		}
-	} else {
+	}
+	created := runErr != nil || statusErr != nil || !core.IsFile(filepath.Join(dir, "events.jsonl")) || !core.IsFile(filepath.Join(dir, "progress.md"))
+	if created {
+		if statusErr != nil && !os.IsNotExist(statusErr) {
+			return false, statusErr
+		}
+		if s != nil && (runErr != nil || rev(s) != 0 || s["state"] != "queued") {
+			return false, errors.New("Incomplete session with existing progress. Restore the missing records before retrying")
+		}
 		if parent != nil {
 			p, err := checkParent(dir, o.get("--mode", "execution"), core.Str(parent), false)
 			if err != nil {
@@ -150,13 +162,13 @@ func validateInit(dir string, o options) (trigger any, cwd string, err error) {
 // sameRecord lets a repeated init succeed only for the same request.
 func sameRecord(dir string, o options, policy object, parent any, r, s object) error {
 	id := o.text("--run-id")
-	if r["run_id"] != id || s["run_id"] != id {
+	if r["run_id"] != id || s != nil && s["run_id"] != id {
 		return fmt.Errorf("Session directory %s belongs to another run_id", dir)
 	}
 	if err := MatchTask(r, o); err != nil {
 		return err
 	}
-	if o.has("--check") {
+	if o.has("--check") || r["checks"] != nil {
 		existing := core.Array(r["checks"])
 		if len(existing) != len(o["--check"]) {
 			return errors.New("Session has different required checks")

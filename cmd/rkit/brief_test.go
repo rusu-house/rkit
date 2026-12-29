@@ -60,6 +60,19 @@ func TestSessionBrief(t *testing.T) {
 	call(1, args[:len(args)-2]...)
 	args[len(args)-1] = "online"
 	call(1, args...)
+	args[len(args)-1] = "offline"
+	call(0, "checkpoint", id, "--state", "running", "--actor", "coordinator", "--summary", "work started")
+	status := call(0, "show", id)
+	// A missing progress projection must not allow another task to replace the brief.
+	if err := os.Rename(filepath.Join(id, "progress.md"), filepath.Join(id, "saved.md")); err != nil {
+		t.Fatal(err)
+	}
+	call(1, args...)
+	if call(0, "show", id) != status {
+		t.Fatal("progress reset")
+	}
+	args[len(args)-1] = "online"
+	call(1, args...)
 	if out := call(0, "brief", id); !strings.Contains(out, "offline") || strings.Contains(out, "online") {
 		t.Fatal(out)
 	}

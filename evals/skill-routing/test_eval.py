@@ -236,6 +236,18 @@ class HarnessTest(unittest.TestCase):
                     self.assertIn("Workers pending:", prompt)
                     self.assertIn(str(first), prompt)
 
+    def test_task_guidance_and_notes(self):
+        notes = {"why": "match totals", "constraints": ["offline"], "background": ["B7"], "suggestions": ["inspect rounding"]}
+        with tempfile.TemporaryDirectory() as tmp:
+            spec = dict(notes, role="investigator", run_id="invoice", objective="round")
+            run = ev.harness.write_run(Path(tmp), ROOT, spec)
+            saved = json.loads((run / "run.json").read_text())
+            self.assertEqual({k: saved.get(k) for k in notes}, notes)
+            prompt = ev.harness.worker_prompt(ROOT, "investigator", run, "a1")
+            self.assertIn("制約（constraints）", prompt)
+            self.assertIn("提案（suggestions）は任意", prompt)
+            self.assertNotIn("suggestions", ev.harness.worker_prompt(ROOT, "ci-manager", run, "a1"))
+
     def test_every_worker_role_has_a_case(self):
         roles = json.loads((ROOT / "shared/agents/worker-roles.json").read_text())["roles"]
         used = {c["runs"][0]["role"] for c in train() if c.get("harness") == "worker"}

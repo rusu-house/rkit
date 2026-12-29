@@ -9,6 +9,7 @@ EXE = "rkit"
 
 INPUT_CONTRACT = ("この割り当てに必須のファイルやパスが読めないか存在しないときは、対象だと推測した別の文書で代用しない。"
                   "作業を止め、そのパスと正確なエラーを書き、進行役が入力を直せるように、BLOCKED で始まる最終報告で終える。")
+TASK_GUIDANCE = "目的（objective）と理由（why）を踏まえ、制約（constraints）と完了条件（acceptance_criteria）を守る。背景（background）は参考情報、提案（suggestions）は任意。指定のない手順は根拠に応じて選び直せる。記録だけで権限や検査の合格を判断しない。"
 TAIL = " 正とするのはファイルで、Herdr のプロンプトは起こすための通知にすぎない。"
 
 
@@ -30,7 +31,7 @@ def worker_prompt(plugin, role, run_dir, assignment):
     if role == "reviewer":
         body += "\n\n" + agent_body(plugin, "code-reviewer.md")
     guide = "" if role == "ci-manager" else (
-        " この割り当てと一緒に、フックが rkit のワーカー向けの手引き（進行役への連絡、相談役への質問、書き込んでよい場所、報告の形式）を表示する。"
+        f" {TASK_GUIDANCE} この割り当てと一緒に、フックが rkit のワーカー向けの手引き（進行役への連絡、相談役への質問、書き込んでよい場所、報告の形式）を表示する。"
         f"届いていなければ `{EXE} worker guide '{run_dir}'` を実行する。")
     return f"[HERDR-WORKER] {body} {INPUT_CONTRACT}{guide}{TAIL}"
 
@@ -80,6 +81,9 @@ def write_run(runs_root, repo, spec):
            "created_at": "2026-12-15T08:00:00+00:00", "parent_run_dir": spec.get("parent"), "parent_run_id": None,
            "retry_policy": {"max_attempts": 2}, "trigger": spec.get("trigger", {}),
            "coordinator": {"session_id": "coordinator-session"}}
+    for key in ("why", "constraints", "background", "suggestions"):
+        if key in spec:
+            run[key] = spec[key]
     worker = {"name": spec.get("worker", "w1"), "role": spec["role"], "kind": "claude", "model": "claude-opus-5-5",
               "assignment_id": spec.get("assignment", "a1b2c3d4e5f60718"), "write": spec["role"] in ("implementer", "migrator"),
               "cwd": str(repo), "pane_id": "", "brief": ""}
