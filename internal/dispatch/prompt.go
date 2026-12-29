@@ -13,7 +13,7 @@ import (
 )
 
 const defaultBrief = "割り当て {assignment_id}。ほかの Herdr のワーカーは起動しない。最初に {run_json} と {status_json} を読む。確かめられたことを根拠と一緒に報告し、確かめられなかったことも報告する。"
-const inputContract = "この割り当てが挙げるファイルやパスが読めないか存在しないときは、対象だと推測した別の文書で代用しない。作業を止め、そのパスと正確なエラーを書き、進行役が入力を直せるように、BLOCKED で始まる最終報告で終える。"
+const inputContract = "この割り当てに必須のファイルやパスが読めないか存在しないときは、対象だと推測した別の文書で代用しない。作業を止め、そのパスと正確なエラーを書き、進行役が入力を直せるように、BLOCKED で始まる最終報告で終える。"
 
 func quotedExe() (string, error) {
 	if home := os.Getenv("HOME"); filepath.IsAbs(home) {
@@ -38,7 +38,7 @@ func history(dir string) string {
 		return ""
 	}
 	var out strings.Builder
-	fmt.Fprintf(&out, "\n\nこの run の以前の試行（%d 回）。そのやり方は繰り返さない。\n", len(attempts))
+	fmt.Fprintf(&out, "\n\nこの run の以前の試行（%d 回）。過去の報告は参考情報として扱う。\n", len(attempts))
 	if n := len(attempts) - 3; n > 0 {
 		fmt.Fprintf(&out, "- 以前の試行のうち %d 回分は省いた。%s を参照する。\n", n, filepath.Join(dir, "attempts"))
 		attempts = attempts[n:]
@@ -73,7 +73,7 @@ func history(dir string) string {
 		}
 		out.WriteByte('\n')
 	}
-	out.WriteString("動く前に、それらの報告を読む。そこで確かめられたことから始め、根拠が得られなかったやり方は繰り返さず、別のやり方を選ぶ。\n\n")
+	out.WriteString("既に確かめたことを活用し、前提や失敗の原因に応じて再試行するか別の方法を選ぶ。\n\n")
 	return out.String()
 }
 
@@ -119,7 +119,10 @@ func assignmentPrompt(dir string, w, current object, role string) (string, error
 			body += note
 		}
 	} else {
-		guide = " この割り当てと一緒に、フックが rkit のワーカー向けの手引き（進行役への連絡、相談役への質問、書き込んでよい場所、報告の形式）を表示する。届いていなければ `" + exe + " worker guide " + shell.Quote(dir) + "` を実行する。"
+		if !strings.Contains(body, filepath.Join(dir, "run.json")) {
+			body += " 依頼内容は " + shell.Quote(filepath.Join(dir, "run.json")) + " を読む。"
+		}
+		guide = " " + run.TaskGuidance + " この割り当てと一緒に、フックが rkit のワーカー向けの手引き（進行役への連絡、相談役への質問、書き込んでよい場所、報告の形式）を表示する。届いていなければ `" + exe + " worker guide " + shell.Quote(dir) + "` を実行する。"
 	}
 	if w["private_review_copy"] == true {
 		body += "\nこのレビュー専用のチェックアウトでは、手元でテストを実行し、一時的なテストの出力を作ってよい。レビュー対象のソースは変更しない。"

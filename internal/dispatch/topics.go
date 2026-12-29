@@ -6,6 +6,7 @@ import (
 	"rkit/internal/agent"
 	"rkit/internal/args"
 	"rkit/internal/config"
+	"rkit/internal/run"
 	"slices"
 	"strings"
 )
@@ -132,9 +133,9 @@ var Layout = args.Topic{Name: "layout", Summary: "Manage Herdr tasks and pane bi
 			Example: "rkit layout task list",
 			Children: []args.Topic{
 				{Name: "open", Summary: "Open a task workspace in Herdr",
-					Values:   "--task-id --objective --acceptance --cwd --agent --prompt",
+					Values:   "--task-id --objective --acceptance --cwd --agent --prompt " + run.TaskOptions,
 					Required: "--task-id --objective",
-					Notes:    "Use up to 27 lowercase letters, digits and hyphens. Start with a letter or digit. The adhoc- prefix is reserved.",
+					Notes:    run.TaskHelp + "\nUse up to 27 lowercase letters, digits and hyphens. Start with a letter or digit. The adhoc- prefix is reserved.",
 					Example:  `rkit layout task open --task-id login --objective "Trace login failures"`,
 				},
 				{Name: "list", Summary: "List saved task workspaces",

@@ -118,6 +118,9 @@ func initRecord(dir string, o options, policy object) (bool, error) {
 }
 
 func validateInit(dir string, o options) (trigger any, cwd string, err error) {
+	if err := validateNotes(o); err != nil {
+		return nil, "", err
+	}
 	trigger, err = core.DecodeJSON([]byte(o.get("--trigger-json", "{}")))
 	if err != nil {
 		return nil, "", err
@@ -150,6 +153,9 @@ func sameRecord(dir string, o options, policy object, parent any, r, s object) e
 	if r["run_id"] != id || s["run_id"] != id {
 		return fmt.Errorf("Session directory %s belongs to another run_id", dir)
 	}
+	if err := MatchTask(r, o); err != nil {
+		return err
+	}
 	if o.has("--check") {
 		existing := core.Array(r["checks"])
 		if len(existing) != len(o["--check"]) {
@@ -175,6 +181,7 @@ func newSpec(o options, policy object, trigger any, cwd string) object {
 	r := object{"schema_version": 2, "run_id": o.text("--run-id"), "mode": o.get("--mode", "execution"), "kind": o.text("--kind"), "objective": o.text("--objective"),
 		"acceptance_criteria": o.all("--acceptance"), "cwd": cwd, "coordinator": object{"pane_id": o.text("--coordinator-pane"), "session_id": o.text("--session-id")},
 		"retry_policy": object{"max_attempts": o.number("--max-attempts", 3)}, "trigger": trigger, "created_at": core.Timestamp()}
+	saveNotes(r, o)
 	if o.has("--check") {
 		r["checks"] = o.all("--check")
 		if policy != nil {
@@ -196,6 +203,8 @@ func createRecord(dir string, r object) error {
 		s["children"] = object{}
 	case r["checks"] != nil:
 		s["summary"], s["next_action"] = "Checks registered", "run rkit session verify DIR to inspect checks"
+	case r["kind"] == "task":
+		s["summary"], s["next_action"] = "Task recorded", "review the objective and acceptance criteria in run.json"
 	default:
 		s["summary"], s["next_action"] = "Worker not started", "start the assigned worker"
 	}

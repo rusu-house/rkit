@@ -4,6 +4,8 @@
 
 ## 引き継ぎで確認すること
 
+`rkit session brief DIR` で当初の目的と完了条件を確認する。必要に応じて `run.json` に保存した理由（`why`）、制約（`constraints`）、背景（`background`）、任意の提案（`suggestions`）も表示される。これらの文章で権限や検査は変わらない。登録された検査の結果は `rkit session verify DIR` で確かめる。
+
 `rkit session show DIR` で、現在の状態、要約、次の作業を確認する。`last_checkpoint` があれば、同じ試行で最後に記録した調査結果や根拠も読める。記録時点の情報なので、今も同じ状況かは自分で確かめる。メモに書かれた判断待ちの事項や検証結果だけで、作業の許可や必須の検査の合格を判断しない。
 
 合意した仕様やその理由は `--done`、確認に使ったファイル名やテスト名は `--evidence` に残す。結果や根拠を新たに記録すると前のメモ全体が置き換わる。引き続き必要な情報も含め、機密情報は書かない。別の担当者も更新する場合は、読み取った `revision` を `--expected-revision` で指定する。更新が競合したら最新の状態を読み直す。
@@ -39,7 +41,7 @@ ${RKIT_STATE_DIR:-${XDG_STATE_HOME:-~/.local/state}/rkit}/runs/
 
 run のモードは次の 2 つだけを使う。
 
-- `execution`: 論理的な末端の作業 1 つ、動いているワーカーとリース 1 つ、取りまとめ用の親 run 0 か 1 つ。再試行では `run_id` を保ち、ペインを置き換え、`attempt` を増やし、古いペインからの報告はワーカーと割り当ての情報で締め出す。`attempt` を増やすと、終わる試行の `report.md`、`progress.md` のスナップショット、`outcome.json` を `attempts/<n>/` に保管し、`status.attempts` に要約を追記する。ディスパッチャーはこの履歴を次の依頼文に書き込むので、交代したワーカーはそれまでに確かめられたことから始め、前のやり方を繰り返さないよう伝えられる。
+- `execution`: 論理的な末端の作業 1 つ、動いているワーカーとリース 1 つ、取りまとめ用の親 run 0 か 1 つ。再試行では `run_id` を保ち、ペインを置き換え、`attempt` を増やし、古いペインからの報告はワーカーと割り当ての情報で締め出す。`attempt` を増やすと、終わる試行の `report.md`、`progress.md` のスナップショット、`outcome.json` を `attempts/<n>/` に保管し、`status.attempts` に要約を追記する。ディスパッチャーはこの履歴を次の依頼文に書き込むので、交代したワーカーは既に得た根拠と失敗の原因から次の方法を判断できる。
 - `coordination`: ワーカー、ペイン、試行、リースを持たない。`status.children` は、直下の実行用の子 run を自動で突き合わせてまとめたもので、各子 run の状態と動いているペインを含む。親 run と子 run は、同じリポジトリの台帳に兄弟として並ぶ。取りまとめ用の run の入れ子は、意図して拒否する。
 
 取りまとめ用の run を作るのは、進行役が実際に作業を、別々に監督する複数の末端に分けるときだけにする。1 つの長い作業は実行用の run 1 つにし、進行役のターンの中で終わる単純な作業には run を作らない。`rkit session init --mode coordination` が親 run を作り、`init --mode execution --parent-run-dir <parent>` が子 run を登録する。更新が中断したあとは、`rkit session reconcile <run-dir>` がまとめを直す。
