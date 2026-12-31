@@ -6,12 +6,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
+
 	"rkit/internal/agent"
 	"rkit/internal/config"
 	"rkit/internal/core"
 	"rkit/internal/shell"
-	"runtime"
-	"strings"
 )
 
 var events = []string{"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PreCompact", "PostCompact", "Stop"}
@@ -113,11 +114,7 @@ func (req installation) codex(p *plan) error {
 		return err
 	}
 	learn := filepath.Join(dir, "rkit/learnings")
-	markers, err := req.managedSkills(p, skills, learn)
-	if err != nil {
-		return err
-	}
-	if err := req.retireCodexSkills(p, skills, markers); err != nil {
+	if err := req.syncSkills(p, skills, learn); err != nil {
 		return err
 	}
 	p.block(filepath.Join(dir, "AGENTS.md"), agentsBlock, req.codexInstructions(learn), req.remove)
@@ -125,70 +122,20 @@ func (req installation) codex(p *plan) error {
 }
 
 func (req installation) codexInstructions(learn string) string {
-	body := instructions("interactive") + fmt.Sprintf("\n学習台帳は %s に保存します。\nDB のマイグレーションを変更する前に migrations.md を、API や認証処理を変更する前に security.md を確認してください。どちらも %s にあります。\n", tick(learn), tick(filepath.Join(req.share, "shared/rules")))
+	var body strings.Builder
+	body.WriteString(instructions("interactive"))
+	fmt.Fprintf(&body, "\n学習台帳は %s に保存します。\nDB のマイグレーションを変更する前に migrations.md を、API や認証処理を変更する前に security.md を確認してください。どちらも %s にあります。\n", tick(learn), tick(filepath.Join(req.share, "shared/rules")))
 	for _, name := range manifest {
 		if strings.HasPrefix(name, "shared/rules/") && name != "shared/rules/migrations.md" && name != "shared/rules/security.md" {
-			body += "\n" + string(bundled(name))
+			body.WriteByte('\n')
+			body.Write(bundled(name))
 		}
 	}
 	// A prompt rule alone still runs the approved command in the sandbox.
 	if runtime.GOOS == "darwin" {
-		body += "\n" + herdrApproval + "\n"
+		body.WriteString("\n" + herdrApproval + "\n")
 	}
-	return body
-}
-
-func (req installation) retireCodexSkills(p *plan, skills string, current map[string]bool) error {
-	archived := map[string]bool{}
-	for _, name := range core.SortedKeys(req.retired) {
-		relative, ok := strings.CutPrefix(name, skillsPrefix)
-		if !ok {
-			continue
-		}
-		skill, remaining, ok := strings.Cut(relative, "/")
-		if !ok || remaining == "" {
-			return errors.New("Invalid installed asset manifest")
-		}
-		root := filepath.Join(skills, skill)
-		marker := filepath.Join(root, config.Marker)
-		if _, err := os.Lstat(marker); os.IsNotExist(err) {
-			continue
-		} else if err != nil {
-			return err
-		}
-		if err := check(marker); err != nil {
-			return err
-		}
-		switch {
-		case !core.IsFile(marker):
-		case current[marker]:
-			if req.remove {
-				continue
-			}
-			if err := req.dropSkillFile(p, filepath.Join(skills, relative), name); err != nil {
-				return err
-			}
-		case !archived[root]:
-			p.retire(root)
-			archived[root] = true
-		}
-	}
-	return nil
-}
-
-// dropSkillFile keeps a file that was edited after installation.
-func (req installation) dropSkillFile(p *plan, target, name string) error {
-	if !core.IsFile(target) {
-		return nil
-	}
-	current, err := old(target)
-	if err != nil {
-		return err
-	}
-	if core.Digest(current) == req.retired[name] {
-		p.remove(target)
-	}
-	return nil
+	return body.String()
 }
 
 const herdrApproval = "macOS で進行役が Herdr に接続するとき（担当や審査の起動、受信箱など）は、対象コマンドを単独で `exec_command` に渡し、`sandbox_permissions=require_escalated` と `justification` でその操作だけの承認を求める。恒久許可は求めず、拒否されたら再試行しない。担当側の受信箱は既存のフックを使う。"

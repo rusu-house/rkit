@@ -158,7 +158,7 @@ func projectPlan(dir string, selected []string) (*plan, error) {
 		if p.err != nil {
 			return nil, p.err
 		}
-		if _, err := (installation{}).managedSkills(p, skills, "~/.local/state/rkit/learnings"); err != nil {
+		if err := (installation{}).syncSkills(p, skills, "~/.local/state/rkit/learnings"); err != nil {
 			return nil, err
 		}
 	}
