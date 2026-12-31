@@ -189,14 +189,11 @@ func deferPush(dir, head, pane string) (bool, error) {
 	if event["event"] != "ci-failed" || event["head_sha"] == head {
 		return false, nil
 	}
-	lock, err := core.Lock(filepath.Join(dir, ".state.lock"), true)
+	current, lock, err := run.LockStatus(dir)
 	if err != nil {
 		return false, err
 	}
-	current, err := run.Status(dir)
-	if err == nil {
-		err = core.AtomicJSON(pendingPath(dir), object{"head": head, "failed_head": event["head_sha"], "pane": pane})
-	}
+	err = core.AtomicJSON(pendingPath(dir), object{"head": head, "failed_head": event["head_sha"], "pane": pane})
 	lock.Close()
 	if err != nil {
 		return false, err

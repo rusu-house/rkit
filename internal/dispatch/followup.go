@@ -12,7 +12,7 @@ import (
 )
 
 func withContextLocks(dir string, fn func() (object, error)) (object, error) {
-	for _, p := range []string{filepath.Join(filepath.Dir(filepath.Dir(dir)), ".panes.lock"), filepath.Join(dir, ".dispatch.lock")} {
+	for _, p := range []string{run.PanesLockPath(dir), run.DispatchLockPath(dir)} {
 		guard, err := lock(p, 0)
 		if err != nil {
 			return nil, err

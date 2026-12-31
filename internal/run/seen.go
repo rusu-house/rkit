@@ -19,14 +19,20 @@ type Notices struct {
 	Seen, Own           object
 }
 
+// UpdatedByCoordinator identifies the coordinator's own updates. They do not
+// require an unread notification or a reminder about an unattended session.
+func UpdatedByCoordinator(s object) bool {
+	actor := core.Str(s["actor"])
+	return actor == "coordinator" || actor == "agent:coordinator" || strings.HasPrefix(actor, "coordinator:")
+}
+
 func Inspect(s object) Notices {
 	worker, seen, stall := core.Obj(s["worker"]), core.Obj(s["coordinator_seen"]), core.Obj(s["stalled"])
 	inbox := core.Array(s["inbox_messages"])
 	state := core.Str(s["state"])
 	unstarted := state == "queued" && core.Str(worker["assignment_id"]) == ""
 	active := !unstarted && (state == "running" || state == "queued" || state == "waiting")
-	actor := core.Str(s["actor"])
-	mine := actor == "coordinator" || actor == "agent:coordinator" || strings.HasPrefix(actor, "coordinator:")
+	mine := UpdatedByCoordinator(s)
 	moved := !active && !unstarted && !reflect.DeepEqual(seen["revision"], s["revision"])
 	read, _ := messageCount(seen["messages"])
 	from := int(min(uint64(len(inbox)), read))
@@ -59,13 +65,14 @@ func Inspect(s object) Notices {
 	return n
 }
 
+// ReadStatus returns a snapshot without keeping the state lock.
 func ReadStatus(dir string) (object, error) {
-	guard, err := lock(dir)
+	s, guard, err := LockStatus(dir)
 	if err != nil {
 		return nil, err
 	}
-	defer guard.Close()
-	return Status(dir)
+	guard.Close()
+	return s, nil
 }
 
 // Ignore malformed counters. In particular a string in a damaged record
@@ -107,15 +114,11 @@ func mergeSeen(known, seen object) object {
 // MarkSeen re-reads under lock. Two concurrent waits can finish in either
 // order, and neither may move a revision or inbox position backwards.
 func MarkSeen(dir string, seen object) error {
-	guard, err := lock(dir)
+	s, guard, err := LockStatus(dir)
 	if err != nil {
 		return err
 	}
 	defer guard.Close()
-	s, err := Status(dir)
-	if err != nil {
-		return err
-	}
 	known := core.Obj(s["coordinator_seen"])
 	merged := mergeSeen(known, seen)
 	if reflect.DeepEqual(known, merged) {

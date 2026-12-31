@@ -77,15 +77,11 @@ func Note(dir string, s object, state, summary, nextAction, blocker string, rele
 }
 
 func MonitorEvent(dir string, observed object, summary, action, target string) (bool, error) {
-	guard, err := lock(dir)
+	s, guard, err := LockStatus(dir)
 	if err != nil {
 		return false, err
 	}
 	defer guard.Close()
-	s, err := Status(dir)
-	if err != nil {
-		return false, err
-	}
 	if s["state"] != "queued" || attempt(s) != attempt(observed) || core.Truth(core.Obj(s["worker"])["name"]) {
 		return false, nil
 	}
@@ -107,15 +103,11 @@ func MonitorEvent(dir string, observed object, summary, action, target string) (
 	return true, Progress(dir, s)
 }
 func MonitorDispatchError(dir string, previous object, reason string) (bool, error) {
-	guard, err := lock(dir)
+	s, guard, err := LockStatus(dir)
 	if err != nil {
 		return false, err
 	}
 	defer guard.Close()
-	s, err := Status(dir)
-	if err != nil {
-		return false, err
-	}
 	if attempt(s) != attempt(previous)+1 {
 		return false, nil
 	}
@@ -131,18 +123,21 @@ func MonitorDispatchError(dir string, previous object, reason string) (bool, err
 	return true, event(dir, "worker.dispatch_interrupted", "hook", object{"dispatch_phase": phase, "error": reason, "revision": rev(s)})
 }
 
+// PendingFollowup reports whether the current worker may still receive a request.
+func PendingFollowup(s object) bool {
+	return core.Truth(s["followup_request"]) && core.Obj(s["followup_request"])["outcome"] != "received"
+}
+
 func Reopen(dir string, o options) (object, error) {
 	trigger, err := core.DecodeJSON([]byte(o.get("--trigger-json", "{}")))
 	if err != nil {
 		return nil, err
 	}
-	for _, p := range []string{filepath.Join(filepath.Dir(filepath.Dir(dir)), ".panes.lock"), filepath.Join(dir, ".dispatch.lock")} {
-		f, e := core.Lock(p, false)
-		if e != nil {
-			return nil, e
-		}
-		defer f.Close()
+	unlock, err := TryLockContext(dir)
+	if err != nil {
+		return nil, err
 	}
+	defer unlock()
 	guard, err := lock(dir)
 	if err != nil {
 		return nil, err
@@ -162,7 +157,7 @@ func Reopen(dir string, o options) (object, error) {
 	if o.has("--expected-revision") && o.number("--expected-revision", 0) != rev(s) {
 		return nil, ErrRevisionChanged
 	}
-	if core.Truth(s["followup_request"]) && core.Obj(s["followup_request"])["outcome"] != "received" {
+	if PendingFollowup(s) {
 		return nil, errors.New("Follow-up delivery unconfirmed. Keep the current session owner.")
 	}
 	if core.Obj(s["worker"])["dispatch_phase"] == "placement-pending" {

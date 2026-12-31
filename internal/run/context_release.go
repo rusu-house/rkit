@@ -15,6 +15,32 @@ import (
 	"time"
 )
 
+// PanesLockPath coordinates placement across all ledgers.
+func PanesLockPath(dir string) string {
+	return filepath.Join(filepath.Dir(filepath.Dir(dir)), ".panes.lock")
+}
+
+// DispatchLockPath protects the assignment for a single session.
+func DispatchLockPath(dir string) string { return filepath.Join(dir, ".dispatch.lock") }
+
+// TryLockContext reserves placement and dispatch without waiting. Take
+// the session state lock last and drop it before releasing these locks.
+func TryLockContext(dir string) (unlock func(), err error) {
+	panes, err := core.Lock(PanesLockPath(dir), false)
+	if err != nil {
+		return nil, err
+	}
+	assignment, err := core.Lock(DispatchLockPath(dir), false)
+	if err != nil {
+		panes.Close()
+		return nil, err
+	}
+	return func() {
+		assignment.Close()
+		panes.Close()
+	}, nil
+}
+
 func ContextIdentity(s object) (object, error) {
 	invalid := errors.New("Cannot verify current worker identity")
 	w, identity := core.Obj(s["worker"]), object{}
@@ -75,22 +101,16 @@ func release(dir string, o options) (object, error) {
 		}
 		reason = fmt.Sprintf("PR %v: %s", state, url)
 	}
-	for _, p := range []string{filepath.Join(filepath.Dir(filepath.Dir(dir)), ".panes.lock"), filepath.Join(dir, ".dispatch.lock")} {
-		f, e := core.Lock(p, false)
-		if e != nil {
-			return nil, e
-		}
-		defer f.Close()
+	unlock, err := TryLockContext(dir)
+	if err != nil {
+		return nil, err
 	}
-	guard, err := lock(dir)
+	defer unlock()
+	s, guard, err := LockStatus(dir)
 	if err != nil {
 		return nil, err
 	}
 	defer guard.Close()
-	s, err := Status(dir)
-	if err != nil {
-		return nil, err
-	}
 	r, err := Spec(dir)
 	if err != nil {
 		return nil, err
@@ -113,10 +133,10 @@ func release(dir string, o options) (object, error) {
 // Unchanged ignores observations that do not change the assignment or work.
 func Unchanged(before, after object) bool {
 	work := func(s object) object {
-		copy := maps.Clone(s)
-		delete(copy, "stalled")
-		delete(copy, "coordinator_seen")
-		return copy
+		fields := maps.Clone(s)
+		delete(fields, "stalled")
+		delete(fields, "coordinator_seen")
+		return fields
 	}
 	return reflect.DeepEqual(work(before), work(after))
 }

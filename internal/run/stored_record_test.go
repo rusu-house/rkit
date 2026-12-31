@@ -95,3 +95,19 @@ func TestReopenPreservesAssignmentDuringDispatch(t *testing.T) {
 		t.Fatalf("retry after dispatch: %v, %v", s, err)
 	}
 }
+
+func TestStatusReadErrorReleasesLock(t *testing.T) {
+	dir := newRun(t)
+	if err := os.WriteFile(filepath.Join(dir, "status.json"), []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadStatus(dir); err == nil {
+		t.Fatal("read a truncated status")
+	}
+	// A repair must be able to take the lock immediately.
+	guard, err := core.Lock(filepath.Join(dir, ".state.lock"), false)
+	if err != nil {
+		t.Fatalf("status lock leaked after read failure: %v", err)
+	}
+	guard.Close()
+}

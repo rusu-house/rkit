@@ -17,17 +17,12 @@ func OutcomeKey(s object) string {
 	return fmt.Sprintf("%d:%s:%s", attempt(s), core.Str(core.Obj(s["worker"])["assignment_id"]), token)
 }
 func (h workerHook) stop() int {
-	guard, err := lock(h.dir)
-	if err != nil {
-		return 0
-	}
-	s, err := Status(h.dir)
-	if err != nil || h.checked(s) != nil {
-		guard.Close()
-		return 0
-	}
-	result, err := h.recordStop(s)
-	guard.Close()
+	var result stopResult
+	err := h.withStatus(func(s object) error {
+		var err error
+		result, err = h.recordStop(s)
+		return err
+	})
 	if err != nil {
 		return 0
 	}

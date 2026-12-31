@@ -261,11 +261,7 @@ func assess(o options) (any, int, error) {
 		return nil, 1, err
 	}
 	defer guard.Close()
-	r, err := Spec(dir)
-	if err != nil {
-		return nil, 1, err
-	}
-	s, err := Status(dir)
+	r, s, err := readRecord(dir)
 	if err != nil {
 		return nil, 1, err
 	}
