@@ -1,8 +1,10 @@
 package install
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
+	"rkit/internal/config"
 	"rkit/internal/core"
 	"rkit/internal/testkit"
 	"strings"
@@ -76,5 +78,81 @@ func TestInstallRejectsSymlinkBeforeParentTraversal(t *testing.T) {
 	}
 	if exists(filepath.Join(home, "data")) {
 		t.Fatal("install wrote through a cleaned path")
+	}
+}
+
+func TestSetupChecksConfigBeforeChanges(t *testing.T) {
+	for _, tc := range []struct{ agent, key, data string }{
+		{"claude,codex", "review_selection", `{"review_selection":"one-or-all"}`},
+		{"codex", "components.review-gate", `{"components":{"review-gate":"off"}}`},
+		{"all", "components.pr-explain-nudge", `{"components":{"pr-explain-nudge":"shadow"}}`},
+		{"claude", "workers", `{"workers":false}`},
+	} {
+		t.Run(tc.agent, func(t *testing.T) {
+			home := isolatedHome(t)
+			t.Setenv("PATH", home)
+			path := filepath.Join(home, "settings.json")
+			if err := os.WriteFile(path, []byte(tc.data), 0600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("RKIT_CONFIG", path)
+			before := files(t, home)
+			for _, o := range []options{{agent: tc.agent, list: true}, {agent: tc.agent, dry: true}, {agent: tc.agent}} {
+				if err := o.install(); err == nil || !strings.Contains(err.Error(), tc.key) {
+					t.Fatalf("expected a diagnostic for %s with %+v, got %v", tc.key, o, err)
+				}
+				if !maps.Equal(before, files(t, home)) {
+					t.Fatal("wrote files before checking the configuration")
+				}
+			}
+		})
+	}
+}
+
+func TestSetupChecksSavedConfig(t *testing.T) {
+	home := isolatedHome(t)
+	t.Setenv("PATH", home)
+	path := filepath.Join(home, "original.json")
+	if err := core.AtomicJSON(path, object{"orchestrator": "codex"}); err != nil {
+		t.Fatal(err)
+	}
+	o := options{agent: "codex"}
+	t.Setenv("RKIT_CONFIG", path)
+	if err := o.install(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("RKIT_CONFIG", "")
+	if err := core.AtomicJSON(path, object{"review_selection": "all"}); err != nil {
+		t.Fatal(err)
+	}
+	// An upgrade can restore the config from the profile even if the pointer is missing.
+	if err := os.Remove(config.Pointer()); err != nil {
+		t.Fatal(err)
+	}
+	before := files(t, home)
+	for _, attempt := range []options{o, {agent: "configured", list: true}, {agent: "all", dry: true}} {
+		if err := attempt.install(); err == nil || !strings.Contains(err.Error(), "review_selection") {
+			t.Fatalf("expected invalid saved config to block replacement, got %v", err)
+		}
+		if !maps.Equal(before, files(t, home)) {
+			t.Fatal("changed an existing installation")
+		}
+	}
+	// An explicit, compatible replacement takes precedence over the old profile.
+	clean := filepath.Join(home, "replacement.json")
+	if err := core.AtomicJSON(clean, object{"orchestrator": "codex"}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("RKIT_CONFIG", clean)
+	if err := o.install(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("RKIT_CONFIG", "")
+	if got, err := config.Path(); err != nil || got != clean {
+		t.Fatalf("installed config = %q, want %q (%v)", got, clean, err)
+	}
+	t.Setenv("RKIT_CONFIG", path)
+	if err := (options{agent: "all", remove: true}).install(); err != nil {
+		t.Fatalf("cannot disconnect with retired settings: %v", err)
 	}
 }

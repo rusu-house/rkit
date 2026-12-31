@@ -61,6 +61,8 @@ func validateComponents(v any) error {
 	for _, id := range core.SortedKeys(m) {
 		switch Component(id) {
 		case CoordinatorStop, WorkerReap, BashGuard, StopChecks:
+		case "review-gate", "pr-explain-nudge":
+			return fmt.Errorf("components.%s is no longer supported. Check your review and PR requirements before removing it. See the upgrade instructions in README.md.", id)
 		default:
 			return fmt.Errorf("Unknown setting components.%s. Remove it. Use coordinator-stop, worker-reap, bash-guard, or stop-checks.", id)
 		}

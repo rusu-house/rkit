@@ -193,6 +193,13 @@ func resolve(path string) (string, error) {
 		if !os.IsNotExist(err) || absolute == "/" {
 			return "", err
 		}
+		// EvalSymlinks also returns ENOENT for a dangling link. Treating it
+		// as a missing directory would hide an alias of the destination.
+		if info, statErr := os.Lstat(absolute); statErr == nil && info.Mode()&os.ModeSymlink != 0 {
+			return "", fmt.Errorf("Cannot resolve symlink %s: %w", absolute, err)
+		} else if statErr != nil && !os.IsNotExist(statErr) {
+			return "", statErr
+		}
 		missing = append(missing, filepath.Base(absolute))
 		absolute = filepath.Dir(absolute)
 	}
@@ -302,11 +309,10 @@ func (j *journal) install(path string, o options) (object, error) {
 	}
 	return object{"version": assets.Version, "agent": o.agent, "mode": o.mode, "rules": rules, "instructions": path, "skills": j.skills, "instructions_block": state, "components": reports}, nil
 }
-func (o options) stageBundle(stage, learn string) (*component, []string) {
-	c := newComponent(stage, "bundled", "bundled")
+func (o options) bundleInstructions() (string, []string) {
 	body := instructions(o.mode)
 	rules := []string{}
-	names := map[string]bool{}
+
 	for _, name := range manifest {
 		if rule, ok := strings.CutPrefix(name, "shared/rules/"); ok {
 			data := string(bundled(name))
@@ -315,6 +321,15 @@ func (o options) stageBundle(stage, learn string) (*component, []string) {
 				body += "\n" + data
 			}
 		}
+	}
+	return body, rules
+}
+
+func (o options) stageBundle(stage, learn string) (*component, []string) {
+	c := newComponent(stage, "bundled", "bundled")
+	body, rules := o.bundleInstructions()
+	names := map[string]bool{}
+	for _, name := range manifest {
 		rel, ok := strings.CutPrefix(name, skillsPrefix)
 		if !ok || o.mode == "autonomous" {
 			continue

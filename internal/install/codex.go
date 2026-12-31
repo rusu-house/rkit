@@ -113,7 +113,7 @@ func (req installation) codex(p *plan) error {
 		return err
 	}
 	learn := filepath.Join(dir, "rkit/learnings")
-	markers, err := req.codexSkills(p, skills, learn)
+	markers, err := req.managedSkills(p, skills, learn)
 	if err != nil {
 		return err
 	}
@@ -136,42 +136,6 @@ func (req installation) codexInstructions(learn string) string {
 		body += "\n" + herdrApproval + "\n"
 	}
 	return body
-}
-
-// codexSkills returns the markers of the skills in this version. A marker
-// tells an installed skill apart from a personal one with the same name.
-func (req installation) codexSkills(p *plan, skills, learn string) (map[string]bool, error) {
-	markers := map[string]bool{}
-	for _, name := range manifest {
-		relative, ok := strings.CutPrefix(name, skillsPrefix)
-		if !ok {
-			continue
-		}
-		skill, _, _ := strings.Cut(relative, "/")
-		root := filepath.Join(skills, skill)
-		marker := filepath.Join(root, config.Marker)
-		if exists(root) && !core.IsFile(marker) {
-			if req.remove {
-				continue
-			}
-			return nil, fmt.Errorf("Personal skill already exists: %s", root)
-		}
-		if !markers[marker] {
-			markers[marker] = true
-			if err := check(marker); err != nil {
-				return nil, err
-			}
-			if req.remove && core.IsFile(marker) {
-				p.retire(root)
-			} else if !req.remove && !core.IsFile(marker) {
-				p.normal = append(p.normal, change{path: marker, claim: true})
-			}
-		}
-		if !req.remove {
-			p.file(filepath.Join(skills, relative), []byte(strings.ReplaceAll(string(bundled(name)), defaultLearnings, learn)))
-		}
-	}
-	return markers, nil
 }
 
 func (req installation) retireCodexSkills(p *plan, skills string, current map[string]bool) error {
@@ -232,5 +196,7 @@ const herdrApproval = "macOS で進行役が Herdr に接続するとき（担�
 func tick(path string) string { return "\x60" + path + "\x60" }
 
 func init() {
-	installers.Register(agent.Codex, installer{apply: installation.codex, tracks: tracksSkill, block: agentsBlock, learnings: func() string { return agent.Lookup(agent.Codex).Learnings("~") }})
+	installers.Register(agent.Codex, installer{
+		project: sharedLayout, userDir: func(string) string { dir, _ := agent.CodexHome(); return dir },
+		apply: installation.codex, tracks: tracksSkill, block: agentsBlock, learnings: func() string { return agent.Lookup(agent.Codex).Learnings("~") }})
 }

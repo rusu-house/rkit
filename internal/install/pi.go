@@ -9,7 +9,9 @@ import (
 var piBlock = marks{"<!-- BEGIN rkit:pi -->", "<!-- END rkit:pi -->"}
 
 func init() {
-	installers.Register(agent.Pi, installer{apply: installation.pi, tracks: tracksSkill, block: piBlock, learnings: func() string { return agent.Lookup(agent.Pi).Learnings("~") }})
+	installers.Register(agent.Pi, installer{
+		project: sharedLayout, userDir: agent.PiHome,
+		apply: installation.pi, tracks: tracksSkill, block: piBlock, learnings: func() string { return agent.Lookup(agent.Pi).Learnings("~") }})
 }
 
 func (req installation) pi(p *plan) error {
@@ -24,7 +26,7 @@ func (req installation) pi(p *plan) error {
 		return err
 	}
 	learn := agent.Lookup(agent.Pi).Learnings(req.home)
-	markers, err := req.codexSkills(p, skills, learn)
+	markers, err := req.managedSkills(p, skills, learn)
 	if err != nil {
 		return err
 	}

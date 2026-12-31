@@ -3,6 +3,7 @@ package install
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base32"
 	"errors"
 	"fmt"
@@ -89,6 +90,7 @@ func stageDir(parent string, mode fs.FileMode) (string, error) {
 type change struct {
 	path          string
 	data          []byte
+	before        [sha256.Size]byte
 	mode          fs.FileMode
 	archive       string
 	remove, claim bool
@@ -125,6 +127,9 @@ func (p *plan) write(path string, data []byte, mode fs.FileMode, late bool) {
 		}
 	}
 	c := change{path: path, data: data, mode: mode}
+	if err == nil {
+		c.before = sha256.Sum256(b)
+	}
 	if late {
 		p.last = append(p.last, c)
 	} else {
@@ -154,7 +159,12 @@ func (p *plan) remove(path string) {
 			p.err = fmt.Errorf("Not a regular file: %s", path)
 			return
 		}
-		p.normal = append(p.normal, change{path: path, remove: true})
+		b, err := os.ReadFile(path)
+		if err != nil {
+			p.err = err
+			return
+		}
+		p.normal = append(p.normal, change{path: path, remove: true, before: sha256.Sum256(b)})
 	}
 }
 func (p *plan) retire(root string) {
@@ -180,19 +190,23 @@ func (p *plan) retire(root string) {
 	}
 	p.first = append(p.first, change{path: root, archive: dest})
 }
-func (p *plan) commit(dry bool) error {
+func (p *plan) changes() []change     { return slices.Concat(p.first, p.normal, p.last) }
+func (p *plan) commit(dry bool) error { return p.execute(dry, true) }
+func (p *plan) execute(dry, list bool) error {
 	if p.err != nil {
 		return p.err
 	}
 	tag := stamp()
-	for _, c := range slices.Concat(p.first, p.normal, p.last) {
-		switch {
-		case c.archive != "":
-			fmt.Printf("archive %s -> %s\n", c.path, c.archive)
-		case c.remove:
-			fmt.Println("remove", c.path)
-		default:
-			fmt.Println("write", c.path)
+	for _, c := range p.changes() {
+		if list {
+			switch {
+			case c.archive != "":
+				fmt.Printf("archive %s -> %s\n", c.path, c.archive)
+			case c.remove:
+				fmt.Println("remove", c.path)
+			default:
+				fmt.Println("write", c.path)
+			}
 		}
 		if !dry {
 			if err := c.apply(tag); err != nil {

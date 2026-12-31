@@ -118,7 +118,12 @@ func Load() (object, error) {
 	if p == "" {
 		return object{}, nil
 	}
-	v, err := Read(p)
+	return LoadFile(p)
+}
+
+// LoadFile checks a saved installation profile's settings before restoring its pointer.
+func LoadFile(path string) (object, error) {
+	v, err := Read(path)
 	if err != nil {
 		return nil, err
 	}
@@ -182,7 +187,19 @@ func known(m object, allowed ...string) bool {
 
 var profiles = map[string]string{"planner": "plan", "integrator": "integrate", "investigator": "investigate", "implementer": "implement", "migrator": "migrate", "reviewer": "review", "ci-manager": "monitor", "advisor": "advise"}
 
+// SingleAgent gives a new installation a usable default for every role.
+func SingleAgent(id string) object {
+	workers := object{}
+	for name := range profiles {
+		workers[name] = id
+	}
+	return object{"orchestrator": id, "workers": workers}
+}
+
 func normalize(data object) (object, error) {
+	if _, retired := data["review_selection"]; retired {
+		return nil, errors.New("review_selection is no longer supported. Check the reviewer order before removing it. Use rkit review start --full to request all reviewers.")
+	}
 	if data == nil || !known(data, "orchestrator", "workers", "measured_routes", "read_mcp_servers", "package_hosts", "components") {
 		return nil, errors.New("Invalid config. Allowed keys: orchestrator, workers, measured_routes, read_mcp_servers, package_hosts, components")
 	}

@@ -210,7 +210,7 @@ func TestRegistry(t *testing.T) {
 func TestCommandSurface(t *testing.T) {
 	t.Parallel()
 	// The public names and order are observable by shell completions and tooling.
-	const want = `launch setup install update uninstall
+	const want = `launch tui setup install update uninstall
 pre-bash-guard stop-verify statusline
 herdr-mark-pane herdr-label-workspace capture-failure signals-reclassify
 run-lifecycle stop-run-guard

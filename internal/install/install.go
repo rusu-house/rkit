@@ -70,6 +70,8 @@ func Run(name string, args []string) int {
 	var err error
 	status := 2
 	switch name {
+	case "tui":
+		err = runTUI(args)
 	case "update":
 		err = update(args)
 	case "setup", "install", "uninstall":
@@ -198,6 +200,8 @@ func (o options) checkExport(provided map[string]bool, configured bool) error {
 const skillsPrefix = "shared/skills/"
 
 type installer struct {
+	project   projectLayout
+	userDir   func(home string) string
 	apply     func(installation, *plan) error
 	prepare   func(home, share, version string) (func() error, error)
 	tracks    func(string) bool
@@ -288,6 +292,16 @@ func homeAndShare() (string, string, error) {
 	return home, strings.TrimSuffix(base, "/") + "/rkit", nil
 }
 func (o options) kinds() ([]string, error) {
+	// Updates name the agents explicitly. Their settings must still be usable
+	// at launch. Keep explicit removal available for broken installations.
+	var cfg object
+	if !o.remove || o.agent == "configured" {
+		var err error
+		cfg, err = config.Load()
+		if err != nil {
+			return nil, err
+		}
+	}
 	switch o.agent {
 	case "all":
 		return agent.BuiltIn(), nil
@@ -303,10 +317,10 @@ func (o options) kinds() ([]string, error) {
 		}
 		return nil, fmt.Errorf("Unsupported agent '%s'. Choose configured, "+strings.Join(agent.BuiltIn(), ", ")+", or all.", o.agent)
 	}
-	cfg, err := config.Load()
-	if err != nil {
-		return nil, err
-	}
+	return configuredAgents(cfg)
+}
+
+func configuredAgents(cfg object) ([]string, error) {
 	selected := map[string]bool{core.Str(config.Orchestrator(cfg)["agent"]): true}
 	source, err := core.DecodeJSON(bundled(config.Registry))
 	if err != nil {
@@ -369,6 +383,12 @@ func stringList(data object, key string) ([]string, error) {
 	return out, nil
 }
 func (o options) install() error {
+	return o.installWith("", func(p *plan) error { return p.commit(o.dry) })
+}
+
+// A preview uses the same plan as setup, without acquiring a write lock.
+// A confirmed installation plans again under that lock.
+func (o options) installWith(initial string, commit func(*plan) error) error {
 	home, share, err := homeAndShare()
 	if err != nil {
 		return err
@@ -379,7 +399,7 @@ func (o options) install() error {
 	if err := check(profilePath(share)); err != nil {
 		return err
 	}
-	cfg, err := activeConfig()
+	cfg, err := activeConfig(o.remove)
 	if err != nil {
 		return err
 	}
@@ -387,16 +407,25 @@ func (o options) install() error {
 	if err != nil {
 		return err
 	}
-	if o.list {
-		fmt.Println(strings.Join(kinds, " "))
-		return nil
-	}
 	if !o.remove {
+		// The installed command consults this file before the pointer. Never
+		// accept a copy that would be silently ignored on the next launch.
+		path := filepath.Join(share, "rkit.local.json")
+		if fi, err := os.Stat(path); err == nil && fi.Mode().IsRegular() {
+			selected, err := os.Stat(cfg)
+			if err != nil || !os.SameFile(fi, selected) {
+				return fmt.Errorf("Back up and move %s first. It would override the selected settings on launch", path)
+			}
+		} else if err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	if !o.list && !o.remove {
 		if err := checkBinary(home); err != nil {
 			return err
 		}
 	}
-	if !o.dry {
+	if !o.list && !o.dry {
 		lock, err := lockShare(share)
 		if err != nil {
 			return err
@@ -407,8 +436,29 @@ func (o options) install() error {
 	if err != nil {
 		return err
 	}
+	if !o.remove && cfg == "" && previous.config != "" {
+		saved, err := config.LoadFile(previous.config)
+		if err != nil {
+			return err
+		}
+		if o.agent == "configured" {
+			kinds, err = configuredAgents(saved)
+			if err != nil {
+				return err
+			}
+		}
+	}
+	if o.list {
+		fmt.Println(strings.Join(kinds, " "))
+		return nil
+	}
 	req := installation{options: o, home: home, share: share, binary: core.InstalledBin(home), cfg: cmp.Or(cfg, previous.config)}
 	p := &plan{}
+	if initial != "" && req.cfg == "" && len(previous.agents) == 0 {
+		if req.cfg, err = initialSettings(p, initial); err != nil {
+			return err
+		}
+	}
 	if err := req.plan(p, kinds, previous); err != nil {
 		return err
 	}
@@ -424,7 +474,7 @@ func (o options) install() error {
 			return err
 		}
 	}
-	if err := p.commit(o.dry); err != nil {
+	if err := commit(p); err != nil {
 		return err
 	}
 	for _, finish := range after {
@@ -435,12 +485,13 @@ func (o options) install() error {
 	return nil
 }
 
-func activeConfig() (string, error) {
-	cfg, err := config.BeforePointer()
-	if err != nil || cfg == "" {
-		return "", err
+func activeConfig(remove bool) (string, error) {
+	lookup := config.Path
+	if remove {
+		lookup = config.BeforePointer
 	}
-	if _, err := config.Read(cfg); err != nil {
+	cfg, err := lookup()
+	if err != nil || cfg == "" {
 		return "", err
 	}
 	if cfg, err = filepath.EvalSymlinks(cfg); err != nil {
@@ -666,4 +717,40 @@ func ownBinary() ([]byte, error) {
 		exe = "/proc/self/exe"
 	}
 	return os.ReadFile(exe)
+}
+
+// managedSkills returns the markers of the skills in this version. A marker
+// tells an installed skill apart from a personal one with the same name.
+func (req installation) managedSkills(p *plan, skills, learn string) (map[string]bool, error) {
+	markers := map[string]bool{}
+	for _, name := range manifest {
+		relative, ok := strings.CutPrefix(name, skillsPrefix)
+		if !ok {
+			continue
+		}
+		skill, _, _ := strings.Cut(relative, "/")
+		root := filepath.Join(skills, skill)
+		marker := filepath.Join(root, config.Marker)
+		if exists(root) && !core.IsFile(marker) {
+			if req.remove {
+				continue
+			}
+			return nil, fmt.Errorf("Personal skill already exists: %s", root)
+		}
+		if !markers[marker] {
+			markers[marker] = true
+			if err := check(marker); err != nil {
+				return nil, err
+			}
+			if req.remove && core.IsFile(marker) {
+				p.retire(root)
+			} else if !req.remove && !core.IsFile(marker) {
+				p.normal = append(p.normal, change{path: marker, claim: true})
+			}
+		}
+		if !req.remove {
+			p.file(filepath.Join(skills, relative), []byte(strings.ReplaceAll(string(bundled(name)), defaultLearnings, learn)))
+		}
+	}
+	return markers, nil
 }
