@@ -46,13 +46,19 @@ var Config = args.Topic{Name: "config", Summary: "Print active settings as JSON"
 	Example: "rkit config orchestrator",
 }
 
-func Run(name string, argv []string) int {
+func Run(name string, argv []string) int { return runCommand(name, argv, "") }
+
+// FromMenu checks the same selection used to construct the actual command.
+// Do not force --agent: that would discard the configured model and effort.
+func FromMenu(confirmed string) int { return runCommand("launch", nil, confirmed) }
+
+func runCommand(name string, argv []string, confirmed string) int {
 	status, err := 2, error(nil)
 	switch name {
 	case "launch":
-		status, err = launch(argv)
+		status, err = launch(argv, confirmed)
 	case "resume":
-		status, err = launch(append([]string{resumeFlag}, argv...))
+		status, err = launch(append([]string{resumeFlag}, argv...), "")
 	case "config":
 		if err = show(argv); err == nil {
 			status = 0
@@ -180,12 +186,12 @@ func (l launcher) command(selected object) ([]string, bool, error) {
 	return append([]string{cli.Program}, args...), local, nil
 }
 
-func launch(args []string) (int, error) {
+func launch(args []string, confirmed string) (int, error) {
 	var l launcher
 	if err := l.parse(args); err != nil {
 		return 2, err
 	}
-	selected, err := l.selected()
+	selected, err := l.selected(confirmed)
 	if err != nil {
 		return 2, err
 	}
@@ -217,7 +223,7 @@ func launch(args []string) (int, error) {
 	return 2, fmt.Errorf("%s: %w", exe, syscall.Exec(exe, argv, env))
 }
 
-func (l launcher) selected() (object, error) {
+func (l launcher) selected(confirmed string) (object, error) {
 	if err := config.SetExplicit(l.configs); err != nil {
 		return nil, err
 	}
@@ -237,6 +243,9 @@ func (l launcher) selected() (object, error) {
 	selected := config.Orchestrator(local)
 	if l.agent != nil {
 		selected = object{"agent": *l.agent}
+	}
+	if confirmed != "" && selected["agent"] != confirmed {
+		return nil, errors.New("起動設定が変わりました。もう一度 rkit で起動先を選んでください")
 	}
 	return selected, config.Require(selected["agent"])
 }

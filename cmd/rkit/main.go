@@ -203,15 +203,16 @@ func execute(argv []string) int {
 		}
 		return 2
 	}
-	if len(argv) == 0 {
-		start, err := install.Welcome()
+	if len(argv) == 0 && install.Interactive() {
+		confirmed, err := install.Welcome()
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 2
 		}
-		if !start {
+		if confirmed == "" {
 			return 0
 		}
+		return launch.FromMenu(confirmed)
 	}
 	switch name {
 	case "--list-commands":

@@ -94,3 +94,26 @@ func TestAdapterProfiles(t *testing.T) {
 		})
 	}
 }
+
+func TestMenuLaunchChecksFinalSettings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	t.Setenv("RKIT_CONFIG", path)
+	selection := object{"agent": "pi", "model": "local/model", "effort": "high"}
+	if err := core.AtomicJSON(path, object{"orchestrator": selection}); err != nil {
+		t.Fatal(err)
+	}
+	selected, err := (launcher{}).selected("pi")
+	if err != nil || selected["agent"] != "pi" || selected["model"] != "local/model" || selected["effort"] != "high" {
+		t.Fatal("lost configured launch options", selected, err)
+	}
+	// The UI has closed. A concurrent setup now changes the orchestrator.
+	if err := core.AtomicJSON(path, object{"orchestrator": "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := (launcher{}).selected("pi"); err == nil || got != nil {
+		t.Fatal("ran an unconfirmed agent")
+	}
+	if got, err := (launcher{}).selected(""); err != nil || got["agent"] != "claude" {
+		t.Fatal("direct launch should use the current settings", got, err)
+	}
+}

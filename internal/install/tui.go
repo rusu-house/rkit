@@ -21,19 +21,21 @@ var TUI = cli.Topic{
 	Example: "rkit tui\nrkit tui --dir ./project --dry-run",
 }
 
-// Welcome returns true to hand the terminal to the normal launcher.
-// Pipelines and redirected calls retain the original non-interactive behavior.
-func Welcome() (bool, error) {
-	if !terminal(os.Stdin) || !terminal(os.Stdout) {
-		return true, nil
-	}
+// Interactive requires both ends to be terminals so redirected calls
+// retain their original launch behavior.
+func Interactive() bool { return terminal(os.Stdin) && terminal(os.Stdout) }
+
+// Welcome returns the confirmed agent ID, or an empty ID after cancel or setup.
+func Welcome() (string, error) {
 	m, err := newMenu(".")
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	m.offerLauncher()
-	err = m.open()
-	return m.launch, err
+	if err := m.open(); err != nil || !m.launch {
+		return "", err
+	}
+	return m.launcher.id, nil
 }
 
 func (m *menu) offerLauncher() {
@@ -73,7 +75,7 @@ func runTUI(argv []string) error {
 		return err
 	}
 	m.locked, m.dry = args.Has("--dir"), args.Has(dryFlag)
-	if !terminal(os.Stdin) || !terminal(os.Stdout) {
+	if !Interactive() {
 		if !m.dry {
 			return errors.New("rkit tui は対話端末で開いてください。検出結果だけを見るには rkit tui --dry-run を使います")
 		}
