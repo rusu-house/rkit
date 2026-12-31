@@ -17,22 +17,10 @@ func TestTaskProof(t *testing.T) {
 	testkit.Setenv(t, "RKIT_RUN_DIR", "")
 	counter := filepath.Join(t.TempDir(), "counter")
 	testkit.Setenv(t, "COUNTER", counter)
-	write := func(name, body string) {
-		t.Helper()
-		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0700); err != nil {
-			t.Fatal(err)
-		}
-	}
+	write := repoWriter(t, root, 0700)
 	write("probe", "#!/bin/sh\necho attempt >> \"$COUNTER\"\ntest -f repaired\n")
 	write("behavior", "sensitive-example")
-	call := func(code int, args ...string) string {
-		t.Helper()
-		got := invoke(t, root, rkitBinary, "", append([]string{"session"}, args...)...)
-		if got.code != code {
-			t.Fatalf("%v: wanted %d, got %+v", args, code, got)
-		}
-		return strings.TrimSpace(got.stdout)
-	}
+	call := sessionIn(t, root)
 	dir := call(0, "new", "repair", "--regression", "./probe", "--equivalent", "cat behavior", "--prove", "test -f repaired")
 	call(1, "verify", dir, "--", "./probe")
 	call(1, "baseline", dir, "--", "test", "-f", "repaired")
@@ -151,14 +139,7 @@ func TestAuditChangedPath(t *testing.T) {
 	testkit.Command(t, probe, "#!/bin/sh\nexit 0\n")
 	original := os.Getenv("PATH")
 	testkit.Setenv(t, "PATH", bin+":"+original)
-	call := func(code int, args ...string) string {
-		t.Helper()
-		got := invoke(t, root, rkitBinary, "", append([]string{"session"}, args...)...)
-		if got.code != code {
-			t.Fatalf("%v: wanted %d, got %+v", args, code, got)
-		}
-		return strings.TrimSpace(got.stdout)
-	}
+	call := sessionIn(t, root)
 	dir := call(0, "new", "Verify 0123456789012345678901234567890123456789", "--prove", "check-fix")
 	call(0, "verify", dir, "--", "check-fix")
 	call(0, "done", dir, "checked")

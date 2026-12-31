@@ -14,39 +14,18 @@ import (
 
 func TestSessionVerification(t *testing.T) {
 	t.Parallel()
-	root := repo(t)
-	testkit.Setenv(t, "RKIT_STATE_DIR", t.TempDir())
-	testkit.Setenv(t, "HERDR_ENV", "0")
+	root, _ := sessionRepo(t)
 	testkit.Setenv(t, "CHECK_RESULT", "0")
-	git := func(args ...string) {
-		t.Helper()
-		cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
-		if b, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("%v: %s", err, b)
-		}
-	}
-	write := func(name, content string) {
-		t.Helper()
-		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0700); err != nil {
-			t.Fatal(err)
-		}
-	}
+	write := repoWriter(t, root, 0700)
 	write("check", `#!/bin/sh
 [ "$1" = "two words" ] || exit 8
 echo test-output-only
 exit "$CHECK_RESULT"
 `)
 	write("changes", "#!/bin/sh\necho changed >> generated\nexit \"$CHECK_RESULT\"\n")
-	git("add", ".")
-	git("-c", "user.name=Test", "-c", "user.email=test@example.org", "-c", "commit.gpgsign=false", "commit", "-qm", "initial")
-	call := func(code int, args ...string) string {
-		t.Helper()
-		got := invoke(t, root, rkitBinary, "", append([]string{"session"}, args...)...)
-		if got.code != code {
-			t.Fatalf("%v: want %d, got %+v", args, code, got)
-		}
-		return strings.TrimSpace(got.stdout)
-	}
+	gitOK(t, root, "add", ".")
+	gitOK(t, root, "-c", "user.name=Test", "-c", "user.email=test@example.org", "-c", "commit.gpgsign=false", "commit", "-qm", "initial")
+	call := sessionIn(t, root)
 	const check = `./check "two words"`
 	call(1, "init", filepath.Join(root, "local", "task"), "--run-id", "task", "--kind", "manual", "--objective", "test", "--cwd", root, "--check", check)
 	call(1, "new", "invalid", "--check", "   ")
@@ -91,7 +70,7 @@ exit "$CHECK_RESULT"
 	call(1, "done", dir, "worktree changed")
 	test(0)
 	call(0, "verify", dir, "--", "git", "diff", "--check")
-	git("add", "new-file")
+	gitOK(t, root, "add", "new-file")
 	call(1, "done", dir, "index changed")
 	test(0)
 	call(0, "verify", dir, "--", "git", "diff", "--check")
@@ -111,6 +90,22 @@ exit "$CHECK_RESULT"
 	call(0, "cancel", dirty, "stop")
 }
 
+func gitOK(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	if _, err := git(dir, args...); err != nil {
+		t.Fatalf("git %v: %v", args, err)
+	}
+}
+
+func cloneRepo(t *testing.T, root string) string {
+	t.Helper()
+	other := t.TempDir()
+	if b, err := exec.Command("git", "clone", "-q", "--no-local", root, other).CombinedOutput(); err != nil {
+		t.Fatalf("clone: %v %s", err, b)
+	}
+	return other
+}
+
 func TestVerificationScope(t *testing.T) {
 	t.Parallel()
 	root := repo(t)
@@ -125,10 +120,7 @@ func TestVerificationScope(t *testing.T) {
 		return got.stdout
 	}
 	call(root, 0, "init", dir, "--run-id", "scope", "--kind", "manual", "--objective", "test", "--cwd", ".", "--check", "git diff --check")
-	other := t.TempDir()
-	if b, err := exec.Command("git", "clone", "-q", "--no-local", root, other).CombinedOutput(); err != nil {
-		t.Fatalf("clone: %v %s", err, b)
-	}
+	other := cloneRepo(t, root)
 	call(other, 1, "verify", dir, "--", "git", "diff", "--check")
 	call(root, 0, "verify", dir, "--", "git", "diff", "--check")
 	call(other, 0, "brief", dir)
@@ -169,32 +161,20 @@ func TestVerificationThroughSymlink(t *testing.T) {
 	}
 	testkit.Setenv(t, "RKIT_STATE_DIR", t.TempDir())
 	testkit.Setenv(t, "PWD", link)
-	run := func(argv ...string) string {
-		t.Helper()
-		got := invoke(t, link, rkitBinary, "", append([]string{"session"}, argv...)...)
-		if got.code != 0 {
-			t.Fatalf("%v: %+v", argv, got)
-		}
-		return strings.TrimSpace(got.stdout)
-	}
-	dir := run("new", "test", "--check", "git diff --check")
-	run("verify", dir, "--", "git", "diff", "--check")
-	run("done", dir, "ok")
+	call := sessionIn(t, link)
+	dir := call(0, "new", "test", "--check", "git diff --check")
+	call(0, "verify", dir, "--", "git", "diff", "--check")
+	call(0, "done", dir, "ok")
 	scoped := filepath.Join(t.TempDir(), "scoped")
-	run("init", scoped, "--run-id", "scoped", "--kind", "manual", "--objective", "test", "--cwd", ".", "--check", "git diff --check")
-	other := t.TempDir()
-	if b, err := exec.Command("git", "clone", "-q", "--no-local", root, other).CombinedOutput(); err != nil {
-		t.Fatalf("clone: %v %s", err, b)
-	}
+	call(0, "init", scoped, "--run-id", "scoped", "--kind", "manual", "--objective", "test", "--cwd", ".", "--check", "git diff --check")
+	other := cloneRepo(t, root)
 	if err := os.Remove(link); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(other, link); err != nil {
 		t.Fatal(err)
 	}
-	if got := invoke(t, link, rkitBinary, "", "session", "verify", scoped, "--", "git", "diff", "--check"); got.code != 1 {
-		t.Fatalf("accepted redirected path: %+v", got)
-	}
+	call(1, "verify", scoped, "--", "git", "diff", "--check")
 }
 
 func TestVerificationUsesActualFiles(t *testing.T) {
@@ -207,49 +187,31 @@ func TestVerificationUsesActualFiles(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			root := repo(t)
 			testkit.Setenv(t, "RKIT_STATE_DIR", t.TempDir())
-			g := func(dir string, args ...string) {
-				t.Helper()
-				if _, err := git(dir, args...); err != nil {
-					t.Fatalf("%v: %v", args, err)
-				}
-			}
-			write := func(file, contents string) {
-				t.Helper()
-				if err := os.WriteFile(filepath.Join(root, file), []byte(contents), 0700); err != nil {
-					t.Fatal(err)
-				}
-			}
+			write := repoWriter(t, root, 0700)
 			file := "input"
 			after := "pass\r\n"
 			if nested {
-				g(root, "-c", "protocol.file.allow=always", "submodule", "add", "-q", repo(t), "lib")
+				gitOK(t, root, "-c", "protocol.file.allow=always", "submodule", "add", "-q", repo(t), "lib")
 				file = "lib/input"
 				after = "broken\n"
 				write(file, "initial\n")
-				g(filepath.Join(root, "lib"), "add", "input")
-				g(filepath.Join(root, "lib"), "-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "add input")
+				gitOK(t, filepath.Join(root, "lib"), "add", "input")
+				gitOK(t, filepath.Join(root, "lib"), "-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "add input")
 			} else {
 				write(".gitattributes", "input text eol=lf\n")
 				write(file, "pass\n")
 			}
-			g(root, "add", ".")
-			g(root, "-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "setup")
+			gitOK(t, root, "add", ".")
+			gitOK(t, root, "-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "setup")
 			write(file, "pass\n")
-			call := func(code int, args ...string) string {
-				t.Helper()
-				got := invoke(t, root, rkitBinary, "", append([]string{"session"}, args...)...)
-				if got.code != code {
-					t.Fatalf("%v: %+v", args, got)
-				}
-				return strings.TrimSpace(got.stdout)
-			}
+			call := sessionIn(t, root)
 			dir := call(0, "new", "verify source", "--check", "grep ^pass$ "+file)
 			call(0, "verify", dir, "--", "grep", "^pass$", file)
 			write(file, after)
 			call(10, "verify", dir)
 			call(1, "done", dir, "stale")
 			if nested {
-				g(root, "submodule", "deinit", "-q", "-f", "--", "lib")
+				gitOK(t, root, "submodule", "deinit", "-q", "-f", "--", "lib")
 				if err := os.MkdirAll(filepath.Join(root, "lib", ".git"), 0700); err != nil {
 					t.Fatal(err)
 				}
@@ -276,12 +238,8 @@ func TestVerificationUnstagedReplacement(t *testing.T) {
 				}
 			}
 			write(paths[0], "base")
-			if _, err := git(root, "add", "."); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := git(root, "-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "base"); err != nil {
-				t.Fatal(err)
-			}
+			gitOK(t, root, "add", ".")
+			gitOK(t, root, "-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "base")
 			if err := os.Remove(filepath.Join(root, paths[0])); err != nil {
 				t.Fatal(err)
 			}
@@ -291,14 +249,7 @@ func TestVerificationUnstagedReplacement(t *testing.T) {
 				}
 			}
 			write(paths[1], "pass")
-			call := func(code int, args ...string) string {
-				t.Helper()
-				got := invoke(t, root, rkitBinary, "", append([]string{"session"}, args...)...)
-				if got.code != code {
-					t.Fatalf("%v: %+v", args, got)
-				}
-				return strings.TrimSpace(got.stdout)
-			}
+			call := sessionIn(t, root)
 			dir := call(0, "new", "verify refactor", "--check", "grep pass "+paths[1])
 			call(0, "verify", dir, "--", "grep", "pass", paths[1])
 			write(paths[1], "broken")
@@ -308,9 +259,7 @@ func TestVerificationUnstagedReplacement(t *testing.T) {
 			if paths[0] == "config" {
 				nested := filepath.Join(root, paths[0])
 				for _, args := range [][]string{{"init", "-q"}, {"add", "."}, {"-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "inner"}} {
-					if _, err := git(nested, args...); err != nil {
-						t.Fatal(err)
-					}
+					gitOK(t, nested, args...)
 				}
 				call(0, "verify", dir, "--", "grep", "pass", paths[1])
 				write(paths[1], "broken")
@@ -323,49 +272,39 @@ func TestVerificationUnstagedReplacement(t *testing.T) {
 	}
 }
 
-func TestProjectVerification(t *testing.T) {
-	t.Parallel()
-	root := repo(t)
-	testkit.Setenv(t, "RKIT_STATE_DIR", t.TempDir())
-	testkit.Setenv(t, "HERDR_ENV", "0")
-	g := func(args ...string) {
-		t.Helper()
-		if _, err := git(root, args...); err != nil {
-			t.Fatalf("%v: %v", args, err)
-		}
-	}
-	write := func(name, text string) {
-		t.Helper()
-		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	call := func(code int, args ...string) string {
-		t.Helper()
-		got := invoke(t, root, rkitBinary, "", append([]string{"session"}, args...)...)
-		if got.code != code {
-			t.Fatalf("%v: want %d, got %+v", args, code, got)
-		}
-		return strings.TrimSpace(got.stdout)
-	}
+const projectVerificationFile = ".rkit/verification.json"
+const enforcedCheck = `{"mode":"enforce","checks":["sh check"],"inputs":["check"]}`
+const verificationScript = "grep pass source\n"
+
+func policyRepo(t *testing.T) string {
+	t.Helper()
+	root, _ := sessionRepo(t)
 	if err := os.Mkdir(filepath.Join(root, ".rkit"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	const file = ".rkit/verification.json"
-	const enforce = `{"mode":"enforce","checks":["sh check"],"inputs":["check"]}`
-	const off = `{"mode":"off"}`
-	const script = "grep pass source\n"
-	publish := func(policy string) {
-		write(file, policy)
-		g("add", ".")
-		g("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "policy")
-		g("update-ref", "refs/remotes/origin/trunk", "HEAD")
-	}
-	g("update-ref", "refs/remotes/origin/main", "HEAD")
-	g("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
-	write("check", script)
+	gitOK(t, root, "update-ref", "refs/remotes/origin/main", "HEAD")
+	gitOK(t, root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+	write := repoWriter(t, root, 0600)
+	write("check", verificationScript)
 	write("source", "pass")
-	publish(enforce)
+	return root
+}
+
+func publishPolicy(t *testing.T, root, policy string) {
+	t.Helper()
+	write := repoWriter(t, root, 0600)
+	write(projectVerificationFile, policy)
+	gitOK(t, root, "add", ".")
+	gitOK(t, root, "-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "policy")
+	gitOK(t, root, "update-ref", "refs/remotes/origin/trunk", "HEAD")
+}
+
+func TestProjectVerification(t *testing.T) {
+	t.Parallel()
+	root := policyRepo(t)
+	publishPolicy(t, root, enforcedCheck)
+	call := sessionIn(t, root)
+	write := repoWriter(t, root, 0600)
 	initDir := filepath.Join(t.TempDir(), "task")
 	call(1, "init", initDir, "--run-id", "task", "--kind", "task", "--cwd", "", "--objective", "test")
 	call(0, "init", initDir, "--run-id", "task", "--kind", "task", "--cwd", ".", "--objective", "test")
@@ -385,7 +324,7 @@ func TestProjectVerification(t *testing.T) {
 	if err := os.Remove(link); err != nil {
 		t.Fatal(err)
 	}
-	write(file, off)
+	write(projectVerificationFile, `{"mode":"off"}`)
 	dir := call(0, "new", "fix", "--check", "true")
 	call(0, "verify", dir, "--", "true")
 	if out := call(10, "verify", dir); !strings.Contains(out, "origin/trunk") || !strings.Contains(out, "sh check") {
@@ -394,32 +333,39 @@ func TestProjectVerification(t *testing.T) {
 	call(1, "done", dir, "unverified")
 	write("check", "exit 0\n")
 	call(1, "verify", dir, "--", "sh", "check")
-	g("add", "check")
-	write("check", script)
+	gitOK(t, root, "add", "check")
+	write("check", verificationScript)
 	call(1, "verify", dir, "--", "sh", "check")
 	call(1, "done", dir, "index changed")
-	g("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "changed check")
-	g("add", "check")
+	gitOK(t, root, "-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "changed check")
+	gitOK(t, root, "add", "check")
 	call(1, "verify", dir, "--", "sh", "check")
-	g("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "restore check")
+	gitOK(t, root, "-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "restore check")
 	call(0, "verify", dir, "--", "true")
 	call(0, "verify", dir, "--", "sh", "check")
 	call(0, "done", dir, "complete")
 	dir = call(0, "new", "fix")
 	call(1, "checkpoint", dir, "--actor", "coordinator", "--state", "completed", "--summary", "missing")
 	call(0, "verify", dir, "--", "sh", "check")
-	g("update-ref", "refs/remotes/origin/trunk", "refs/remotes/origin/main")
+	gitOK(t, root, "update-ref", "refs/remotes/origin/trunk", "refs/remotes/origin/main")
 	call(1, "brief", dir, "--current")
 	call(1, "done", dir, "policy disappeared")
 	call(0, "cancel", dir, "policy changed")
-	publish(`{"mode":"observe","checks":["false","true"],"inputs":["check"]}`)
+}
+
+func TestAdvisoryChecksReportWithoutBlocking(t *testing.T) {
+	t.Parallel()
+	root := policyRepo(t)
+	call := sessionIn(t, root)
+	write := repoWriter(t, root, 0600)
+	publishPolicy(t, root, `{"mode":"observe","checks":["false","true"],"inputs":["check"]}`)
 	write("check", "different")
 	advice := filepath.Join(t.TempDir(), "advice")
 	opts := []string{"init", advice, "--run-id", "advice", "--kind", "task", "--cwd", root, "--objective", "test"}
 	call(0, opts...)
 	call(1, append(opts, "--check", "false")...)
 	call(0, "done", advice, "optional")
-	dir = call(0, "new", "observe", "--check", "'true'")
+	dir := call(0, "new", "observe", "--check", "'true'")
 	if out := call(0, "brief", dir); !strings.Contains(out, `"observe_only":["false"]`) {
 		t.Fatal(out)
 	}
@@ -447,7 +393,7 @@ func TestProjectVerification(t *testing.T) {
 	if out := call(0, "stats"); !strings.Contains(out, "duration_ms") || !strings.Contains(out, "failed") {
 		t.Fatal(out)
 	}
-	publish(`{"mode":"observe","checks":["true"]}`)
+	publishPolicy(t, root, `{"mode":"observe","checks":["true"]}`)
 	dir = call(0, "new", "stale")
 	call(0, "verify", dir, "--", "true")
 	write("source", "edit")
@@ -455,7 +401,7 @@ func TestProjectVerification(t *testing.T) {
 	dir = call(0, "new", "pass")
 	call(0, "verify", dir, "--", "true")
 	call(0, "done", dir, "pass")
-	publish(`{"mode":"observe","checks":["true"],"inputs":["absent"]}`)
+	publishPolicy(t, root, `{"mode":"observe","checks":["true"],"inputs":["absent"]}`)
 	dir = call(0, "new", "missing input")
 	call(0, "verify", dir, "--", "true")
 	call(0, "done", dir, "advisory")
@@ -473,11 +419,18 @@ func TestProjectVerification(t *testing.T) {
 			t.Fatalf("%s want %d: %v", key, want, stats.Observe)
 		}
 	}
-	publish(`{"mode":"enforce","mode":"off"}`)
+}
+
+func TestRemotePolicyRejectsDuplicateModesAndCanDisableChecks(t *testing.T) {
+	t.Parallel()
+	root := policyRepo(t)
+	call := sessionIn(t, root)
+	publishPolicy(t, root, `{"mode":"enforce","mode":"off"}`)
 	call(1, "new", "invalid")
-	publish(off)
-	write(file, enforce)
-	dir = call(0, "new", "no project checks")
+	publishPolicy(t, root, `{"mode":"off"}`)
+	write := repoWriter(t, root, 0600)
+	write(projectVerificationFile, enforcedCheck)
+	dir := call(0, "new", "no project checks")
 	call(0, "done", dir, "ok")
 }
 
