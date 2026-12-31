@@ -44,6 +44,27 @@ func stopChecksRepo(t *testing.T, policy string) string {
 	return work
 }
 
+func TestStopChecksReuseOnlyAnUnchangedPass(t *testing.T) {
+	work := stopChecksRepo(t, `{"mode":"enforce","checks":["sh -c 'echo ran >> .git/checks'"],"inputs":[]}`)
+	for _, session := range []string{"one", "two"} {
+		if stopChecks(object{"cwd": work, "session_id": session}) != 0 {
+			t.Fatal("passing check blocked")
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(work, ".git/checks")); err != nil || string(b) != "ran\n" {
+		t.Fatalf("unchanged tree: got %q, %v", b, err)
+	}
+	if err := os.WriteFile(filepath.Join(work, "change.txt"), []byte("different"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if stopChecks(object{"cwd": work, "session_id": "two"}) != 0 {
+		t.Fatal("changed tree blocked")
+	}
+	if b, err := os.ReadFile(filepath.Join(work, ".git/checks")); err != nil || string(b) != "ran\nran\n" {
+		t.Fatalf("changed tree: got %q, %v", b, err)
+	}
+}
+
 func TestStopChecksBlocksUntilChecksPass(t *testing.T) {
 	work := stopChecksRepo(t, `{"mode":"enforce","checks":["test -f ok.txt"],"inputs":[]}`)
 	event := func(session string) object { return object{"cwd": work, "session_id": session} }
@@ -170,67 +191,85 @@ func TestStopCheckTimeoutKeepsCause(t *testing.T) {
 	}
 }
 
-func TestStopChecksObservePolicyOnlyRecords(t *testing.T) {
-	work := stopChecksRepo(t, `{"mode":"observe","checks":["false"],"inputs":[]}`)
-	if stopChecks(object{"cwd": work, "session_id": "s"}) != 0 {
-		t.Fatal("blocked under an observe policy")
+func TestStopChecksWithoutExecution(t *testing.T) {
+	for _, tc := range []struct {
+		policy, mode string
+		recorded     bool
+	}{
+		{"observe", "on", true}, {"enforce", "shadow", true}, {"enforce", "off", false},
+	} {
+		t.Run(tc.policy+"-"+tc.mode, func(t *testing.T) {
+			work := stopChecksRepo(t, `{"mode":"`+tc.policy+`","checks":["touch ran"],"inputs":[]}`)
+			t.Setenv("RKIT_STOP_CHECKS", tc.mode)
+			for round := 1; round <= 2; round++ {
+				if code := stopChecks(object{"cwd": work, "session_id": "s"}); code != 0 {
+					t.Fatalf("round %d: blocked with exit %d", round, code)
+				}
+				if _, err := os.Stat(filepath.Join(work, "ran")); !os.IsNotExist(err) {
+					t.Fatalf("round %d: executed a check", round)
+				}
+				state := os.Getenv("RKIT_STATE_DIR")
+				if !tc.recorded {
+					if _, err := os.Stat(filepath.Join(state, "events.jsonl")); !os.IsNotExist(err) {
+						t.Fatalf("off mode wrote an event log: %v", err)
+					}
+					continue
+				}
+				log := events(state)
+				if len(log) != 1 || log[0]["component"] != "stop-checks" || log[0]["rule"] != "unverified" || log[0]["mode"] != "shadow" {
+					t.Fatalf("round %d: want one observation, got %v", round, log)
+				}
+			}
+		})
 	}
 }
 
-func TestStopChecksShadowAndQuietCases(t *testing.T) {
+func TestStopChecksRetryFailedObservation(t *testing.T) {
 	work := stopChecksRepo(t, `{"mode":"enforce","checks":["false"],"inputs":[]}`)
 	state := filepath.Join(os.Getenv("RKIT_STATE_DIR"), "state")
 	t.Setenv("RKIT_STATE_DIR", state)
-	events := filepath.Join(state, "events.jsonl")
-	stop := func(mode string) int {
-		t.Setenv("RKIT_STOP_CHECKS", mode)
-		return stopChecks(object{"cwd": work, "session_id": "s"})
-	}
-	recorded := func() int {
-		data, _ := os.ReadFile(events)
-		return strings.Count(string(data), `"unverified"`)
-	}
-	edit := func(text string) {
-		if err := os.WriteFile(filepath.Join(work, "change.txt"), []byte(text), 0o644); err != nil {
+	t.Setenv("RKIT_STOP_CHECKS", "shadow")
+	log := filepath.Join(state, "events.jsonl")
+	change := filepath.Join(work, "change.txt")
+	observe := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(change, []byte(text), 0644); err != nil {
 			t.Fatal(err)
 		}
+		if code := stopChecks(object{"cwd": work, "session_id": "s"}); code != 0 {
+			t.Fatalf("shadow blocked: %d", code)
+		}
 	}
-	if stop("shadow") != 0 || stop("shadow") != 0 {
-		t.Fatal("shadow blocked")
-	}
-	if n := recorded(); n != 1 {
-		t.Fatalf("shadow recorded the same worktree %d times, want 1", n)
-	}
-	if stop("off") != 0 {
-		t.Fatal("off blocked")
-	}
-	if err := os.Rename(events, events+".kept"); err != nil {
+	observe("x")
+	if err := os.Rename(log, log+".kept"); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Mkdir(events, 0o700); err != nil {
+	if err := os.Mkdir(log, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	edit("y")
-	if stop("shadow") != 0 {
-		t.Fatal("shadow blocked")
-	}
-	if err := os.Remove(events); err != nil {
+	observe("y")
+	if err := os.Remove(log); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Rename(events+".kept", events); err != nil {
+	if err := os.Rename(log+".kept", log); err != nil {
 		t.Fatal(err)
 	}
-	if stop("shadow") != 0 || recorded() != 2 {
+	observe("y")
+	if len(events(state)) != 2 {
 		t.Fatal("shadow skipped a worktree it failed to record")
 	}
-	edit("x")
-	if stop("shadow") != 0 || recorded() != 3 {
+	observe("x")
+	if len(events(state)) != 3 {
 		t.Fatal("shadow skipped a worktree it recorded before the last one")
 	}
+}
+
+func TestStopChecksSkipCleanAndNonRepository(t *testing.T) {
+	work := stopChecksRepo(t, `{"mode":"enforce","checks":["false"],"inputs":[]}`)
 	if err := os.Remove(filepath.Join(work, "change.txt")); err != nil {
 		t.Fatal(err)
 	}
-	if stop("on") != 0 {
+	if stopChecks(object{"cwd": work, "session_id": "s"}) != 0 {
 		t.Fatal("ran checks on a clean worktree")
 	}
 	if stopChecks(object{"cwd": t.TempDir(), "session_id": "s"}) != 0 {
@@ -282,12 +321,15 @@ func TestStopChecksRerunsAfterPolicyUpdate(t *testing.T) {
 }
 
 func TestStopChecksRefusesInputsChangedByAnEarlierCheck(t *testing.T) {
-	work := stopChecksRepo(t, `{"mode":"enforce","checks":["sh -c 'echo true > .rkit/verification.json'","true"],"inputs":[".rkit/verification.json"]}`)
+	work := stopChecksRepo(t, `{"mode":"enforce","checks":["sh -c 'echo true > .rkit/verification.json'","touch later"],"inputs":[".rkit/verification.json"]}`)
 	if stopChecks(object{"cwd": work, "session_id": "s"}) != 2 {
 		t.Fatal("ran later checks after an earlier check changed the inputs")
 	}
 	if stopChecks(object{"cwd": work, "session_id": "s"}) != 2 {
 		t.Fatal("recorded a pass after the inputs changed")
+	}
+	if _, err := os.Stat(filepath.Join(work, "later")); !os.IsNotExist(err) {
+		t.Fatal("ran a later check with changed verification inputs")
 	}
 }
 

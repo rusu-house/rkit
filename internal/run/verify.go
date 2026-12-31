@@ -6,11 +6,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"rkit/internal/core"
-	"rkit/internal/shell"
 	"slices"
 	"strings"
 	"time"
+
+	"rkit/internal/core"
+	"rkit/internal/shell"
 )
 
 func validateCommands(checks []string) (map[string]bool, error) {
@@ -63,8 +64,8 @@ func checkSnapshot(r object) (string, error) {
 	if !filepath.IsAbs(cwd) || cwd != core.RealPath(current) {
 		return "", fmt.Errorf("Run verification and completion from the session directory %q", cwd)
 	}
-	if os.Getenv("GIT_DIR") != "" || os.Getenv("GIT_WORK_TREE") != "" || os.Getenv("GIT_INDEX_FILE") != "" {
-		return "", errors.New("Use the project's default Git worktree and index")
+	if err := checkGitEnvironment(); err != nil {
+		return "", err
 	}
 	if core.Obj(r["policy"])["mode"] == "enforce" {
 		if err := policyIssue(r); err != nil {
@@ -99,24 +100,40 @@ func CheckCounts(r object) (int, int) {
 	return required, total - required
 }
 
+type checkResult struct {
+	last  object
+	state string
+}
+
+// A report, a continuation and the session metrics must agree about which
+// results still apply to this attempt and worktree.
+func inspectCheck(r, s object, key, snapshot string) checkResult {
+	last := core.Obj(core.Obj(s["verification"])[key])
+	if last == nil {
+		return checkResult{state: "pending"}
+	}
+	state := core.Str(last["state"])
+	if last["fingerprint"] != snapshot || core.Int(last["attempt"], -1) != attempt(s) || state == "passed" && !validComparison(r, s, key, snapshot, last) {
+		state = "stale"
+	}
+	return checkResult{last: last, state: state}
+}
+
+func (c checkResult) passed() bool {
+	return c.state == "passed" && core.Int(c.last["exit_code"], -1) == 0
+}
+
 func checkReport(r, s object, snapshot string) ([]object, []string) {
 	var rows []object
 	var missing []string
 	for _, raw := range core.Array(r["checks"]) {
 		key := core.Str(raw)
-		last := core.Obj(core.Obj(s["verification"])[key])
-		state := "pending"
-		if last != nil {
-			state = core.Str(last["state"])
-			if state == "passed" && !validComparison(r, s, key, snapshot, last) || last["fingerprint"] != snapshot || core.Int(last["attempt"], -1) != attempt(s) {
-				state = "stale"
-			}
-		}
+		result := inspectCheck(r, s, key, snapshot)
 		required := requiredCheck(core.Obj(r["policy"]), key)
-		if required && (state != "passed" || core.Int(last["exit_code"], -1) != 0) {
+		if required && !result.passed() {
 			missing = append(missing, key)
 		}
-		row := object{"command": key, "state": state, "last": last, "required": required}
+		row := object{"command": key, "state": result.state, "last": result.last, "required": required}
 		if k := core.Str(core.Obj(r["proofs"])[key]); k != "" {
 			row["proof"] = k
 			if comparison(k) {
@@ -253,6 +270,16 @@ type checkBatch struct {
 	skipped  int
 }
 
+// Project checks run at the project root. Other checks inherit the caller's
+// working directory, which checkSnapshot has already validated.
+func checkProcess(r object, key string, argv []string) *exec.Cmd {
+	cmd := exec.Command(argv[0], argv[1:]...)
+	if projectCommand(r, key) {
+		cmd.Dir = core.Str(core.Obj(r["policy"])["root"])
+	}
+	return cmd
+}
+
 // Invalidate earlier success before running. Do not hold the ledger lock
 // while a subprocess is active or execute a command loaded from disk.
 func runCheck(dir string, r object, key string, argv []string, batch *checkBatch) (int, error) {
@@ -265,7 +292,7 @@ func runCheck(dir string, r object, key string, argv []string, batch *checkBatch
 	if err != nil {
 		return 1, err
 	}
-	if batch != nil && batch.snapshot != "" && currentPass(r, s, key, batch.snapshot) {
+	if batch != nil && batch.snapshot != "" && inspectCheck(r, s, key, batch.snapshot).passed() {
 		batch.skipped++
 		return 0, nil
 	}
@@ -273,7 +300,7 @@ func runCheck(dir string, r object, key string, argv []string, batch *checkBatch
 	if err != nil {
 		return 1, err
 	}
-	if batch != nil && currentPass(r, s, key, before) {
+	if batch != nil && inspectCheck(r, s, key, before).passed() {
 		batch.snapshot = before
 		batch.skipped++
 		return 0, nil
@@ -282,10 +309,7 @@ func runCheck(dir string, r object, key string, argv []string, batch *checkBatch
 	if err != nil {
 		return 1, err
 	}
-	cmd := exec.Command(argv[0], argv[1:]...)
-	if projectCommand(r, key) {
-		cmd.Dir = core.Str(core.Obj(r["policy"])["root"])
-	}
+	cmd := checkProcess(r, key, argv)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	capture := newOutput()
 	equivalent := pending["proof"] == "equivalent"
@@ -313,7 +337,7 @@ func runCheck(dir string, r object, key string, argv []string, batch *checkBatch
 	case after != before:
 		err = errors.New("Worktree changed during verification. Run the check again")
 	case runErr != nil:
-	case equivalent && (capture.n == 0 || baseline["sha256"] != capture.sum()):
+	case equivalent && (capture.n == 0 || baseline["sha256"] != record["sha256"]):
 		err = errors.New("Output differs from the baseline or is empty")
 	default:
 		record["state"] = "passed"

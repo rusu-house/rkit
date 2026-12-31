@@ -62,6 +62,36 @@ func invoke(t *testing.T, dir, bin, stdin string, args ...string) result {
 	return result{stdout.String(), stderr.String(), cmd.ProcessState.ExitCode()}
 }
 
+func sessionRepo(t *testing.T) (root, state string) {
+	t.Helper()
+	root, state = repo(t), t.TempDir()
+	testkit.Setenv(t, "RKIT_STATE_DIR", state)
+	testkit.Setenv(t, "HERDR_ENV", "0")
+	return root, state
+}
+
+func repoWriter(t *testing.T, root string, mode os.FileMode) func(string, string) {
+	t.Helper()
+	return func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, name), []byte(body), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func sessionIn(t *testing.T, dir string) func(int, ...string) string {
+	t.Helper()
+	return func(want int, args ...string) string {
+		t.Helper()
+		got := invoke(t, dir, rkitBinary, "", append([]string{"session"}, args...)...)
+		if got.code != want {
+			t.Fatalf("session %v: want exit %d, got %+v", args, want, got)
+		}
+		return strings.TrimSpace(got.stdout)
+	}
+}
+
 func repo(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()

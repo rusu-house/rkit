@@ -8,11 +8,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"rkit/internal/core"
-	"rkit/internal/shell"
 	"slices"
 	"strings"
 	"syscall"
+
+	"rkit/internal/core"
+	"rkit/internal/shell"
 )
 
 var proofKinds = []string{"prove", "regression", "equivalent"}
@@ -100,17 +101,15 @@ func captureBaseline(dir string, r object, key, kind string, argv []string) (int
 	if core.Obj(s["baselines"])[key] != nil {
 		return 0, nil
 	}
-	cmd := exec.Command(argv[0], argv[1:]...)
-	if projectCommand(r, key) {
-		cmd.Dir = core.Str(core.Obj(r["policy"])["root"])
-	}
+	cmd := checkProcess(r, key, argv)
 	capture := newOutput()
 	cmd.Stdout, cmd.Stderr = capture, os.Stderr
 	id := programID(cmd)
 	runErr := cmd.Run()
-	record := object{"program": id, "fingerprint": before, "at": core.Timestamp(), "exit_code": cmd.ProcessState.ExitCode()}
+	code := cmd.ProcessState.ExitCode()
+	record := object{"program": id, "fingerprint": before, "at": core.Timestamp(), "exit_code": code}
 	if kind == "regression" {
-		if cmd.ProcessState.ExitCode() != 1 {
+		if code != 1 {
 			return 1, errors.New("Expected the regression probe to reproduce the defect (exit 1)")
 		}
 	} else {
@@ -158,11 +157,6 @@ func validComparison(r, s object, key, snapshot string, last object) bool {
 		return core.Int(baseline["exit_code"], -1) == 1
 	}
 	return core.Int(baseline["exit_code"], -1) == 0 && len(core.Str(baseline["sha256"])) == 64 && baseline["sha256"] == last["sha256"]
-}
-
-func currentPass(r, s object, key, snapshot string) bool {
-	last := core.Obj(core.Obj(s["verification"])[key])
-	return validComparison(r, s, key, snapshot, last) && last["state"] == "passed" && last["fingerprint"] == snapshot && core.Int(last["exit_code"], -1) == 0 && core.Int(last["attempt"], -1) == attempt(s)
 }
 
 // Only argv supplied in this invocation can run. Validate the entire list first.

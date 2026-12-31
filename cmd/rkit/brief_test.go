@@ -5,25 +5,15 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"rkit/internal/testkit"
+	"slices"
 	"strings"
 	"testing"
 )
 
 func TestSessionBrief(t *testing.T) {
 	t.Parallel()
-	root, state := repo(t), t.TempDir()
-	testkit.Setenv(t, "RKIT_STATE_DIR", state)
-	testkit.Setenv(t, "HERDR_ENV", "0")
-	call := func(code int, args ...string) string {
-		t.Helper()
-		got := invoke(t, root, rkitBinary, "", append([]string{"session"}, args...)...)
-		if got.code != code {
-			t.Fatalf("%v: want %d, got %+v", args, code, got)
-		}
-		return strings.TrimSpace(got.stdout)
-	}
-
+	root, _ := sessionRepo(t)
+	call := sessionIn(t, root)
 	dir := call(0, "new", "round", "--why", "match invoice", "--constraint", "法人のみ", "--constraint", "offline",
 		"--background", "100.5", "--suggestion", "touch unexpected", "--acceptance", "101", "--check", "true")
 	before := call(0, "show", dir)
@@ -72,14 +62,26 @@ func TestSessionBrief(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "unexpected")); !os.IsNotExist(err) || brief != call(0, "brief", dir) {
 		t.Fatal("suggestion executed or brief changed")
 	}
+}
 
+func TestBriefWithoutChecks(t *testing.T) {
+	t.Parallel()
+	root, _ := sessionRepo(t)
+	call := sessionIn(t, root)
 	plain := call(0, "new", "simple")
-	if out := call(0, "brief", plain); strings.Contains(out, "why") || !strings.Contains(out, "simple") {
+	brief := call(0, "brief", plain)
+	if strings.Contains(brief, "why") || !strings.Contains(brief, "simple") {
+		t.Fatal(brief)
+	}
+	if out := call(0, "brief", plain, "--current"); out != `{"task":`+brief+`}` {
 		t.Fatal(out)
 	}
-	if out := call(0, "brief", plain, "--current"); out != `{"task":`+call(0, "brief", plain)+`}` {
-		t.Fatal(out)
-	}
+}
+
+func TestBriefNeverRunsChecks(t *testing.T) {
+	t.Parallel()
+	root, _ := sessionRepo(t)
+	call := sessionIn(t, root)
 	probe := call(0, "new", "read only", "--check", "touch unexpected")
 	call(0, "brief", probe, "--current")
 	call(2, "brief", probe, "--current", "--", "touch", "unexpected")
@@ -92,6 +94,12 @@ func TestSessionBrief(t *testing.T) {
 	if out := call(1, "brief", probe, "--current"); out != "" {
 		t.Fatal("mixed two sessions", out)
 	}
+}
+
+func TestBriefDistinguishesMissingAndEmptyID(t *testing.T) {
+	t.Parallel()
+	root, state := sessionRepo(t)
+	call := sessionIn(t, root)
 	// session init accepts an explicitly empty ID. It is distinct from a missing ID.
 	legacy := filepath.Join(state, "empty-id")
 	call(0, "init", legacy, "--run-id", "", "--kind", "manual", "--objective", "manual", "--cwd", root, "--check", "true")
@@ -104,19 +112,30 @@ func TestSessionBrief(t *testing.T) {
 		t.Fatal(err)
 	}
 	call(1, "brief", legacy, "--current")
+}
+
+func TestSessionRejectsInvalidNotes(t *testing.T) {
+	t.Parallel()
+	root, _ := sessionRepo(t)
+	call := sessionIn(t, root)
 	call(1, "new", "invalid", "--why", "one", "--why", "two")
 	call(1, "new", "invalid", "--constraint", " ")
 	call(1, "new", "invalid", "--background", "password=sample")
 	call(1, "new", "invalid", "--suggestion", strings.Repeat("字", 1001))
+}
 
+func TestSessionInitPreservesActiveWork(t *testing.T) {
+	t.Parallel()
+	root, state := sessionRepo(t)
+	call := sessionIn(t, root)
 	id := filepath.Join(state, "manual")
-	args := []string{"init", id, "--run-id", "task", "--kind", "task", "--objective", "goal", "--cwd", root, "--why", "reason", "--constraint", "offline"}
+	base := []string{"init", id, "--run-id", "task", "--kind", "task", "--objective", "goal", "--cwd", root, "--why", "reason"}
+	args := slices.Concat(base, []string{"--constraint", "offline"})
+	changed := slices.Concat(base, []string{"--constraint", "online"})
 	call(0, args...)
 	call(3, args...)
-	call(1, args[:len(args)-2]...)
-	args[len(args)-1] = "online"
-	call(1, args...)
-	args[len(args)-1] = "offline"
+	call(1, base...)
+	call(1, changed...)
 	call(0, "checkpoint", id, "--state", "running", "--actor", "coordinator", "--summary", "work started")
 	// Losing any one file must not turn an active session into a new one.
 	saved := map[string]string{}
@@ -133,9 +152,7 @@ func TestSessionBrief(t *testing.T) {
 			t.Fatal(err)
 		}
 		call(1, args...)
-		args[len(args)-1] = "online"
-		call(1, args...)
-		args[len(args)-1] = "offline"
+		call(1, changed...)
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			t.Fatalf("recreated %s", path)
 		}

@@ -9,7 +9,8 @@ func observation(r, s object, snapshot string, snapshotErr error) object {
 	if m["mode"] != "observe" {
 		return nil
 	}
-	result := object{"policy_blob": m["blob"], "result": "pass", "checks": map[string]int{}}
+	counts := map[string]int{}
+	result := object{"policy_blob": m["blob"], "result": "pass", "checks": counts}
 	if snapshotErr != nil {
 		result["result"] = "unknown"
 		return result
@@ -20,7 +21,6 @@ func observation(r, s object, snapshot string, snapshotErr error) object {
 		result["result"] = "would_block"
 	}
 	rows, _ := checkReport(r, s, snapshot)
-	counts := result["checks"].(map[string]int)
 	for _, row := range rows {
 		if !projectCommand(r, core.Str(row["command"])) {
 			continue
