@@ -215,13 +215,13 @@ func TestHistoryPaths(t *testing.T) {
 func TestHistorySignatures(t *testing.T) {
 	root := fixture(t)
 	testkit.SignCommits(t, root)
-	for _, args := range [][]string{
-		{"commit", "-q", "--allow-empty", "-m", "signed", "-m", "matchword"},
-		{"commit", "-q", "--no-gpg-sign", "--allow-empty", "-m", "unsigned"},
-	} {
-		if _, err := git(root, nil, args...); err != nil {
-			t.Fatal(err)
-		}
+	// Exceed the pipe buffer so a signer that exits without reading fails reliably.
+	message := "signed\n\nmatchword\n\n" + strings.Repeat("x", 512<<10)
+	if _, err := git(root, []byte(message), "commit", "-q", "--allow-empty", "-F", "-"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := git(root, nil, "commit", "-q", "--no-gpg-sign", "--allow-empty", "-m", "unsigned"); err != nil {
+		t.Fatal(err)
 	}
 	if out, err := gitText(root, "log", "--format=%H"); err != nil || strings.Count(out, "\n") < 4 {
 		t.Fatalf("the fixture prints no signature: %q %v", out, err)
