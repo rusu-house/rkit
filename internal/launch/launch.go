@@ -29,7 +29,7 @@ const (
 )
 
 var agents = strings.Join(agent.BuiltIn(), ", ")
-var Launch = args.Topic{Name: "launch", Summary: "Start the configured agent (default)", Forward: true,
+var Launch = args.Topic{Name: "launch", Summary: "Start the configured agent directly", Forward: true,
 	Values:   agentFlag + " " + configFlag + " " + resumeFlag,
 	Switches: dryFlag + " " + bindFlag,
 	Notes:    "Agents: " + agents + ". Use --dry-run to preview the command.\n--bind-terminal requires a local Herdr pane. Arguments after -- go to the agent.",

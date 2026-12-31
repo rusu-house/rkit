@@ -366,3 +366,65 @@ func TestTUIUserSkillLinks(t *testing.T) {
 		})
 	}
 }
+
+func TestWelcomeOffersLaunchOnlyAtStart(t *testing.T) {
+	m, home := testMenu(t, "codex", "pi")
+	path := filepath.Join(home, "settings.json")
+	t.Setenv("RKIT_CONFIG", path)
+	if err := core.AtomicJSON(path, config.SingleAgent("codex")); err != nil {
+		t.Fatal(err)
+	}
+	m.offerLauncher()
+	if m.cursor != -1 || !strings.Contains(m.render(), "Codex を起動") {
+		t.Fatal(m.render())
+	}
+	before := files(t, home)
+	press(m, down+down+" ")
+	if m.canLaunch() || !slices.Equal(m.picked, []string{"codex"}) {
+		t.Fatal(m.render())
+	}
+	press(m, right)
+	if m.canLaunch() || !m.global {
+		t.Fatal(m.render())
+	}
+	press(m, left+up+up)
+	if done, apply := press(m, "\r"); !done || apply || !m.launch {
+		t.Fatal("launch did not return to main")
+	}
+	if !maps.Equal(before, files(t, home)) {
+		t.Fatal("menu ran a host or wrote files")
+	}
+}
+
+func TestWelcomeCannotLaunchAnUnconfirmedAgent(t *testing.T) {
+	m, home := testMenu(t, "codex", "pi")
+	path := filepath.Join(home, "settings.json")
+	t.Setenv("RKIT_CONFIG", path)
+	set := func(id string) {
+		if err := core.AtomicJSON(path, config.SingleAgent(id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set("claude")
+	m.offerLauncher()
+	if m.canLaunch() {
+		t.Fatal("offered missing agent")
+	}
+	set("pi")
+	m.offerLauncher()
+	if !m.canLaunch() {
+		t.Fatal("missing launch action")
+	}
+	set("codex")
+	if done, _ := press(m, "\r"); done || m.launch || m.message == "" {
+		t.Fatal("launched a different host")
+	}
+	if done, _ := press(m, "\033[200~\r\033[201~"); done {
+		t.Fatal("pasted newline launched the agent")
+	}
+	press(m, right+left)
+	m.dir = filepath.Join(m.dir, "another")
+	if m.canLaunch() {
+		t.Fatal("offered launch outside the starting directory")
+	}
+}

@@ -124,7 +124,7 @@ func overview() string {
 	b.WriteString(`Rusu Kit — launch agents, track work and review changes.
 Usage: rkit [COMMAND] [options] [-- AGENT_ARGS...]
 
-Run rkit without a command to start the configured agent.
+In a terminal, run rkit to open the menu. Use rkit launch to start the configured agent directly.
 `)
 	for _, group := range []string{workGroup, coordinationGroup, reviewGroup, setupGroup} {
 		fmt.Fprintf(&b, "\n%s:\n", group)
@@ -136,6 +136,8 @@ Run rkit without a command to start the configured agent.
 	}
 	b.WriteString(`
 Examples:
+  rkit
+  rkit tui --dir ./project
   rkit --dry-run
   rkit session new "Trace a login failure"
   rkit worker --help
@@ -200,6 +202,16 @@ func execute(argv []string) int {
 			return 0
 		}
 		return 2
+	}
+	if len(argv) == 0 {
+		start, err := install.Welcome()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+		if !start {
+			return 0
+		}
 	}
 	switch name {
 	case "--list-commands":
