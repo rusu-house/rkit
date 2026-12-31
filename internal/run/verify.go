@@ -180,9 +180,9 @@ func currentChecks(dir string, r object) (object, []object, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	id := core.Str(r["run_id"])
-	if id == "" || s["run_id"] != id || core.Int(s["revision"], -1) < 0 {
-		return nil, nil, ErrRevisionChanged
+	id, ok := r["run_id"].(string)
+	if !ok || s["run_id"] != id || core.Int(s["revision"], -1) < 0 {
+		return nil, nil, errors.New("Invalid or mismatched session records")
 	}
 	snapshot, err := checkSnapshot(r)
 	if err != nil {

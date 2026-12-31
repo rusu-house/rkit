@@ -92,6 +92,18 @@ func TestSessionBrief(t *testing.T) {
 	if out := call(1, "brief", probe, "--current"); out != "" {
 		t.Fatal("mixed two sessions", out)
 	}
+	// session init accepts an explicitly empty ID. It is distinct from a missing ID.
+	legacy := filepath.Join(state, "empty-id")
+	call(0, "init", legacy, "--run-id", "", "--kind", "manual", "--objective", "manual", "--cwd", root, "--check", "true")
+	call(0, "verify", legacy, "--", "true")
+	call(0, "verify", legacy)
+	if out := call(0, "brief", legacy, "--current"); !strings.Contains(out, `"ready":true`) {
+		t.Fatal(out)
+	}
+	if err := os.WriteFile(filepath.Join(legacy, "status.json"), []byte(`{"revision":0}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	call(1, "brief", legacy, "--current")
 	call(1, "new", "invalid", "--why", "one", "--why", "two")
 	call(1, "new", "invalid", "--constraint", " ")
 	call(1, "new", "invalid", "--background", "password=sample")
