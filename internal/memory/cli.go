@@ -6,14 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"os"
-	"path/filepath"
 	"rkit/internal/args"
-	"rkit/internal/core"
 	"slices"
-	"sort"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -27,7 +22,7 @@ var advice = map[string]string{
 	"prefer-tests":    "再現できる失敗は回帰テストを優先する。",
 }
 var conditions = []string{"test", "lint", "build", "typecheck", "missing-command", "wrong-target", "review", "retry", "legacy"}
-var invalid = errors.New("invalid memory operation")
+var errInvalid = errors.New("invalid memory operation")
 
 var Topic = args.Topic{Name: "memory", Summary: "Review local candidates and recall approved advice", Example: "rkit memory candidates",
 	Notes: "Local only. No prompts, reports or commands are copied. Use retro after checking evidence. Prefer regression tests. Rules never change permissions.",
@@ -102,7 +97,7 @@ func execute(op string, a args.Args, out io.Writer, confirm func(string) bool) e
 		}
 		hint, ok := advice[a.Get("--issue")]
 		if !ok {
-			return invalid
+			return errInvalid
 		}
 		_, err := fmt.Fprintln(out, hint)
 		return err
@@ -112,11 +107,11 @@ func execute(op string, a args.Args, out io.Writer, confirm func(string) bool) e
 		return err
 	}
 	issue, personal := a.Get("--issue"), a.Has("--personal")
-	if issue != "" && (advice[issue] == "" || personal != (issue == "prefer-tests")) {
-		return invalid
+	if issue != "" && !validScope(issue, personal) {
+		return errInvalid
 	}
 	if f := a.Get("--failure"); f != "" && !slices.Contains(conditions, f) {
-		return invalid
+		return errInvalid
 	}
 	switch op {
 	case "candidates":
@@ -144,192 +139,7 @@ func execute(op string, a args.Args, out io.Writer, confirm func(string) bool) e
 	case "approve", "disable", "delete":
 		return p.changeRule(op, a, confirm)
 	}
-	return invalid
-}
-
-// changeRule releases the store while the user decides. A terminal can remain
-// idle indefinitely, and other commands must still be able to use the store.
-func (p project) changeRule(op string, a args.Args, confirm func(string) bool) error {
-	issue, personal := a.Get("--issue"), a.Has("--personal")
-	var before rule
-	var exists bool
-	err := p.store(personal, false, func(s *state) error {
-		before, exists = s.Rules[issue]
-		confirmed := personal || slices.ContainsFunc(s.Ledger, func(i incident) bool { return i.Issue == issue })
-		if op == "approve" && !confirmed || op != "approve" && !exists {
-			return invalid
-		}
-		return nil
-	})
-	if err != nil {
-		return err
-	}
-	scope := "repository " + strconv.Quote(p.root)
-	if personal {
-		scope = "personal (all repositories)"
-	}
-	summary := op + " " + scope + " [" + issue + "] " + advice[issue]
-	r := before
-	if op == "approve" {
-		var effect string
-		if r, effect, err = approvedRule(a); err != nil {
-			return err
-		}
-		summary += effect
-	}
-	if !confirm(summary) {
-		return invalid
-	}
-	return p.store(personal, true, func(s *state) error {
-		if current, ok := s.Rules[issue]; ok != exists || current != before {
-			return invalid
-		}
-		switch op {
-		case "approve":
-			r.At = timestamp()
-			s.Rules[issue] = r
-		case "disable":
-			r.Enabled = false
-			s.Rules[issue] = r
-		case "delete":
-			delete(s.Rules, issue)
-		}
-		return nil
-	})
-}
-
-// approvedRule also describes when the rule applies, for the confirmation.
-func approvedRule(a args.Args) (rule, string, error) {
-	issue, path, failure := a.Get("--issue"), a.Get("--path"), a.Get("--failure")
-	if (path == "") == (failure == "") {
-		return rule{}, "", invalid
-	}
-	r := rule{Enabled: true, Failure: failure, TextHash: core.Digest(advice[issue])}
-	if path == "" {
-		return r, " failure=" + failure, nil
-	}
-	if !filepath.IsLocal(path) || path == "." || filepath.Clean(path) != path {
-		return rule{}, "", invalid
-	}
-	r.Path = core.Digest(path)
-	return r, " file=" + strconv.Quote(path), nil
-}
-
-func (s *state) retro(p project, a args.Args) error {
-	evidence := a.Get("--evidence")
-	if !slices.Contains([]string{"history", "test", "reproduction"}, evidence) {
-		return invalid
-	}
-	list, err := candidates(p.root)
-	if err != nil {
-		return err
-	}
-	for _, c := range list {
-		if c.ID != a.Get("--candidate") {
-			continue
-		}
-		issue := a.Get("--issue")
-		task, err := s.taskID(issue, a.Get("--task-id"))
-		if err != nil {
-			return err
-		}
-		// Retain the association even if this is a second source for an
-		// existing incident. A later retry cannot bind it to a different task.
-		key := core.Digest(issue + "/" + c.ID)
-		if s.Bindings == nil {
-			s.Bindings = map[string]string{}
-		}
-		if prev := s.Bindings[key]; prev != "" && prev != task {
-			return invalid
-		}
-		s.Bindings[key] = task
-		for _, i := range s.Ledger {
-			if i.Issue == issue && i.Task == task {
-				return nil
-			}
-		}
-		s.Ledger = append(s.Ledger, incident{issue, task, timestamp(), c.ID, evidence})
-		for j, e := range s.Exposures {
-			if e.Issue == issue && e.Task == task {
-				s.Exposures[j].Assessed = true
-			}
-		}
-		return nil
-	}
-	return invalid
-}
-
-func (s *state) observe(a args.Args) error {
-	issue := a.Get("--issue")
-	task, err := s.taskID(issue, a.Get("--task-id"))
-	if err != nil {
-		return err
-	}
-	e := exposure{Issue: issue, Task: task, At: timestamp()}
-	confirmed := slices.ContainsFunc(s.Ledger, func(i incident) bool { return i.Issue == e.Issue && i.Task == e.Task })
-	switch a.Get("--outcome") {
-	case "pass":
-		if confirmed {
-			return invalid
-		}
-		e.Assessed = true
-	case "incident":
-		if !confirmed {
-			return invalid
-		}
-		e.Assessed = true
-	case "pending":
-		if confirmed {
-			return invalid
-		}
-	default:
-		return invalid
-	}
-	if raw := a.Get("--seconds"); raw != "" {
-		n, err := strconv.ParseFloat(raw, 64)
-		if err != nil || n < 0 || math.IsNaN(n) || math.IsInf(n, 0) {
-			return invalid
-		}
-		e.Seconds = &n
-	}
-	for j, old := range s.Exposures {
-		if old.Issue == e.Issue && old.Task == e.Task {
-			if old.Assessed && !e.Assessed {
-				return invalid
-			}
-			e.At = old.At
-			if e.Seconds == nil {
-				e.Seconds = old.Seconds
-			}
-			s.Exposures[j] = e
-			return nil
-		}
-	}
-	s.Exposures = append(s.Exposures, e)
-	return nil
-}
-
-func (p project) match(failure string) ([]string, error) {
-	var sets []map[string]rule
-	for _, personal := range []bool{false, true} {
-		matches, err := p.matchingRules(personal, failure)
-		if err != nil {
-			return nil, err
-		}
-		sets = append(sets, matches)
-	}
-	return hintsFor(sets...), nil
-}
-
-func hintsFor(sets ...map[string]rule) []string {
-	hints := []string{}
-	for _, matches := range sets {
-		for id := range matches {
-			hints = append(hints, advice[id])
-		}
-	}
-	sort.Strings(hints)
-	return hints
+	return errInvalid
 }
 
 func timestamp() string { return time.Now().UTC().Format("2006-01-02T15:04:05.000000Z") }

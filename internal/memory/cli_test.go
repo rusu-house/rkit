@@ -31,7 +31,7 @@ func memory(t *testing.T, input string) string {
 func expectRefused(t *testing.T, input string) {
 	t.Helper()
 	err := runMemory(strings.Fields(input), io.Discard, func(string) bool { return true })
-	if !errors.Is(err, invalid) {
+	if !errors.Is(err, errInvalid) {
 		t.Fatalf("%s: expected refusal, got %v", input, err)
 	}
 }
@@ -102,7 +102,7 @@ func TestRuleApprovalAndRecall(t *testing.T) {
 		asked = strings.Contains(summary, repo) && strings.Contains(summary, "failure=legacy")
 		return false
 	})
-	if !asked || !errors.Is(err, invalid) {
+	if !asked || !errors.Is(err, errInvalid) {
 		t.Fatalf("declined approval: prompt=%v, err=%v", asked, err)
 	}
 	expect := func(input string, want bool) {
@@ -133,6 +133,21 @@ func TestRuleApprovalAndRecall(t *testing.T) {
 	}
 }
 
+func TestObservationCannotUndoAnAssessment(t *testing.T) {
+	reviewRepo(t)
+	const observe = "observe --issue compatibility --task-id task-private --outcome "
+	expectRefused(t, observe+"incident")
+	memory(t, observe+"pending --seconds 5")
+	recordIncident(t)
+	before := memory(t, "export")
+	expectRefused(t, observe+"pending")
+	expectRefused(t, observe+"pass")
+	memory(t, "observe --issue compatibility --task-id hash:"+core.Digest("task-private")+" --outcome incident")
+	if after := memory(t, "export"); after != before {
+		t.Fatalf("confirming an assessed task changed its measurements: %s -> %s", before, after)
+	}
+}
+
 func TestRuleChangedWhileAwaitingApproval(t *testing.T) {
 	reviewRepo(t)
 	recordIncident(t)
@@ -141,7 +156,7 @@ func TestRuleChangedWhileAwaitingApproval(t *testing.T) {
 		memory(t, "approve"+compatibility+" --failure lint")
 		return true
 	})
-	if !errors.Is(err, invalid) || memory(t, "recall --failure legacy") != "[]" || !strings.Contains(memory(t, "recall --failure lint"), advice["compatibility"]) {
+	if !errors.Is(err, errInvalid) || memory(t, "recall --failure legacy") != "[]" || !strings.Contains(memory(t, "recall --failure lint"), advice["compatibility"]) {
 		t.Fatalf("stale approval replaced a newer decision: %v", err)
 	}
 }
