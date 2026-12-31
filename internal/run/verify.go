@@ -173,6 +173,39 @@ func verifySession(action string, args []string) int {
 	return code
 }
 
+// currentChecks returns the shared verdict and the per-command details.
+// A revision alone cannot tell whether the worktree still matches a pass.
+func currentChecks(dir string, r object) (object, []object, error) {
+	s, err := Status(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	id := core.Str(r["run_id"])
+	if id == "" || s["run_id"] != id || core.Int(s["revision"], -1) < 0 {
+		return nil, nil, ErrRevisionChanged
+	}
+	snapshot, err := checkSnapshot(r)
+	if err != nil {
+		return nil, nil, err
+	}
+	rows, missing := checkReport(r, s, snapshot)
+	report := object{"revision": rev(s), "ready": len(missing) == 0}
+	if core.Obj(r["policy"])["mode"] == "observe" {
+		if issue := policyIssue(r); issue != nil {
+			report["warning"] = clean(issue.Error())
+		}
+	}
+	// A check can start or finish while the worktree is being read.
+	latest, err := Status(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	if latest["run_id"] != id || core.Int(latest["revision"], -1) != rev(s) {
+		return nil, nil, ErrRevisionChanged
+	}
+	return report, rows, nil
+}
+
 func verify(dir string, argv []string) (int, error) {
 	r, err := Spec(dir)
 	if err != nil {
@@ -182,23 +215,13 @@ func verify(dir string, argv []string) (int, error) {
 		return 1, errors.New("No required commands. Declare --check with session new")
 	}
 	if len(argv) == 0 {
-		s, err := Status(dir)
+		report, rows, err := currentChecks(dir, r)
 		if err != nil {
 			return 1, err
 		}
-		snapshot, err := checkSnapshot(r)
-		if err != nil {
-			return 1, err
-		}
-		rows, missing := checkReport(r, s, snapshot)
-		report := object{"goal": r["objective"], "acceptance": r["acceptance_criteria"], "revision": rev(s), "checks": rows, "ready": len(missing) == 0}
+		report["goal"], report["acceptance"], report["checks"] = r["objective"], r["acceptance_criteria"], rows
 		if m := core.Obj(r["policy"]); m != nil {
 			report["policy"] = m
-			if m["mode"] == "observe" {
-				if issue := policyIssue(r); issue != nil {
-					report["warning"] = clean(issue.Error())
-				}
-			}
 		}
 		data, err := core.EncodeJSON(report, true)
 		if err != nil {
@@ -207,7 +230,7 @@ func verify(dir string, argv []string) (int, error) {
 		if _, err = os.Stdout.Write(data); err != nil {
 			return 1, err
 		}
-		if len(missing) > 0 {
+		if report["ready"] != true {
 			return 10, nil
 		}
 		return 0, nil

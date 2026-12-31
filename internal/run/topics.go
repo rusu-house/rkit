@@ -37,9 +37,9 @@ var Session = args.Topic{Name: "session", OptionalAction: true, Summary: "Track 
 rkit session verify "$dir" -- go test ./...
 rkit session done "$dir" "Login tests passed"`,
 		},
-		{Name: "brief", Summary: "Read the original task and declared checks as JSON", Pos: "DIR",
-			Notes:   "Read-only. Suggestions are optional. Checks in observe_only do not block completion. Use session show for progress and session verify for results.",
-			Example: `rkit session brief "$dir"`,
+		{Name: "brief", Summary: "Read the original task and optionally the current check results as JSON", Pos: "DIR", Switches: "--current",
+			Notes:   "Read-only. Suggestions are optional. Use session show for progress.\nWith --current, read task and, if checks were registered, verification from the original worktree. No checks run.\nA successful read exits 0 even when checks are pending. verification.ready covers required checks only, excluding observe_only and written criteria.\nUse session verify DIR for details and its check-based exit status.",
+			Example: `rkit session brief "$dir" --current`,
 		},
 		{Name: "show", Summary: "Read the current status and revision", Pos: "DIR",
 			Example: `rkit session show "$dir"`,

@@ -89,3 +89,30 @@ func Brief(r object) object {
 	}
 	return b
 }
+
+func sessionBrief(dir string, current bool) (object, error) {
+	r, err := Spec(dir)
+	if err != nil {
+		return nil, err
+	}
+	task := Brief(r)
+	if !current {
+		return task, nil
+	}
+	view := object{"task": task}
+	if len(core.Array(r["checks"])) == 0 {
+		return view, nil
+	}
+	report, rows, err := currentChecks(dir, r)
+	if err != nil {
+		return nil, err
+	}
+	// The last run may have passed on a different worktree or attempt.
+	states := object{}
+	for _, row := range rows {
+		states[core.Str(row["command"])] = row["state"]
+	}
+	report["checks"] = states
+	view["verification"] = report
+	return view, nil
+}

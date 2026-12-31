@@ -66,7 +66,7 @@ cp -n examples/codex.json rkit.local.json
 | コマンド | できること |
 | --- | --- |
 | `rkit session` | 未完了の作業を確認する |
-| `rkit session brief` | 当初の依頼と登録した検査を読み返す |
+| `rkit session brief` | 当初の依頼を読み返す。`--current` で現在の検査結果も見る |
 | `rkit session checkpoint` | 作業を引き継ぐときに、確認した事実や判断の根拠を残す |
 | `rkit session continue` | 指定したテストやビルドのうち、まだ成功していないものを実行する |
 | `rkit worker plan` | [分担した場合の所要時間](evals/orchestration/planning.md)を見積もる。エージェントは起動しません |
@@ -78,7 +78,7 @@ cp -n examples/codex.json rkit.local.json
 
 ### 目的と判断の根拠を引き継ぐ
 
-たとえば、請求額のずれを直すとき、個人向けの計算は変えず、調査の順序は担当に任せるとします。
+普段は目的を自分の言葉で伝えれば、指定のない進め方は AI が選びます。引き継ぎが必要な場合は、次のように依頼を記録できます。ここでは個人向けの計算を変えず、調査の順序は担当に任せます。
 
 ```sh
 dir=$(rkit session new '法人の注文で割引後に四捨五入する' \
@@ -93,7 +93,11 @@ rkit session brief "$dir"
 
 目的だけでも始められます。理由は分かるときに書き、制約、背景、提案、完了条件は複数指定できます。作成時の依頼は保存され、`worker exec` や Herdr で担当に渡ります。秘密情報は含めないでください。
 
-`--constraint` は担当が守る指示です。文章を自動判定したり、操作権限を変えたりする機能はありません。機械的に確認できる条件は `--check` に登録します。この例では `rkit session verify "$dir" -- make unit` で検査し、画面の表示も確かめてから完了を記録します。
+指定の手順は `--constraint` に、別の方法を選んでもよい案は `--suggestion` に書きます。これらの文章や `worker exec --from` で渡す前の担当の報告で、操作権限や登録した検査は変わりません。
+
+再開時は元の作業ディレクトリで `rkit session brief "$dir" --current` を実行します。検査を実行せず、当初の依頼を `task` に、登録した検査があればその時点の結果を `verification` に返します。合格後にファイルを編集すると、記録の番号が同じでも結果は `stale` になります。
+
+`verification.ready` が示すのは必須の検査がすべて通ったかどうかです。この例では `rkit session verify "$dir" -- make unit` で検査し、画面の表示も確かめてから完了を記録します。
 
 <details>
 <summary>中断したテストやビルドを再開する</summary>
