@@ -113,6 +113,8 @@ func SignCommits(t testing.TB, root string) {
 	t.Helper()
 	gpg := filepath.Join(t.TempDir(), "gpg")
 	Command(t, gpg, `#!/bin/sh
+# Git may still be writing the payload when this stub starts.
+cat >/dev/null || exit 1
 echo "[GNUPG:] SIG_CREATED " >&2
 case "$*" in *--verify*) echo "signature details" >&2 ;; *) echo "-----BEGIN PGP SIGNATURE-----" ;; esac
 `)
