@@ -334,3 +334,35 @@ func TestSetupRefusesShadowedConfig(t *testing.T) {
 		t.Fatal("installed configuration unusable", err)
 	}
 }
+
+func TestTUIUserSkillLinks(t *testing.T) {
+	for _, linked := range []string{"dangling", "dangling parent", "existing", "separate"} {
+		t.Run(linked, func(t *testing.T) {
+			m, home := testMenu(t, "codex")
+			user := filepath.Join(home, ".agents", "skills")
+			target := filepath.Join(m.dir, ".agents", "skills")
+			switch linked {
+			case "dangling parent":
+				user, target = filepath.Dir(user), filepath.Dir(target)
+			case "separate":
+				target = filepath.Join(home, "personal")
+			}
+			if linked == "existing" || linked == "separate" {
+				if err := os.MkdirAll(target, 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.MkdirAll(filepath.Dir(user), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target, user); err != nil {
+				t.Fatal(err)
+			}
+			before := files(t, home)
+			press(m, down+" \r")
+			if (linked == "separate") != m.reviewing || !maps.Equal(before, files(t, home)) {
+				t.Fatalf("user destination %s: reviewing %v, %s", linked, m.reviewing, m.message)
+			}
+		})
+	}
+}

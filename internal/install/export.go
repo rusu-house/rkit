@@ -193,6 +193,13 @@ func resolve(path string) (string, error) {
 		if !os.IsNotExist(err) || absolute == "/" {
 			return "", err
 		}
+		// EvalSymlinks also returns ENOENT for a dangling link. Treating it
+		// as a missing directory would hide an alias of the destination.
+		if info, statErr := os.Lstat(absolute); statErr == nil && info.Mode()&os.ModeSymlink != 0 {
+			return "", fmt.Errorf("Cannot resolve symlink %s: %w", absolute, err)
+		} else if statErr != nil && !os.IsNotExist(statErr) {
+			return "", statErr
+		}
 		missing = append(missing, filepath.Base(absolute))
 		absolute = filepath.Dir(absolute)
 	}
