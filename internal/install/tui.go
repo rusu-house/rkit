@@ -7,9 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"unicode"
 
-	"rkit/internal/agent"
 	cli "rkit/internal/args"
 	"rkit/internal/config"
 )
@@ -32,10 +30,7 @@ func Welcome() (string, error) {
 		return "", err
 	}
 	m.offerLauncher()
-	if err := m.open(); err != nil || !m.launch {
-		return "", err
-	}
-	return m.launcher.id, nil
+	return m.open()
 }
 
 func (m *menu) offerLauncher() {
@@ -49,7 +44,7 @@ func (m *menu) offerLauncher() {
 	id := config.Orchestrator(cfg)["agent"]
 	for _, r := range m.rows {
 		if r.id == id && r.detected {
-			m.launcher, m.startDir, m.cursor = r, m.dir, -1
+			m.launcher, m.startDir, m.cursor = r, m.dir, launcherRow
 			return
 		}
 	}
@@ -82,7 +77,8 @@ func runTUI(argv []string) error {
 		fmt.Print(m.inventory())
 		return nil
 	}
-	return m.open()
+	_, err = m.open()
+	return err
 }
 
 func newMenu(path string) (*menu, error) {
@@ -108,38 +104,63 @@ func newMenu(path string) (*menu, error) {
 	return m, nil
 }
 
-func (m *menu) open() error {
-	apply, err := interact(m)
-	if err != nil || m.launch {
-		return err
+func (m *menu) open() (string, error) {
+	action, err := interact(m)
+	if err != nil {
+		return "", err
 	}
-	if !apply {
+	switch action {
+	case menuLaunch:
+		return m.launcher.id, nil
+	case menuApply:
+		if err := m.selection().apply(m.preview); err != nil {
+			return "", errors.New(visible(err.Error()))
+		}
+		fmt.Printf("%s に %s の連携を反映しました（%d 件）。\n", m.scope(), m.titles(), len(m.preview))
+	default:
 		fmt.Println("変更はありません。")
-		return nil
 	}
-	if err := m.selection().apply(m.preview); err != nil {
-		return errors.New(visible(err.Error()))
-	}
-	fmt.Printf("%s に %s の連携を反映しました（%d 件）。\n", m.scope(), m.titles(), len(m.preview))
-	return nil
+	return "", nil
 }
 
-const pageSize = 7
+type menuPage uint8
+
+const (
+	agentPage menuPage = iota
+	folderPage
+	previewPage
+)
+
+// Leave the terminal before launching an agent or writing any files.
+type menuAction uint8
+
+const (
+	menuContinue menuAction = iota
+	menuCancel
+	menuApply
+	menuLaunch
+)
+
+const (
+	pageSize    = 7
+	launcherRow = -1 // The launcher precedes the first agent, when available.
+)
 
 type menu struct {
-	launcher            integration
-	startDir            string
-	launch              bool
 	dir                 string
 	locked, dry, global bool
-	rows                []integration
-	cursor              int
-	picked              []string
-	browse              []string
-	index               int
-	reviewing           bool
-	preview             []change
+	page                menuPage
 	message             string
+
+	launcher integration
+	startDir string
+	rows     []integration
+	cursor   int
+	picked   []string
+
+	index   int // Selected folder or first visible change.
+	browse  []string
+	preview []change
 }
 
 func (m *menu) selection() selection {
@@ -149,184 +170,12 @@ func (m *menu) selection() selection {
 	}
 	return selection{dir, m.picked}
 }
-func (m *menu) scope() string {
-	if m.global {
-		return "ユーザー全体"
-	}
-	if m.browse != nil {
-		return visible(m.browse[0])
-	}
-	return visible(m.dir)
-}
-func (m *menu) titles() string {
-	var titles []string
-	for _, id := range m.picked {
-		titles = append(titles, agent.Lookup(id).Title)
-	}
-	return strings.Join(titles, "  +  ")
-}
 
-// Paths and filesystem errors may contain terminal control sequences.
-func visible(s string) string {
-	return strings.Map(func(r rune) rune {
-		if !unicode.IsPrint(r) {
-			return '�'
-		}
-		return r
-	}, s)
-}
-func (m *menu) inventory() string {
-	var b strings.Builder
-	for i, r := range m.rows {
-		mark, state := "[ ]", "検出"
-		if !r.detected {
-			mark, state = "[-]", "未検出"
-		}
-		if r.linked {
-			state += "   ·   ユーザー連携済み"
-		}
-		if slices.Contains(m.picked, r.id) {
-			mark = "[x]"
-		}
-		lead := "  "
-		if i == m.cursor {
-			lead = "› "
-		}
-		fmt.Fprintf(&b, "  %s%s  %-14s %s\n", lead, mark, r.title, state)
-	}
-	return b.String()
-}
-
-func (m *menu) render() string {
-	var b strings.Builder
-	header := func(title string) {
-		fmt.Fprintf(&b, "\n  \033[1;36mrkit\033[0m   /   \033[1m%s\033[0m", title)
-		if m.dry {
-			b.WriteString("   [確認のみ]")
-		}
-		fmt.Fprintf(&b, "\n\n  %s\n\n", m.scope())
-	}
-	switch {
-	case m.browse != nil:
-		header("ディレクトリを選択")
-		start := m.index / pageSize * pageSize
-		for i := start; i < min(len(m.browse), start+pageSize); i++ {
-			lead := "  "
-			if i == m.index {
-				lead = "› "
-			}
-			name := visible(filepath.Base(m.browse[i])) + "/"
-			if i == 0 {
-				name = "ここを使う"
-			} else if i == 1 {
-				name = "../"
-			}
-			fmt.Fprintf(&b, "  %s%s\n", lead, name)
-		}
-		fmt.Fprintf(&b, "\n  %d / %d   ↑↓ 選択   ← 親へ   → 開く   Enter 決定   b 戻る\n", m.index+1, len(m.browse))
-	case m.reviewing:
-		header("変更を確認   2/2")
-		writes, removes, archives := len(m.preview), 0, 0
-		for _, c := range m.preview {
-			if c.remove {
-				removes++
-				writes--
-			} else if c.archive != "" {
-				archives++
-				writes--
-			}
-		}
-		fmt.Fprintf(&b, "  %s    ·    書込 %d   削除 %d   退避 %d\n", m.titles(), writes, removes, archives)
-		if m.global {
-			b.WriteString("  実行中のエージェントと PR 監視を止めてから反映してください。\n")
-		} else {
-			b.WriteString("  この場所の指示とスキルだけを更新します。\n")
-		}
-		b.WriteString("\n")
-		for _, c := range m.preview[m.index:min(m.index+pageSize, len(m.preview))] {
-			verb := "書込"
-			if c.remove {
-				verb = "削除"
-			} else if c.archive != "" {
-				verb = "退避"
-			} else if c.claim {
-				verb = "追加"
-			}
-			path := c.path
-			if !m.global {
-				path, _ = filepath.Rel(m.dir, path)
-			}
-			fmt.Fprintf(&b, "  %s  %s\n", verb, visible(path))
-		}
-		if len(m.preview) == 0 {
-			b.WriteString("  変更はありません。\n")
-		}
-		b.WriteString("\n  ")
-		if !m.dry && len(m.preview) > 0 {
-			b.WriteString("\033[1;36my 反映\033[0m   ")
-		}
-		if len(m.preview) > pageSize {
-			fmt.Fprintf(&b, "↑↓ %d–%d/%d   Space 次頁   ", m.index+1, m.index+pageSize, len(m.preview))
-		}
-		b.WriteString("← 戻る   q 終了\n")
-	default:
-		if m.canLaunch() {
-			header("ホーム")
-			lead := " "
-			if m.cursor == -1 {
-				lead = "›"
-			}
-			fmt.Fprintf(&b, "  %s ▶  %s を起動\n\n  \033[1m連携先を選択\033[0m\n", lead, m.launcher.title)
-		} else {
-			header("連携先を選択   1/2")
-		}
-		if m.global {
-			b.WriteString("  本体と選択先の連携を追加・更新します。未選択の連携は残ります。\n  設定がなければ最初に選んだエージェントで起動します。\n")
-		} else {
-			b.WriteString("  このディレクトリに指示とスキルを配置します。\n  ユーザー設定・フックは変更しません。\n")
-		}
-		b.WriteString("\n" + m.inventory() + "\n")
-		if !m.global && len(m.picked) > 0 {
-			seen := map[projectLayout]bool{}
-			for _, id := range m.picked {
-				target := installers[id].project
-				if seen[target] {
-					continue
-				}
-				seen[target] = true
-				fmt.Fprintf(&b, "  %s   %s/  ", target.guide, target.skills)
-				var readers []string
-				for _, row := range m.rows {
-					if installers[row.id].project == target {
-						readers = append(readers, row.title)
-					}
-				}
-				fmt.Fprintf(&b, "（%s）\n", strings.Join(readers, "・"))
-			}
-		}
-		if !m.locked {
-			if m.global {
-				b.WriteString("  ← ディレクトリに戻る\n")
-			} else {
-				b.WriteString("  → ユーザー全体に切替   d 場所を選択\n")
-			}
-		}
-		if m.cursor == -1 {
-			b.WriteString("  ↑↓ 移動   Enter 起動   q 終了\n")
-		} else {
-			b.WriteString("  ↑↓ 移動   Space 複数選択   Enter 確認   q 終了\n")
-		}
-	}
-	if m.message != "" {
-		fmt.Fprintf(&b, "\n  \033[33m%s\033[0m\n", visible(m.message))
-	}
-	return b.String()
-}
-
-func (m *menu) folders(dir string) error {
+func (m *menu) browseFolder(dir string) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return err
+		m.message = err.Error()
+		return
 	}
 	list := []string{dir, filepath.Dir(dir)}
 	for _, e := range entries {
@@ -334,101 +183,150 @@ func (m *menu) folders(dir string) error {
 			list = append(list, filepath.Join(dir, e.Name()))
 		}
 	}
-	m.browse, m.index = list, 0
-	return nil
+	m.page, m.browse, m.index = folderPage, list, 0
 }
 
-func (m *menu) key(k byte) (done, apply bool) {
+func (m *menu) key(k byte) menuAction {
 	m.message = ""
-	if k == 'q' || k == 3 || k == 4 || k == 26 {
-		return true, false
+	switch k {
+	case 'q', 3, 4, 26:
+		return menuCancel
+	case '\n':
+		k = '\r'
 	}
-	step := 0
-	if k == 'j' {
-		step = 1
-	} else if k == 'k' {
-		step = -1
+	switch m.page {
+	case folderPage:
+		m.folderKey(k)
+	case previewPage:
+		return m.previewKey(k)
+	case agentPage:
+		return m.agentKey(k)
 	}
-	enter := k == '\r' || k == '\n'
-	switch {
-	case m.browse != nil:
-		m.index = min(max(m.index+step, 0), len(m.browse)-1)
-		if k == 'b' {
-			m.browse = nil
-		} else if k == 'h' {
-			if err := m.folders(m.browse[1]); err != nil {
-				m.message = err.Error()
-			}
-		} else if enter || k == 'l' {
-			if m.index == 0 && enter {
-				m.cursor = max(m.cursor, 0)
-				m.dir = m.browse[0]
-				m.browse = nil
-			} else if err := m.folders(m.browse[m.index]); err != nil {
-				m.message = err.Error()
-			}
+	return menuContinue
+}
+
+func (m *menu) folderKey(k byte) {
+	switch k {
+	case 'j':
+		m.index = min(m.index+1, len(m.browse)-1)
+	case 'k':
+		m.index = max(0, m.index-1)
+	case 'b':
+		m.page, m.browse = agentPage, nil
+	case 'h':
+		m.browseFolder(m.browse[1])
+	case '\r', 'l':
+		if m.index == 0 && k == '\r' {
+			m.cursor = max(m.cursor, 0)
+			m.dir = m.browse[0]
+			m.page, m.browse = agentPage, nil
+			return
 		}
-	case m.reviewing:
-		m.index = max(0, min(m.index+step, len(m.preview)-pageSize))
-		if k == ' ' {
-			m.index = max(0, min(m.index+pageSize, len(m.preview)-pageSize))
+		m.browseFolder(m.browse[m.index])
+	}
+}
+
+func (m *menu) canApply() bool {
+	return !m.dry && len(m.preview) > 0
+}
+
+func (m *menu) previewKey(k byte) menuAction {
+	last := max(0, len(m.preview)-pageSize)
+	switch k {
+	case 'j':
+		m.index = min(m.index+1, last)
+	case 'k':
+		m.index = max(0, m.index-1)
+	case ' ':
+		m.index = min(m.index+pageSize, last)
+	case 'b', 'h':
+		m.page, m.preview = agentPage, nil
+	case 'y':
+		if m.canApply() {
+			return menuApply
 		}
-		if k == 'b' || k == 'h' {
-			m.reviewing = false
-			m.preview = nil
+	}
+	return menuContinue
+}
+
+func (m *menu) agentKey(k byte) menuAction {
+	switch k {
+	case 'j':
+		m.moveCursor(1)
+	case 'k':
+		m.moveCursor(-1)
+	case '\t':
+		m.setGlobal(!m.global)
+	case 'l':
+		m.setGlobal(true)
+	case 'h':
+		m.setGlobal(false)
+	case 'd':
+		if !m.locked && !m.global {
+			m.browseFolder(m.dir)
 		}
-		if k == 'y' && !m.dry && len(m.preview) > 0 {
-			return true, true
+	case ' ':
+		if m.cursor != launcherRow {
+			m.toggle(m.rows[m.cursor])
 		}
-	case step != 0:
-		first := 0
-		if m.canLaunch() {
-			first = -1
+	case '\r':
+		if m.cursor == launcherRow {
+			return m.confirmLaunch()
 		}
-		m.cursor += step
-		if m.cursor < first {
-			m.cursor = len(m.rows) - 1
-		} else if m.cursor == len(m.rows) {
-			m.cursor = first
-		}
-	case !m.locked && (k == '\t' || k == 'l' && !m.global || k == 'h' && m.global):
-		m.cursor = max(m.cursor, 0)
-		m.global = !m.global
-		m.picked = nil
-	case k == 'd' && !m.locked && !m.global:
-		if err := m.folders(m.dir); err != nil {
-			m.message = err.Error()
-		}
-	case m.cursor == -1:
-		if enter && m.canLaunch() {
-			id := m.launcher.id
-			m.offerLauncher()
-			if id != m.launcher.id {
-				m.message = "起動設定が変わりました。連携先を確認してください"
-				break
-			}
-			m.launch = true
-			return true, false
-		}
-	case k == ' ':
-		r := m.rows[m.cursor]
-		if !r.detected {
-			m.message = r.title + " が PATH に見つかりません"
-			break
-		}
-		if i := slices.Index(m.picked, r.id); i >= 0 {
-			m.picked = slices.Delete(m.picked, i, i+1)
-		} else {
-			m.picked = append(m.picked, r.id)
-		}
-	case enter:
 		err := m.selection().plan(true, func(p *plan) error {
-			m.preview, m.index, m.reviewing = p.changes(), 0, true
+			m.page, m.preview, m.index = previewPage, p.changes(), 0
 			return nil
 		})
 		if err != nil {
 			m.message = err.Error()
 		}
 	}
-	return false, false
+	return menuContinue
+}
+
+func (m *menu) confirmLaunch() menuAction {
+	if !m.canLaunch() {
+		return menuContinue
+	}
+	id := m.launcher.id
+	m.offerLauncher()
+	if id != m.launcher.id {
+		m.message = "起動設定が変わりました。連携先を確認してください"
+		return menuContinue
+	}
+	return menuLaunch
+}
+
+func (m *menu) setGlobal(global bool) {
+	if m.locked || global == m.global {
+		return
+	}
+	m.cursor = max(m.cursor, 0)
+	m.global = global
+	m.picked = nil
+}
+
+func (m *menu) moveCursor(step int) {
+	first := 0
+	if m.canLaunch() {
+		first = launcherRow
+	}
+	m.cursor += step
+	if m.cursor < first {
+		m.cursor = len(m.rows) - 1
+	} else if m.cursor == len(m.rows) {
+		m.cursor = first
+	}
+}
+
+func (m *menu) toggle(row integration) {
+	if !row.detected {
+		m.message = row.title + " が PATH に見つかりません"
+		return
+	}
+	if i := slices.Index(m.picked, row.id); i >= 0 {
+		m.picked = slices.Delete(m.picked, i, i+1)
+	} else {
+		m.picked = append(m.picked, row.id)
+	}
 }

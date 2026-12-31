@@ -745,7 +745,7 @@ func (req installation) managedSkills(p *plan, skills, learn string) (map[string
 			if req.remove && core.IsFile(marker) {
 				p.retire(root)
 			} else if !req.remove && !core.IsFile(marker) {
-				p.normal = append(p.normal, change{path: marker, claim: true})
+				p.normal = append(p.normal, change{kind: claimSkill, path: marker})
 			}
 		}
 		if !req.remove {

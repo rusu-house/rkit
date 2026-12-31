@@ -38,17 +38,16 @@ func testMenu(t *testing.T, agents ...string) (*menu, string) {
 	return &menu{dir: dir, rows: rows}, home
 }
 
-func press(m *menu, keys string) (done, apply bool) {
+func press(m *menu, keys string) menuAction {
 	var reader keyReader
 	for _, b := range []byte(keys) {
 		if key := reader.read(b); key != 0 {
-			done, apply = m.key(key)
-			if done {
-				return done, apply
+			if action := m.key(key); action != menuContinue {
+				return action
 			}
 		}
 	}
-	return false, false
+	return menuContinue
 }
 
 const (
@@ -62,34 +61,38 @@ func TestTUISelectionAndCancel(t *testing.T) {
 	m, home := testMenu(t, "codex", "pi")
 	before := files(t, home)
 	press(m, " \r")
-	if len(m.picked) != 0 || m.reviewing || m.message == "" {
+	if len(m.picked) != 0 || m.page == previewPage || m.message == "" {
 		t.Fatal("selected missing host")
 	}
-	press(m, down+" "+down+" \r")
-	if !m.reviewing || len(m.preview) == 0 || !strings.Contains(m.render(), "Codex  +  Pi") {
+	press(m, down+" "+down+" ")
+	if view := m.render(); strings.Count(view, "AGENTS.md") != 1 || !strings.Contains(view, "（Codex・Pi）") {
+		t.Fatalf("expected one shared destination: %s", view)
+	}
+	press(m, "\r")
+	if view := m.render(); !strings.Contains(view, "Codex  +  Pi") || strings.Count(view, "AGENTS.md") != 1 || !strings.Contains(view, "y 反映") {
 		t.Fatal(m.render())
 	}
 	press(m, down)
-	if m.index != 1 {
+	if !strings.Contains(m.render(), "↑↓ 2–8/") {
 		t.Fatal("preview did not scroll")
 	}
 	press(m, up)
-	if m.index != 0 {
+	if !strings.Contains(m.render(), "↑↓ 1–7/") {
 		t.Fatal("preview did not scroll back")
 	}
-	if done, _ := press(m, "\033[200~y\033[201~"); done {
+	if press(m, "\033[200~y\033[201~") != menuContinue {
 		t.Fatal("pasted confirmation accepted")
 	}
 	press(m, left+right)
-	if !m.global || len(m.picked) != 0 || m.reviewing {
+	if !m.global || len(m.picked) != 0 || m.page == previewPage {
 		t.Fatal("scope leaked")
 	}
 	press(m, left+up+" \r")
 	m.dry = true
-	if done, _ := press(m, "y"); done || strings.Contains(m.render(), "y 反映") {
+	if press(m, "y") != menuContinue || strings.Contains(m.render(), "y 反映") {
 		t.Fatal("dry-run can apply")
 	}
-	if done, apply := press(m, "q"); !done || apply {
+	if press(m, "q") != menuCancel {
 		t.Fatal("cancel failed")
 	}
 	if !maps.Equal(before, files(t, home)) {
@@ -108,12 +111,12 @@ func TestTUIDirectoryArrowsAndLock(t *testing.T) {
 		t.Fatal(m.render())
 	}
 	press(m, left+down+down+right+"\r")
-	if m.dir != child || m.browse != nil {
+	if m.dir != child || m.page != agentPage {
 		t.Fatal(m.render())
 	}
 	m.locked = true
 	press(m, right+"\td")
-	if m.browse != nil || m.global || m.dir != child {
+	if m.page != agentPage || m.global || m.dir != child {
 		t.Fatal("--dir escaped")
 	}
 	m.dir += "\033[2J\n"
@@ -130,7 +133,7 @@ func TestTUIProjectScopedAndRepeatable(t *testing.T) {
 		t.Fatal(err)
 	}
 	press(m, " "+down+" "+down+" \r")
-	if done, apply := press(m, "y"); !done || !apply {
+	if press(m, "y") != menuApply {
 		t.Fatal(m.render())
 	}
 	if err := m.selection().apply(m.preview); err != nil {
@@ -152,7 +155,7 @@ func TestTUIProjectScopedAndRepeatable(t *testing.T) {
 	}
 	before := files(t, home)
 	press(m, left+"\r")
-	if !m.reviewing || len(m.preview) != 0 {
+	if view := m.render(); !strings.Contains(view, "変更はありません。") || strings.Contains(view, "y 反映") || press(m, "y") != menuContinue {
 		t.Fatal(m.render())
 	}
 	if !maps.Equal(before, files(t, home)) {
@@ -188,12 +191,12 @@ func TestTUIProtectsPersonalFiles(t *testing.T) {
 			}
 			before := files(t, home)
 			if scenario == "changed" {
-				if !m.reviewing || m.selection().apply(m.preview) == nil {
+				if m.page != previewPage || m.selection().apply(m.preview) == nil {
 					t.Fatal("accepted stale preview")
 				}
 			} else {
 				press(m, down+" \r")
-				if m.reviewing || m.message == "" {
+				if m.page == previewPage || m.message == "" {
 					t.Fatal(m.render())
 				}
 			}
@@ -208,7 +211,7 @@ func TestTUIUserSetupPreservesSettings(t *testing.T) {
 	m, home := testMenu(t, "claude", "codex", "pi")
 	before := files(t, home)
 	press(m, right+down+" \r")
-	if !m.global || !m.reviewing || !maps.Equal(before, files(t, home)) {
+	if !m.global || m.page != previewPage || !maps.Equal(before, files(t, home)) {
 		t.Fatal(m.render())
 	}
 	if err := m.selection().apply(m.preview); err != nil {
@@ -261,7 +264,7 @@ func TestTUIRejectsNestedUserDestinations(t *testing.T) {
 			before := files(t, home)
 			m.picked = []string{tc.agent}
 			press(m, "\r")
-			if m.reviewing || m.message == "" || !maps.Equal(before, files(t, home)) {
+			if m.page == previewPage || m.message == "" || !maps.Equal(before, files(t, home)) {
 				t.Fatal("offered a user-wide write in project mode")
 			}
 		})
@@ -286,7 +289,7 @@ func TestTUIRespectsCurrentPointer(t *testing.T) {
 		t.Fatal(err)
 	}
 	press(m, left+" "+down+" \r")
-	if !m.reviewing {
+	if m.page != previewPage {
 		t.Fatal(m.message)
 	}
 	if err := m.selection().apply(m.preview); err != nil {
@@ -360,8 +363,8 @@ func TestTUIUserSkillLinks(t *testing.T) {
 			}
 			before := files(t, home)
 			press(m, down+" \r")
-			if (linked == "separate") != m.reviewing || !maps.Equal(before, files(t, home)) {
-				t.Fatalf("user destination %s: reviewing %v, %s", linked, m.reviewing, m.message)
+			if (linked == "separate") != (m.page == previewPage) || !maps.Equal(before, files(t, home)) {
+				t.Fatalf("user destination %s: reviewing %v, %s", linked, m.page == previewPage, m.message)
 			}
 		})
 	}
@@ -375,7 +378,7 @@ func TestWelcomeOffersLaunchOnlyAtStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.offerLauncher()
-	if m.cursor != -1 || !strings.Contains(m.render(), "Codex を起動") {
+	if !strings.Contains(m.render(), "› ▶  Codex を起動") {
 		t.Fatal(m.render())
 	}
 	before := files(t, home)
@@ -388,7 +391,7 @@ func TestWelcomeOffersLaunchOnlyAtStart(t *testing.T) {
 		t.Fatal(m.render())
 	}
 	press(m, left+up+up)
-	if done, apply := press(m, "\r"); !done || apply || !m.launch {
+	if press(m, "\r") != menuLaunch {
 		t.Fatal("launch did not return to main")
 	}
 	if !maps.Equal(before, files(t, home)) {
@@ -416,10 +419,10 @@ func TestWelcomeCannotLaunchAnUnconfirmedAgent(t *testing.T) {
 		t.Fatal("missing launch action")
 	}
 	set("codex")
-	if done, _ := press(m, "\r"); done || m.launch || m.message == "" {
+	if press(m, "\r") != menuContinue || m.message == "" {
 		t.Fatal("launched a different host")
 	}
-	if done, _ := press(m, "\033[200~\r\033[201~"); done {
+	if press(m, "\033[200~\r\033[201~") != menuContinue {
 		t.Fatal("pasted newline launched the agent")
 	}
 	press(m, right+left)
