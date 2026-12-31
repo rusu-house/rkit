@@ -6,10 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"rkit/internal/core"
 	"strings"
 	"sync"
 	"testing"
+
+	"rkit/internal/core"
 )
 
 func newRun(t *testing.T) string {
@@ -21,26 +22,65 @@ func newRun(t *testing.T) string {
 	return dir
 }
 
-func TestCheckpointSurvivesRoutineUpdates(t *testing.T) {
-	dir := newRun(t)
+func checkpointOptions(t *testing.T, dir string, args ...string) options {
+	t.Helper()
 	spec, ok := Session.Child("checkpoint")
-	_, opts, parseErr := parse([]string{dir, "--state", "running", "--actor", "coordinator", "--summary", "Compare totals", "--expected-revision", "0"}, spec, true)
-	if !ok || parseErr != nil || opts.text("--expected-revision") != "0" {
-		t.Fatal("checkpoint must accept the current revision", parseErr)
+	if !ok {
+		t.Fatal("checkpoint unavailable")
 	}
-	_, err := Checkpoint(dir, options{"--state": {"running"}, "--actor": {"coordinator"},
-		"--expected-revision": {opts.text("--expected-revision")},
-		"--increment-attempt": {"true"}, "--summary": {"Compare totals"},
-		"--done": {"Legacy total is 100", "Tax included"}, "--evidence": {"old.csv", "password=HIDDEN"},
-		"--blocker": {"missing export"}, "--decision-needed": {"Confirm rounding"}})
+	base := []string{dir, "--state", "running", "--actor", "coordinator", "--expected-revision", "0"}
+	_, opts, err := parse(append(base, args...), spec, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Checkpoint(dir, options{"--state": {"running"}, "--expected-revision": {"0"}, "--done": {"stale"}}); !errors.Is(err, ErrRevisionChanged) {
+	return opts
+}
+
+func checkpointedRun(t *testing.T) string {
+	t.Helper()
+	dir := newRun(t)
+	opts := checkpointOptions(t, dir, "--summary", "Compare totals", "--increment-attempt",
+		"--done", "Legacy total is 100", "--done", "Tax included",
+		"--evidence", "old.csv", "--evidence", "password=HIDDEN",
+		"--blocker", "missing export", "--decision-needed", "Confirm rounding")
+	if _, err := Checkpoint(dir, opts); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func TestCheckpointRejectsStaleRevision(t *testing.T) {
+	dir := checkpointedRun(t)
+	opts := checkpointOptions(t, dir, "--summary", "stale", "--done", "stale")
+	read := func(name string) string {
+		t.Helper()
+		data, err := core.ReadText(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	before := map[string]string{}
+	for _, file := range []string{"events.jsonl", "status.json", "progress.md"} {
+		before[file] = read(file)
+	}
+	if _, err := Checkpoint(dir, opts); !errors.Is(err, ErrRevisionChanged) {
 		t.Fatalf("expected stale write to fail: %v", err)
 	}
+	for file, previous := range before {
+		if read(file) != previous {
+			t.Errorf("rejected checkpoint changed %s", file)
+		}
+	}
+}
+
+func TestCheckpointSurvivesRoutineUpdates(t *testing.T) {
+	dir := checkpointedRun(t)
 	current, err := Status(dir)
-	if err != nil || Progress(dir, current) != nil {
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Progress(dir, current); err != nil {
 		t.Fatal("refresh failed", err)
 	}
 	if text, err := core.ReadText(filepath.Join(dir, "progress.md")); err != nil || !strings.Contains(text, "old.csv") || !strings.Contains(text, "Compare totals") {
@@ -63,22 +103,32 @@ func TestCheckpointSurvivesRoutineUpdates(t *testing.T) {
 	}
 	for _, name := range []string{"progress.md", "status.json", "events.jsonl"} {
 		text, err := core.ReadText(filepath.Join(dir, name))
-		if err != nil || strings.Contains(text, "HIDDEN") || strings.Contains(text, "stale") ||
+		if err != nil || strings.Contains(text, "HIDDEN") ||
 			(name == "progress.md" && (!strings.Contains(text, "old.csv") || !strings.Contains(text, "Legacy total is 100") || !strings.Contains(text, "More work"))) {
 			t.Fatalf("wrong evidence in %s", name)
 		}
 	}
+}
+
+func TestNewCheckpointReplacesEvidenceAndArchivesByAttempt(t *testing.T) {
+	dir := checkpointedRun(t)
 	if _, err := Checkpoint(dir, options{"--state": {"running"}, "--done": {"new result"}}); err != nil {
 		t.Fatal(err)
 	}
-	s, _ = Status(dir)
-	if c := core.Obj(s["last_checkpoint"]); rev(c) != rev(s) || len(core.Array(c["evidence"])) != 0 || core.Str(c["decision_needed"]) != "" {
+	s, err := Status(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := core.Obj(s["last_checkpoint"]); rev(c) != rev(s) || !reflect.DeepEqual(core.Array(c["done"]), []any{"new result"}) || len(core.Array(c["evidence"])) != 0 || core.Str(c["decision_needed"]) != "" {
 		t.Fatal("combined old evidence with new claims", c)
 	}
 	if _, err := Update(dir, options{"--state": {"running"}, "--increment-attempt": {"true"}}); err != nil {
 		t.Fatal(err)
 	}
-	s, _ = Status(dir)
+	s, err = Status(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	archive, err := core.ReadText(filepath.Join(dir, "attempts", "1", "progress.md"))
 	if s["last_checkpoint"] != nil || err != nil || !strings.Contains(archive, "new result") {
 		t.Fatal("did not isolate attempts", err)
@@ -141,7 +191,7 @@ func TestConcurrentRevisionAndInbox(t *testing.T) {
 	dir := newRun(t)
 	var wg sync.WaitGroup
 	const n = 12
-	for i := 0; i < n; i++ {
+	for range n {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -156,7 +206,7 @@ func TestConcurrentRevisionAndInbox(t *testing.T) {
 	if len(log) != 2 || rev(log[1]) != 1 {
 		t.Fatalf("non-atomic update: %v", log)
 	}
-	for i := 0; i < n; i++ {
+	for i := range n {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -208,7 +258,7 @@ func TestAssessmentOwnershipAndRevision(t *testing.T) {
 		t.Fatal("failed assessment persisted")
 	}
 	o["--expected-revision"] = []string{"0"}
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		if _, code, e := assess(o); e != nil || code != 12 {
 			t.Fatalf("%d %v", code, e)
 		}
