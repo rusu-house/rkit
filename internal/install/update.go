@@ -155,24 +155,9 @@ func update(args []string) error {
 	if err != nil {
 		return err
 	}
-	installed, err := installedVersion(home)
+	expected, upgrade, err := updateVersion(home, repository)
 	if err != nil {
 		return err
-	}
-	latest, err := latestVersion(repository)
-	if err != nil {
-		return err
-	}
-	order, err := compareVersions(latest, installed)
-	if err != nil {
-		return err
-	}
-	expected := installed
-	if order > 0 {
-		expected = latest
-		fmt.Printf("rkit %s → %s\n", installed, latest)
-	} else {
-		fmt.Printf("rkit %s installed (latest stable: %s)\n", installed, latest)
 	}
 	if checkOnly {
 		return nil
@@ -181,17 +166,60 @@ func update(args []string) error {
 	if err != nil {
 		return err
 	}
-	if order > 0 {
-		if err := installRelease(repository, latest, strings.Join(names, ","), core.Str(saved["config"])); err != nil {
+	if upgrade {
+		if err := installRelease(repository, expected, strings.Join(names, ","), core.Str(saved["config"])); err != nil {
 			return err
 		}
 	}
-	for _, finish := range after {
+	return finishUpdates(after)
+}
+
+func prepareUpdates(kinds []string, home, share, version string) ([]func() error, error) {
+	var steps []func() error
+	for _, kind := range kinds {
+		target, err := installers.Require(kind)
+		if err != nil {
+			return nil, err
+		}
+		if target.prepare != nil {
+			finish, err := target.prepare(home, share, version)
+			if err != nil {
+				return nil, err
+			}
+			steps = append(steps, finish)
+		}
+	}
+	return steps, nil
+}
+
+func finishUpdates(steps []func() error) error {
+	for _, finish := range steps {
 		if err := finish(); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func updateVersion(home, repository string) (version string, upgrade bool, err error) {
+	installed, err := installedVersion(home)
+	if err != nil {
+		return "", false, err
+	}
+	latest, err := latestVersion(repository)
+	if err != nil {
+		return "", false, err
+	}
+	order, err := compareVersions(latest, installed)
+	if err != nil {
+		return "", false, err
+	}
+	if order > 0 {
+		fmt.Printf("rkit %s → %s\n", installed, latest)
+		return latest, true, nil
+	}
+	fmt.Printf("rkit %s installed (latest stable: %s)\n", installed, latest)
+	return installed, false, nil
 }
 
 func releaseRepository() (string, error) {

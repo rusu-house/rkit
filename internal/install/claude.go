@@ -11,12 +11,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"rkit/internal/agent"
-	"rkit/internal/shell"
 	"slices"
 	"strings"
 
+	"rkit/internal/agent"
 	"rkit/internal/core"
+	"rkit/internal/shell"
 )
 
 const defaultLearnings = "~/.claude/learnings"
@@ -220,7 +220,7 @@ func merge(base, user any) any {
 }
 
 var movedToGuard = []string{"Bash(rm)", "Bash(rm *)", "Bash(/bin/rm)", "Bash(/bin/rm *)", "Bash(/usr/bin/rm)", "Bash(/usr/bin/rm *)", "Bash(rmdir *)", "Bash(unlink *)"}
-var invalidPermissions = errors.New("permissions must contain lists")
+var errInvalidPermissions = errors.New("permissions must contain lists")
 
 func (req installation) claude(p *plan) error {
 	dir := claudeHome(req.home)
@@ -298,7 +298,7 @@ func (s claudeSettings) uninstall(p *plan) error {
 		}
 		deny := core.Array(perms["deny"])
 		if deny == nil && perms["deny"] != nil {
-			return invalidPermissions
+			return errInvalidPermissions
 		}
 		if !contains(deny, rule) {
 			perms["deny"] = append(deny, rule)
@@ -331,7 +331,7 @@ func (s claudeSettings) install(p *plan, binary string) error {
 	settings := core.Obj(merge(defaults, source))
 	permissions := core.Obj(settings["permissions"])
 	if permissions == nil {
-		return invalidPermissions
+		return errInvalidPermissions
 	}
 	for _, key := range []string{"ask", "allow", "deny"} {
 		if permissions[key], err = mergedRules(key, defaults, source); err != nil {
@@ -373,7 +373,7 @@ func mergedRules(key string, from ...object) ([]string, error) {
 			continue
 		}
 		if core.Array(items) == nil {
-			return nil, invalidPermissions
+			return nil, errInvalidPermissions
 		}
 		for _, rule := range core.Array(items) {
 			s, ok := rule.(string)

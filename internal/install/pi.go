@@ -3,6 +3,7 @@ package install
 import (
 	"errors"
 	"path/filepath"
+
 	"rkit/internal/agent"
 )
 
@@ -26,11 +27,7 @@ func (req installation) pi(p *plan) error {
 		return err
 	}
 	learn := agent.Lookup(agent.Pi).Learnings(req.home)
-	markers, err := req.managedSkills(p, skills, learn)
-	if err != nil {
-		return err
-	}
-	if err := req.retireCodexSkills(p, skills, markers); err != nil {
+	if err := req.syncSkills(p, skills, learn); err != nil {
 		return err
 	}
 	p.block(filepath.Join(dir, "AGENTS.md"), piBlock, instructions("interactive"), req.remove)

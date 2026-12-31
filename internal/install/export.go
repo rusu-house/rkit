@@ -6,13 +6,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"rkit/internal/core"
 	"slices"
 	"strings"
 	"syscall"
 	"unicode"
 
 	assets "rkit"
+	"rkit/internal/core"
 )
 
 // The work directory lives inside skills, so renames never cross devices.
@@ -185,10 +185,10 @@ func resolve(path string) (string, error) {
 	}
 	var missing []string
 	for {
-		real, err := filepath.EvalSymlinks(absolute)
+		resolved, err := filepath.EvalSymlinks(absolute)
 		if err == nil {
 			slices.Reverse(missing)
-			return filepath.Join(append([]string{real}, missing...)...), nil
+			return filepath.Join(append([]string{resolved}, missing...)...), nil
 		}
 		if !os.IsNotExist(err) || absolute == "/" {
 			return "", err
@@ -310,7 +310,8 @@ func (j *journal) install(path string, o options) (object, error) {
 	return object{"version": assets.Version, "agent": o.agent, "mode": o.mode, "rules": rules, "instructions": path, "skills": j.skills, "instructions_block": state, "components": reports}, nil
 }
 func (o options) bundleInstructions() (string, []string) {
-	body := instructions(o.mode)
+	var body strings.Builder
+	body.WriteString(instructions(o.mode))
 	rules := []string{}
 
 	for _, name := range manifest {
@@ -318,11 +319,12 @@ func (o options) bundleInstructions() (string, []string) {
 			data := string(bundled(name))
 			if applies(data, o.targets) {
 				rules = append(rules, rule)
-				body += "\n" + data
+				body.WriteByte('\n')
+				body.WriteString(data)
 			}
 		}
 	}
-	return body, rules
+	return body.String(), rules
 }
 
 func (o options) stageBundle(stage, learn string) (*component, []string) {
@@ -336,7 +338,7 @@ func (o options) stageBundle(stage, learn string) (*component, []string) {
 		}
 		skill, _, _ := strings.Cut(rel, "/")
 		names[skill] = true
-		data := []byte(strings.ReplaceAll(string(bundled(name)), defaultLearnings, learn))
+		data := bundledSkill(name, learn)
 		if err := stageFile(filepath.Join(stage, rel), data, false); err != nil {
 			c.skip("place_failed", "Cannot stage bundled skills: "+err.Error())
 			return c, nil
@@ -359,8 +361,8 @@ func stageFile(path string, b []byte, executable bool) error {
 	return nil
 }
 
-var dirPattern = regexp.MustCompile("^(?:\\*\\*/)?([A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*)/\\*\\*$")
-var namePattern = regexp.MustCompile("^\\*\\*/\\*([A-Za-z0-9_-]+)\\*$")
+var dirPattern = regexp.MustCompile(`^(?:\*\*/)?([A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*)/\*\*$`)
+var namePattern = regexp.MustCompile(`^\*\*/\*([A-Za-z0-9_-]+)\*$`)
 
 func applies(body string, targets []string) bool {
 	raw, ok := strings.CutPrefix(body, "---\npaths:\n")
