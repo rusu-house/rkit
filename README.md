@@ -12,6 +12,8 @@ macOS と Linux に対応しています。Git と、ログイン済みの Codex
 
 [GitHub Releases](https://github.com/rusu-house/rkit/releases/latest) から、お使いの環境に合う実行ファイルと同名の `.sha256` ファイルをダウンロードします。
 
+**v1.0.1 をお使いの方へ**　初版は v0.1.0 の予定でしたが、v1.0.1 として公開しました。次の版は v0.1.1 です。番号が小さくなるため、初回の切り替えには [v1.0.1 からの移行手順](#v101-からの移行) を使ってください。
+
 <details>
 <summary>インストール手順</summary>
 
@@ -247,12 +249,26 @@ Claude Code と Codex の終了フックで、コミット前の変更を検査�
 
 </details>
 
+## v1.0.1 からの移行
+
+配布版の `rkit update` は、現在より大きい版番号だけを取得します。v1.0.1 からは一度だけ手動で切り替えます。実行中のエージェントと PR 監視を止め、実行ファイル、設定、連携先のファイル、共有ファイル、作業記録をバックアップしてください。
+
+1. 現在の設定を残し、別名でコピーを保存します。旧版の `examples/mixed.json` も下表の見直しが必要です。値が `off` や `shadow` でも廃止項目があるとセットアップは止まります。
+2. 必要な運用を確認し、コピーから該当項目を取り除きます。上の[インストール手順](#インストール)で新しい配布物の検査値を照合し、`config` をコピーのパスにして `setup --config "$config" --dry-run` で変更内容を確認します。
+3. 問題がなければ同じ実行ファイルと設定でセットアップします。以降もコピーが参照されるため、削除しないでください。`rkit --version`、`rkit config`、`rkit --dry-run` で確認します。`rkit update --check` に v1.0.1 が更新先として表示される間は更新を実行しないでください。
+
+| 廃止項目 | 確認すること |
+| --- | --- |
+| `review_selection` | 通常は先頭の担当、保護対象は全員がレビューします。常に全員に依頼する場合は `rkit review start --full` を使います。 |
+| `components.review-gate` | push や PR 作成時にレビューを強制していた場合は、必要な検査や独立レビューを必須にする方法を先に決めてください。`rkit pr ship` はすべての push を制限しません。 |
+| `components.pr-explain-nudge` | 必要な説明は PR テンプレートやレビュー基準に明記してください。 |
+
 <details>
 <summary>アップデート・アンインストール</summary>
 
 更新の前に、実行中のエージェントと PR 監視を停止し、実行ファイル、設定、共有ファイル（`~/.local/share/rkit`）、作業記録（`~/.local/state/rkit`）をバックアップしてください。
 
-- **更新** — 配布版は `rkit update`、ソース版は `git pull --ff-only` の後に初回と同じオプションで `./install.sh` を実行します。`rkit --version` と `rkit session` で結果を確認します。なくなった設定が残っていると `rkit` は起動しないので、表示された項目を設定から消してください。
+- **更新** — v1.0.1 からの移行後は、配布版は `rkit update`、ソース版は `git pull --ff-only` の後に初回と同じオプションで `./install.sh` を実行します。`rkit --version` と `rkit session` で結果を確認します。
 - **アンインストール** — `rkit uninstall` でエージェントとの連携を解除します。実行ファイル、設定、作業記録は残ります。Claude Code のプラグインも登録した場合は `claude plugin uninstall rkit@rkit` と `claude plugin marketplace remove rkit` を実行します。
 
 以前のバージョンに戻す場合は `rkit uninstall --agent=all` で連携を解除してから、実行ファイルと関連ファイルを復元し、同じ設定で再インストールします。更新後の作業記録を古いバックアップで上書きしないでください。

@@ -288,6 +288,16 @@ func homeAndShare() (string, string, error) {
 	return home, strings.TrimSuffix(base, "/") + "/rkit", nil
 }
 func (o options) kinds() ([]string, error) {
+	// Updates name the agents explicitly. Their settings must still be usable
+	// at launch. Keep explicit removal available for broken installations.
+	var cfg object
+	if !o.remove || o.agent == "configured" {
+		var err error
+		cfg, err = config.Load()
+		if err != nil {
+			return nil, err
+		}
+	}
 	switch o.agent {
 	case "all":
 		return agent.BuiltIn(), nil
@@ -303,10 +313,10 @@ func (o options) kinds() ([]string, error) {
 		}
 		return nil, fmt.Errorf("Unsupported agent '%s'. Choose configured, "+strings.Join(agent.BuiltIn(), ", ")+", or all.", o.agent)
 	}
-	cfg, err := config.Load()
-	if err != nil {
-		return nil, err
-	}
+	return configuredAgents(cfg)
+}
+
+func configuredAgents(cfg object) ([]string, error) {
 	selected := map[string]bool{core.Str(config.Orchestrator(cfg)["agent"]): true}
 	source, err := core.DecodeJSON(bundled(config.Registry))
 	if err != nil {
@@ -387,16 +397,12 @@ func (o options) install() error {
 	if err != nil {
 		return err
 	}
-	if o.list {
-		fmt.Println(strings.Join(kinds, " "))
-		return nil
-	}
-	if !o.remove {
+	if !o.list && !o.remove {
 		if err := checkBinary(home); err != nil {
 			return err
 		}
 	}
-	if !o.dry {
+	if !o.list && !o.dry {
 		lock, err := lockShare(share)
 		if err != nil {
 			return err
@@ -406,6 +412,22 @@ func (o options) install() error {
 	previous, err := readProfile(share)
 	if err != nil {
 		return err
+	}
+	if !o.remove && cfg == "" && previous.config != "" {
+		saved, err := config.LoadFile(previous.config)
+		if err != nil {
+			return err
+		}
+		if o.agent == "configured" {
+			kinds, err = configuredAgents(saved)
+			if err != nil {
+				return err
+			}
+		}
+	}
+	if o.list {
+		fmt.Println(strings.Join(kinds, " "))
+		return nil
 	}
 	req := installation{options: o, home: home, share: share, binary: core.InstalledBin(home), cfg: cmp.Or(cfg, previous.config)}
 	p := &plan{}
