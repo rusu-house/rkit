@@ -22,10 +22,10 @@ func terminal(f *os.File) bool {
 	return err == nil
 }
 
-func interact(m *menu) (apply bool, err error) {
+func interact(m *menu) (action menuAction, err error) {
 	saved, err := stty(os.Stdin, "-g")
 	if err != nil {
-		return false, err
+		return menuCancel, err
 	}
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGHUP, syscall.SIGTERM, syscall.SIGTSTP)
@@ -33,12 +33,12 @@ func interact(m *menu) (apply bool, err error) {
 	defer func() {
 		fmt.Print("\033[?2004l\033[?25h\033[?1049l")
 		if _, restore := stty(os.Stdin, saved); restore != nil {
-			apply, err = false, errors.New("端末を復元できませんでした。stty sane を実行してください")
+			action, err = menuCancel, errors.New("端末を復元できませんでした。stty sane を実行してください")
 		}
 	}()
 	// Time out every 100ms to handle termination without a blocked reader.
 	if _, err := stty(os.Stdin, "-icanon", "-echo", "-isig", "-ixon", "min", "0", "time", "1"); err != nil {
-		return false, err
+		return menuCancel, err
 	}
 	fmt.Print("\033[?1049h\033[?25l\033[?2004h")
 	var input keyReader
@@ -46,13 +46,13 @@ func interact(m *menu) (apply bool, err error) {
 	for dirty := true; ; {
 		if dirty {
 			if _, err := fmt.Print("\033[H\033[2J" + m.render()); err != nil {
-				return false, err
+				return menuCancel, err
 			}
 			dirty = false
 		}
 		select {
 		case <-stop:
-			return false, nil
+			return menuCancel, nil
 		default:
 		}
 		var b [1]byte
@@ -61,15 +61,14 @@ func interact(m *menu) (apply bool, err error) {
 			continue
 		}
 		if err != nil {
-			return false, err
+			return menuCancel, err
 		}
 		if n == 0 {
 			continue
 		}
 		if key := input.read(b[0]); key != 0 {
-			done, apply := m.key(key)
-			if done {
-				return apply, nil
+			if action := m.key(key); action != menuContinue {
+				return action, nil
 			}
 			dirty = true
 		}

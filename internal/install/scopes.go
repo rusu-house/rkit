@@ -1,7 +1,6 @@
 package install
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -29,6 +28,12 @@ type integration struct {
 	detected, linked bool
 }
 
+// PATH is untrusted. Discovery must never execute a candidate.
+func detected(program string) bool {
+	path, err := exec.LookPath(program)
+	return err == nil && filepath.IsAbs(path)
+}
+
 func integrations() ([]integration, error) {
 	_, share, err := homeAndShare()
 	if err != nil {
@@ -41,9 +46,7 @@ func integrations() ([]integration, error) {
 	var rows []integration
 	for _, id := range agent.BuiltIn() {
 		host := agent.Lookup(id)
-		// PATH is untrusted. Discovery must never execute a candidate.
-		path, err := exec.LookPath(host.Program)
-		rows = append(rows, integration{id, host.Title, err == nil && filepath.IsAbs(path), profile.agents[id]})
+		rows = append(rows, integration{id, host.Title, detected(host.Program), profile.agents[id]})
 	}
 	return rows, nil
 }
@@ -119,12 +122,27 @@ func projectRoot(dir string, selected []string) error {
 	return nil
 }
 
+// Keep the first selected agent for each shared destination. Both the
+// preview and the installation must use the same order.
+func projectAgents(selected []string) []string {
+	var ids []string
+	seen := map[projectLayout]bool{}
+	for _, id := range selected {
+		layout := installers[id].project
+		if !seen[layout] {
+			ids = append(ids, id)
+			seen[layout] = true
+		}
+	}
+	return ids
+}
+
 func projectPlan(dir string, selected []string) (*plan, error) {
+	selected = projectAgents(selected)
 	if err := projectRoot(dir, selected); err != nil {
 		return nil, err
 	}
 	p := &plan{}
-	done := map[projectLayout]bool{}
 	body, _ := (options{mode: "interactive"}).bundleInstructions()
 	for _, id := range selected {
 		adapter, err := installers.Require(id)
@@ -132,10 +150,6 @@ func projectPlan(dir string, selected []string) (*plan, error) {
 			return nil, err
 		}
 		layout := adapter.project
-		if done[layout] {
-			continue
-		}
-		done[layout] = true
 		skills := filepath.Join(dir, layout.skills)
 		if err := check(skills); err != nil {
 			return nil, err
@@ -162,7 +176,7 @@ func (s selection) plan(dry bool, visit func(*plan) error) error {
 	}
 	for _, id := range s.ids {
 		host := agent.Lookup(id)
-		if path, err := exec.LookPath(host.Program); err != nil || !filepath.IsAbs(path) {
+		if !detected(host.Program) {
 			return fmt.Errorf("%s が PATH に見つかりません", host.Title)
 		}
 	}
@@ -178,14 +192,9 @@ func (s selection) plan(dry bool, visit func(*plan) error) error {
 }
 
 // Rebuild after confirmation so edits made during preview aren't overwritten.
-// Archive destinations contain a fresh timestamp on each pass.
 func (s selection) apply(preview []change) error {
 	return s.plan(false, func(p *plan) error {
-		same := slices.EqualFunc(preview, p.changes(), func(a, b change) bool {
-			return a.path == b.path && a.claim == b.claim && a.remove == b.remove &&
-				a.mode == b.mode && a.before == b.before && (a.archive == "") == (b.archive == "") && bytes.Equal(a.data, b.data)
-		})
-		if !same {
+		if !slices.EqualFunc(preview, p.changes(), change.matches) {
 			return errors.New("確認中に変更内容が変わりました。もう一度確認してください")
 		}
 		return p.execute(false, false)

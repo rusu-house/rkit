@@ -73,7 +73,7 @@ func stamp() string {
 // into place with the same umask as its siblings, a download stays private.
 func stageDir(parent string, mode fs.FileMode) (string, error) {
 	var seed [4]byte
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		if _, err := rand.Read(seed[:]); err != nil {
 			return "", err
 		}
@@ -85,16 +85,33 @@ func stageDir(parent string, mode fs.FileMode) (string, error) {
 	return "", fs.ErrExist
 }
 
+type changeKind uint8
+
+const (
+	writeFile changeKind = iota
+	removeFile
+	archiveSkill
+	claimSkill
+)
+
+type change struct {
+	path    string
+	data    []byte
+	before  [sha256.Size]byte
+	mode    fs.FileMode
+	kind    changeKind
+	archive string
+}
+
+// A preview is rebuilt on confirmation. Ignore the archive destination
+// because its timestamp is generated afresh for each plan.
+func (c change) matches(other change) bool {
+	return c.kind == other.kind && c.path == other.path && c.mode == other.mode &&
+		c.before == other.before && bytes.Equal(c.data, other.data)
+}
+
 // Validate every affected path before making any changes. The executable
 // stays available for retries while assets, hooks and baselines are written.
-type change struct {
-	path          string
-	data          []byte
-	before        [sha256.Size]byte
-	mode          fs.FileMode
-	archive       string
-	remove, claim bool
-}
 type plan struct {
 	first, normal, last []change
 	err                 error
@@ -126,7 +143,7 @@ func (p *plan) write(path string, data []byte, mode fs.FileMode, late bool) {
 			return
 		}
 	}
-	c := change{path: path, data: data, mode: mode}
+	c := change{kind: writeFile, path: path, data: data, mode: mode}
 	if err == nil {
 		c.before = sha256.Sum256(b)
 	}
@@ -164,7 +181,7 @@ func (p *plan) remove(path string) {
 			p.err = err
 			return
 		}
-		p.normal = append(p.normal, change{path: path, remove: true, before: sha256.Sum256(b)})
+		p.normal = append(p.normal, change{kind: removeFile, path: path, before: sha256.Sum256(b)})
 	}
 }
 func (p *plan) retire(root string) {
@@ -188,7 +205,7 @@ func (p *plan) retire(root string) {
 	if p.err = check(dest); p.err != nil {
 		return
 	}
-	p.first = append(p.first, change{path: root, archive: dest})
+	p.first = append(p.first, change{kind: archiveSkill, path: root, archive: dest})
 }
 func (p *plan) changes() []change     { return slices.Concat(p.first, p.normal, p.last) }
 func (p *plan) commit(dry bool) error { return p.execute(dry, true) }
@@ -199,10 +216,10 @@ func (p *plan) execute(dry, list bool) error {
 	tag := stamp()
 	for _, c := range p.changes() {
 		if list {
-			switch {
-			case c.archive != "":
+			switch c.kind {
+			case archiveSkill:
 				fmt.Printf("archive %s -> %s\n", c.path, c.archive)
-			case c.remove:
+			case removeFile:
 				fmt.Println("remove", c.path)
 			default:
 				fmt.Println("write", c.path)
@@ -220,7 +237,8 @@ func (c change) apply(tag string) error {
 	if err := check(c.path); err != nil {
 		return err
 	}
-	if c.claim {
+	switch c.kind {
+	case claimSkill:
 		root := filepath.Dir(c.path)
 		dir := filepath.Dir(root)
 		if err := os.MkdirAll(dir, 0777); err != nil {
@@ -238,8 +256,7 @@ func (c change) apply(tag string) error {
 			return fmt.Errorf("skill directory already exists: %s", root)
 		}
 		return os.Rename(stage, root)
-	}
-	if c.archive != "" {
+	case archiveSkill:
 		if err := check(c.archive); err != nil {
 			return err
 		}
@@ -267,7 +284,7 @@ func (c change) apply(tag string) error {
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	if c.remove {
+	if c.kind == removeFile {
 		return os.Remove(c.path)
 	}
 	return durable(c.path, c.data, c.mode)

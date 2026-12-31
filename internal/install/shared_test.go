@@ -340,7 +340,7 @@ func TestRetryInterruptedRetirement(t *testing.T) {
 	}
 	// Simulate interruption just before deletion, regardless of the
 	// permissions of the user running the test.
-	i := slices.IndexFunc(p.normal, func(c change) bool { return c.remove && c.path == path })
+	i := slices.IndexFunc(p.normal, func(c change) bool { return c.kind == removeFile && c.path == path })
 	if i < 0 {
 		t.Fatal("missing retirement")
 	}

@@ -50,7 +50,7 @@ func TestSkillClaimUsesDirectoryDefaults(t *testing.T) {
 	parent := filepath.Join(home, "skills")
 	root := filepath.Join(parent, "example")
 	marker := filepath.Join(root, "rkit-managed")
-	if err := (change{path: marker, claim: true}).apply(""); err != nil {
+	if err := (change{kind: claimSkill, path: marker}).apply(""); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := inspect(t, root).mode, inspect(t, parent).mode; got != want {
