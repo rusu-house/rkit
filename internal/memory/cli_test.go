@@ -3,9 +3,9 @@ package memory
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
-	"path/filepath"
 	"rkit/internal/core"
 	"strings"
 	"testing"
@@ -19,119 +19,157 @@ func runMemory(argv []string, out io.Writer, confirm func(string) bool) error {
 	return execute(argv[0], a, out, confirm)
 }
 
-func TestLocalAdvice(t *testing.T) {
-	home, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
+func memory(t *testing.T, input string) string {
+	t.Helper()
+	var b bytes.Buffer
+	if err := runMemory(strings.Fields(input), &b, func(string) bool { return true }); err != nil {
+		t.Fatalf("%s: %v", input, err)
 	}
-	for k, v := range map[string]string{"HOME": home, "RKIT_STATE_DIR": home + "/state", "CODEX_HOME": home + "/codex", "CLAUDE_HOME": home + "/claude"} {
-		t.Setenv(k, v)
+	return strings.TrimSpace(b.String())
+}
+
+func expectRefused(t *testing.T, input string) {
+	t.Helper()
+	err := runMemory(strings.Fields(input), io.Discard, func(string) bool { return true })
+	if !errors.Is(err, invalid) {
+		t.Fatalf("%s: expected refusal, got %v", input, err)
 	}
-	cwd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.Chdir(cwd)
+}
+
+const compatibility = " --issue compatibility"
+
+func recordIncident(t *testing.T) {
+	t.Helper()
+	memory(t, "retro"+compatibility+" --task-id task-private --evidence test --candidate "+core.Digest("review/first"))
+}
+
+func reviewRepo(t *testing.T) string {
+	t.Helper()
+	home := memoryHome(t)
 	repo := home + "/repo"
-	chdir := func(path string) {
-		t.Helper()
-		if err := os.Chdir(path); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write := func(file, data string) {
-		t.Helper()
-		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(file, []byte(data), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	git := func(argv ...string) {
-		t.Helper()
-		if _, err := localGit("", argv...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, path := range []string{repo, repo + "2"} {
-		write(path+"/source", "old")
-		chdir(path)
-		git("init", "-q")
-		git("add", "source")
-		git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "base")
-	}
-	chdir(repo)
-	ok := true
-	cmd := func(success bool, input string) string {
-		t.Helper()
-		var b bytes.Buffer
-		err := runMemory(strings.Fields(input), &b, func(string) bool { return ok })
-		if (err == nil) != success {
-			t.Fatalf("%s: %v", input, err)
-		}
-		return strings.TrimSpace(b.String())
-	}
-	expect := func(input string, expected bool) {
-		t.Helper()
-		if strings.Contains(cmd(true, input), advice["compatibility"]) != expected {
-			t.Fatal(input)
-		}
-	}
+	initRepo(t, repo)
+	chdir(t, repo)
 	dir := home + "/state/runs/scope/review"
-	write(dir+"/run.json", `{"trigger":{"repo_id":"`+RepositoryKey(repo)+`"},"cwd":"`+repo+`","kind":"review","run_id":"review","created_at":"2026-01-01T00:00:00Z"}`)
-	write(dir+"/artifacts/findings.json", `{"findings":[{"id":"first","summary":"secret"},{"id":"second"}]}`)
-	conf := " --issue compatibility"
+	write(t, dir+"/run.json", `{"trigger":{"repo_id":"`+RepositoryKey(repo)+`"},"kind":"review","run_id":"review","created_at":"2026-01-01T00:00:00Z"}`)
+	write(t, dir+"/artifacts/findings.json", `{"findings":[{"id":"first","summary":"secret"},{"id":"second"}]}`)
+	return repo
+}
 
-	cmd(false, "approve"+conf+" --failure legacy")
-	cmd(true, "retro"+conf+" --candidate "+core.Digest("review/first")+" --task-id task-private --evidence test")
+func TestIncidentBindsEverySourceToOneTask(t *testing.T) {
+	reviewRepo(t)
+	recordIncident(t)
+	second := "retro" + compatibility + " --candidate " + core.Digest("review/second") + " --evidence history --task-id "
+	memory(t, second+"task-private")
+	expectRefused(t, second+"other")
+	expectRefused(t, "retro"+compatibility+" --task-id task-private --evidence test --candidate "+core.Digest("unknown"))
 
-	cmd(true, "retro"+conf+" --candidate "+core.Digest("review/second")+" --task-id task-private --evidence history")
-	cmd(false, "retro"+conf+" --candidate "+core.Digest("review/second")+" --task-id other --evidence history")
-	cmd(false, "retro"+conf+" --candidate "+core.Digest("unknown")+" --task-id task-private --evidence test")
-	cmd(false, "approve"+conf+" --path ../source")
-	cmd(false, "approve"+conf+" --personal --failure test")
-	cmd(false, "observe"+conf+" --task-id task-private --outcome pass")
-	cmd(true, "observe"+conf+" --task-id task-private --outcome incident --seconds 20")
-	cmd(true, "observe"+conf+" --task-id task-private --outcome incident")
-	cmd(true, "observe"+conf+" --task-id task-success --outcome pass --seconds 15")
-	data := cmd(true, "export")
+	outcome := "observe" + compatibility + " --task-id task-private --outcome "
+	expectRefused(t, outcome+"pass")
+	memory(t, outcome+"incident --seconds 20")
+	memory(t, outcome+"incident")
+	memory(t, "observe"+compatibility+" --task-id task-success --outcome pass --seconds 15")
+
+	data := memory(t, "export")
 	var s state
-	if err := json.Unmarshal([]byte(data), &s); err != nil || len(s.Ledger) != 1 || len(s.Exposures) != 2 || *s.Exposures[0].Seconds != 20 || strings.Contains(data, "secret") || strings.Contains(data, "task-private") {
+	if err := json.Unmarshal([]byte(data), &s); err != nil || len(s.Ledger) != 1 || len(s.Exposures) != 2 {
 		t.Fatal(data, err)
 	}
-	ok = false
-	cmd(false, "approve"+conf+" --failure legacy")
+	i := s.Ledger[0]
+	if i.Task != core.Digest("task-private") || i.Evidence != "test" || i.Source != core.Digest("review/first") {
+		t.Fatalf("original incident replaced: %+v", i)
+	}
+	for n, seconds := range []float64{20, 15} {
+		e := s.Exposures[n]
+		if !e.Assessed || e.Seconds == nil || *e.Seconds != seconds {
+			t.Fatalf("exposure %d: %+v", n, e)
+		}
+	}
+	if strings.Contains(data, "secret") || strings.Contains(data, "task-private") {
+		t.Fatal("export contained source text or raw task id")
+	}
+}
+
+func TestRuleApprovalAndRecall(t *testing.T) {
+	repo := reviewRepo(t)
+	approveLegacy := "approve" + compatibility + " --failure legacy"
+	expectRefused(t, approveLegacy)
+	recordIncident(t)
+	expectRefused(t, "approve"+compatibility+" --path ../source")
+	expectRefused(t, "approve"+compatibility+" --personal --failure test")
+
+	asked := false
+	err := runMemory(strings.Fields(approveLegacy), io.Discard, func(summary string) bool {
+		asked = strings.Contains(summary, repo) && strings.Contains(summary, "failure=legacy")
+		return false
+	})
+	if !asked || !errors.Is(err, invalid) {
+		t.Fatalf("declined approval: prompt=%v, err=%v", asked, err)
+	}
+	expect := func(input string, want bool) {
+		t.Helper()
+		got := memory(t, input)
+		if strings.Contains(got, advice["compatibility"]) != want {
+			t.Fatalf("%s: expected advice=%t, got %s", input, want, got)
+		}
+	}
 	expect("recall --failure legacy", false)
-	ok = true
-	cmd(true, "approve"+conf+" --failure legacy")
+	memory(t, approveLegacy)
 	expect("recall --failure legacy", true)
 	expect("recall --failure test", false)
-	cmd(true, "approve"+conf+" --path source")
+	memory(t, "approve"+compatibility+" --path source")
+	expect("recall --failure legacy", false)
 	expect("recall", false)
-	write(repo+"/other", "new")
+	write(t, repo+"/other", "new")
 	expect("recall", false)
-	write(repo+"/source", "new")
+	write(t, repo+"/source", "new")
 	expect("recall", true)
-	cmd(true, "approve --personal --issue prefer-tests --failure test")
-	chdir(repo + "2")
-	write(repo+"2/source", "new")
+
+	data := memory(t, "export")
+	memory(t, "disable"+compatibility)
 	expect("recall", false)
-	if !strings.Contains(cmd(true, "recall --failure test"), advice["prefer-tests"]) {
+	memory(t, "delete"+compatibility)
+	if memory(t, "status") != "{}" || memory(t, "export") != data {
+		t.Fatal("expected rule removed and measurements preserved")
+	}
+}
+
+func TestRuleChangedWhileAwaitingApproval(t *testing.T) {
+	reviewRepo(t)
+	recordIncident(t)
+	input := "approve" + compatibility + " --failure legacy"
+	err := runMemory(strings.Fields(input), io.Discard, func(string) bool {
+		memory(t, "approve"+compatibility+" --failure lint")
+		return true
+	})
+	if !errors.Is(err, invalid) || memory(t, "recall --failure legacy") != "[]" || !strings.Contains(memory(t, "recall --failure lint"), advice["compatibility"]) {
+		t.Fatalf("stale approval replaced a newer decision: %v", err)
+	}
+}
+
+func TestOnlyPersonalAdviceCrossesRepositories(t *testing.T) {
+	repo := reviewRepo(t)
+	recordIncident(t)
+	memory(t, "approve"+compatibility+" --path source")
+	memory(t, "approve --personal --issue prefer-tests --failure test")
+	other := repo + "2"
+	initRepo(t, other)
+	chdir(t, other)
+	write(t, other+"/source", "new")
+	if memory(t, "recall") != "[]" || memory(t, "candidates") != "[]" || memory(t, "status") != "{}" {
+		t.Fatal("repository data crossed scopes")
+	}
+	if !strings.Contains(memory(t, "recall --failure test"), advice["prefer-tests"]) {
 		t.Fatal("missing personal preference")
 	}
-	if cmd(true, "candidates") != "[]" || cmd(true, "status") != "{}" {
-		t.Fatal("repository leak")
+
+	for _, root := range []string{repo, other} {
+		t.Setenv("RKIT_STATE_DIR", root+"/unsafe")
+		err := runMemory(strings.Fields("approve --personal --issue prefer-tests --failure test"), io.Discard, func(string) bool { return true })
+		if err == nil {
+			t.Fatalf("accepted storage in %s", root)
+		}
+		if _, err := os.Stat(root + "/unsafe"); !os.IsNotExist(err) {
+			t.Fatalf("touched unsafe directory: %v", err)
+		}
 	}
-	chdir(repo)
-	cmd(true, "disable"+conf)
-	expect("recall", false)
-	cmd(true, "delete"+conf)
-	if cmd(true, "status") != "{}" || cmd(true, "export") != data {
-		t.Fatal("deletion touched measurements")
-	}
-	t.Setenv("RKIT_STATE_DIR", repo+"2/unsafe")
-	cmd(false, "approve --personal --issue prefer-tests --failure test")
-	t.Setenv("RKIT_STATE_DIR", repo+"/unsafe")
-	cmd(false, "approve --personal --issue prefer-tests --failure test")
 }
