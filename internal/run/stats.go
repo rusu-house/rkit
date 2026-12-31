@@ -32,7 +32,8 @@ func ChildrenSettled(s object) bool {
 	children := core.Obj(s["children"])
 	for _, v := range children {
 		c := core.Obj(v)
-		if !Terminal(c["state"]) && !(c["state"] == "blocked" && c["outcome"] == "done") {
+		reported := c["state"] == "blocked" && c["outcome"] == "done"
+		if !Terminal(c["state"]) && !reported {
 			return false
 		}
 	}
@@ -272,16 +273,18 @@ func mergeGaps(list []gap) object {
 	}
 	var total int64
 	for _, g := range merged {
-		if g.minutes > 0 && total > math.MaxInt64-g.minutes {
+		switch {
+		case g.minutes > 0 && total > math.MaxInt64-g.minutes:
 			total = math.MaxInt64
-		} else if g.minutes < 0 && total < math.MinInt64-g.minutes {
+		case g.minutes < 0 && total < math.MinInt64-g.minutes:
 			total = math.MinInt64
-		} else {
+		default:
 			total += g.minutes
 		}
 	}
 	return object{"count": len(merged), "minutes": total}
 }
+
 func stats(o options) (object, error) {
 	root, now := o.get("--root", core.StateRoot()), time.Now()
 	var days any
@@ -297,11 +300,7 @@ func stats(o options) (object, error) {
 	}
 	var tasks taskTotals
 	for _, dir := range runDirs(root) {
-		r, e := Spec(dir)
-		if e != nil {
-			continue
-		}
-		s, e := Status(dir)
+		r, s, e := readRecord(dir)
 		if e != nil {
 			continue
 		}
@@ -311,6 +310,53 @@ func stats(o options) (object, error) {
 			tasks.add(measure(r, s, log))
 		}
 	}
+	stalls, durations := object{}, map[string]object{}
+	for k, e := range t.stalls {
+		stalls[k] = e.report("stall")
+	}
+	for k, e := range t.durations {
+		if durations[k[0]] == nil {
+			durations[k[0]] = object{}
+		}
+		durations[k[0]][k[1]] = e.report("duration")
+	}
+	t.outcomes["stuck"], t.outcomes["stuck_with_options_unprompted"] = t.stuck, t.withOptions
+	result := object{
+		"window_days": days,
+		"runs":        object{"execution": t.execution, "coordination": t.coordination},
+		"reports":     t.reports.report("handoff"),
+		"questions":   t.questions.report("handoff"),
+		"outcomes":    t.outcomes,
+		"stalls":      stalls,
+		"durations":   durations,
+		"now": object{
+			"parents_unintegrated_over_7_days": t.unintegrated,
+			"running_silent_over_60_minutes":   t.silent,
+		},
+	}
+	t.addEventStats(root, result)
+	if tasks.total > 0 {
+		result["tasks"] = tasks.report()
+	}
+	if t.observations != nil {
+		result["observe"] = t.observations
+	}
+	if t.checks != nil {
+		result["verification"] = t.checks
+	}
+	if len(t.fields) > 0 {
+		fields := object{}
+		for role, list := range t.fields {
+			fields[role] = reportFields(list)
+		}
+		result["report_fields"] = fields
+	}
+	return result, nil
+}
+
+// Coordinator and component events are recorded at the state root,
+// independently of any individual session.
+func (t *tally) addEventStats(root string, result object) {
 	var gaps []gap
 	held, left := 0, 0
 	components := map[string]map[string]map[string]int{}
@@ -341,33 +387,7 @@ func stats(o options) (object, error) {
 			components[c][r][core.Str(event["mode"])]++
 		}
 	}
-	stalls, durations := object{}, map[string]object{}
-	for k, e := range t.stalls {
-		stalls[k] = e.report("stall")
-	}
-	for k, e := range t.durations {
-		if durations[k[0]] == nil {
-			durations[k[0]] = object{}
-		}
-		durations[k[0]][k[1]] = e.report("duration")
-	}
-	t.outcomes["stuck"], t.outcomes["stuck_with_options_unprompted"] = t.stuck, t.withOptions
-	result := object{"window_days": days, "runs": object{"execution": t.execution, "coordination": t.coordination}, "reports": t.reports.report("handoff"), "questions": t.questions.report("handoff"), "outcomes": t.outcomes, "stalls": stalls, "gaps": mergeGaps(gaps), "coordinator_stops": object{"held": held, "left": left}, "components": components, "durations": durations, "now": object{"parents_unintegrated_over_7_days": t.unintegrated, "running_silent_over_60_minutes": t.silent}}
-	if tasks.total > 0 {
-		result["tasks"] = tasks.report()
-	}
-	if t.observations != nil {
-		result["observe"] = t.observations
-	}
-	if t.checks != nil {
-		result["verification"] = t.checks
-	}
-	if len(t.fields) > 0 {
-		fields := object{}
-		for role, list := range t.fields {
-			fields[role] = reportFields(list)
-		}
-		result["report_fields"] = fields
-	}
-	return result, nil
+	result["gaps"] = mergeGaps(gaps)
+	result["coordinator_stops"] = object{"held": held, "left": left}
+	result["components"] = components
 }

@@ -8,10 +8,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"rkit/internal/core"
-	"rkit/internal/shell"
 	"strings"
 	"unicode/utf8"
+
+	"rkit/internal/core"
+	"rkit/internal/shell"
 )
 
 const verificationFile = ".rkit/verification.json"
@@ -140,14 +141,16 @@ func projectPolicy(cwd string) (object, verificationPolicy, error) {
 	inputs := object{}
 	for _, path := range p.inputs {
 		b, e := core.GitOutput(top, "--no-replace-objects", "--literal-pathspecs", "ls-tree", "-z", base, "--", path)
-		if e != nil || !(bytes.HasPrefix(b, []byte("100644 blob ")) || bytes.HasPrefix(b, []byte("100755 blob "))) {
+		regular := bytes.HasPrefix(b, []byte("100644 blob ")) || bytes.HasPrefix(b, []byte("100755 blob "))
+		if e != nil || !regular {
 			if p.mode == "observe" {
 				inputs[path] = "missing"
 				continue
 			}
 			return nil, p, fmt.Errorf("Missing regular verification input on target: %s", path)
 		}
-		inputs[path] = strings.Fields(string(b))[0] + ":" + strings.Fields(string(b))[2]
+		fields := strings.Fields(string(b))
+		inputs[path] = fields[0] + ":" + fields[2]
 	}
 	return object{"ref": ref, "root": top, "mode": p.mode, "blob": strings.Fields(string(entry))[2], "inputs": inputs}, p, nil
 }
@@ -157,6 +160,13 @@ func commandKey(command string) string {
 	return strings.Join(words, "\x00")
 }
 
+func checkGitEnvironment() error {
+	if os.Getenv("GIT_DIR") != "" || os.Getenv("GIT_WORK_TREE") != "" || os.Getenv("GIT_INDEX_FILE") != "" {
+		return errors.New("Use the project's default Git worktree and index")
+	}
+	return nil
+}
+
 func sessionInit(dir string, o options) (bool, error) {
 	if o.text("--kind") != "task" {
 		return Init(dir, o)
@@ -164,8 +174,8 @@ func sessionInit(dir string, o options) (bool, error) {
 	if o.text("--cwd") == "" {
 		return false, errors.New("A task requires a non-empty project directory")
 	}
-	if os.Getenv("GIT_DIR") != "" || os.Getenv("GIT_WORK_TREE") != "" || os.Getenv("GIT_INDEX_FILE") != "" {
-		return false, errors.New("Use the project's default Git worktree and index")
+	if err := checkGitEnvironment(); err != nil {
+		return false, err
 	}
 	cwd, err := filepath.Abs(o.text("--cwd"))
 	if err != nil {
@@ -186,14 +196,15 @@ func sessionInit(dir string, o options) (bool, error) {
 	}
 	var observe []string
 	for _, c := range p.checks {
-		if manual[commandKey(c)] && cwd != meta["root"] {
-			return false, errors.New("A project and a local check use the same command in different directories. Start the session at the project root")
-		}
-		if !manual[commandKey(c)] {
-			o["--check"] = append(o["--check"], c)
-			if p.mode == "observe" {
-				observe = append(observe, c)
+		if manual[commandKey(c)] {
+			if cwd != meta["root"] {
+				return false, errors.New("A project and a local check use the same command in different directories. Start the session at the project root")
 			}
+			continue
+		}
+		o["--check"] = append(o["--check"], c)
+		if p.mode == "observe" {
+			observe = append(observe, c)
 		}
 	}
 	meta["observe"] = observe
@@ -245,8 +256,13 @@ func policyIssue(r object) error {
 }
 
 func projectCommand(r object, key string) bool {
-	for _, v := range core.Array(core.Obj(r["policy"])["commands"]) {
-		if commandKey(core.Str(v)) == commandKey(key) {
+	commands := core.Array(core.Obj(r["policy"])["commands"])
+	if len(commands) == 0 {
+		return false
+	}
+	target := commandKey(key)
+	for _, v := range commands {
+		if commandKey(core.Str(v)) == target {
 			return true
 		}
 	}

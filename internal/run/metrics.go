@@ -5,9 +5,10 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
-	"rkit/internal/core"
 	"strconv"
 	"strings"
+
+	"rkit/internal/core"
 )
 
 // A delivery verification session is not a second user task.
@@ -128,7 +129,7 @@ func measure(r, s object, log []object) object {
 	if s["state"] == "completed" && len(core.Obj(r["proofs"])) > 0 {
 		m["task_checks_passed"] = s["verified_snapshot"] != nil
 		for key := range core.Obj(r["proofs"]) {
-			if !currentPass(r, s, key, core.Str(s["verified_snapshot"])) {
+			if !inspectCheck(r, s, key, core.Str(s["verified_snapshot"])).passed() {
 				m["task_checks_passed"] = false
 			}
 		}

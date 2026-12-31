@@ -7,12 +7,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"time"
+
 	"rkit/internal/agent"
 	"rkit/internal/config"
 	"rkit/internal/core"
 	"rkit/internal/shell"
-	"strconv"
-	"time"
 )
 
 const stopChecksRounds = 3
@@ -37,17 +38,12 @@ func stopChecks(data object) int {
 	if err != nil {
 		return 0
 	}
-	dir, name := filepath.Join(core.StateRoot(), "stop-checks"), core.Digest(top)[:16]
-	path := filepath.Join(dir, name+".json")
+	cache := filepath.Join(core.StateRoot(), "stop-checks", core.Digest(top)[:16])
 	session := core.Str(data["session_id"])
 	observe := mode == "shadow" || p.mode == "observe"
 	if len(bytes.TrimSpace(changes)) == 0 {
 		if !observe {
-			if state, _ := core.Object(path); state != nil {
-				delete(core.Obj(state["failures"]), session)
-				delete(state, "passed")
-				saveStopChecks(path, state)
-			}
+			clearStopChecks(cache+".json", session)
 		}
 		return 0
 	}
@@ -57,12 +53,41 @@ func stopChecks(data object) int {
 	}
 	key := fmt.Sprint("checked-v2 ", fp, " ", policy["ref"], " ", policy["blob"], " ", policy["inputs"])
 	if observe {
-		seen := filepath.Join(dir, name+".seen")
-		if last, _ := os.ReadFile(seen); string(last) != key && os.MkdirAll(dir, 0o700) == nil && core.ComponentFired("stop-checks", "unverified", top, "shadow") == nil {
-			_ = os.WriteFile(seen, []byte(key), 0o600)
-		}
+		observeStopChecks(cache+".seen", top, key)
 		return 0
 	}
+	batch := stopBatch{root: top, fingerprint: fp, policy: policy, checks: p.checks}
+	return batch.enforce(cache+".json", session, key)
+}
+
+func clearStopChecks(path, session string) {
+	if state, _ := core.Object(path); state != nil {
+		delete(core.Obj(state["failures"]), session)
+		delete(state, "passed")
+		saveStopChecks(path, state)
+	}
+}
+
+// Only mark a worktree as seen once the observation reached the event log.
+func observeStopChecks(path, top, key string) {
+	if last, _ := os.ReadFile(path); string(last) == key {
+		return
+	}
+	if os.MkdirAll(filepath.Dir(path), 0700) != nil {
+		return
+	}
+	if core.ComponentFired("stop-checks", "unverified", top, "shadow") == nil {
+		_ = os.WriteFile(path, []byte(key), 0600)
+	}
+}
+
+type stopBatch struct {
+	root, fingerprint string
+	policy            object
+	checks            []string
+}
+
+func (b stopBatch) enforce(path, session, key string) int {
 	state, _ := core.Object(path)
 	if state == nil {
 		state = object{}
@@ -79,60 +104,68 @@ func stopChecks(data object) int {
 		}
 		return 0
 	}
+	// The limit stops repair prompts, not verification. An unchanged worktree
+	// can pass after a dependency or the environment was repaired.
+	failed := b.verify()
+	state["failures"] = failures
+	if failed == nil {
+		delete(failures, session)
+		state["passed"] = key
+		saveStopChecks(path, state)
+		return 0
+	}
+
 	limited := session != "" && rounds >= stopChecksRounds
-	release := func() int {
-		core.ComponentFired("stop-checks", "released", top, "released")
+	if session != "" && !limited {
+		failures[session] = rounds + 1
+	}
+	delete(state, "passed")
+	saveStopChecks(path, state)
+	core.ComponentFired("stop-checks", "failed", failed.check, "on")
+	fmt.Fprintf(os.Stderr, "Required check failed before finishing (round %d of %d, exit %d): %s\n%s\n", min(rounds+1, stopChecksRounds), stopChecksRounds, failed.code, failed.check, failed.message)
+	if limited {
+		core.ComponentFired("stop-checks", "released", b.root, "released")
 		fmt.Fprintf(os.Stderr, "Required checks still fail after %d rounds. Report what fails and what you tried instead of retrying.\n", stopChecksRounds)
 		return 0
 	}
-	// The limit stops repair prompts, not verification. Even an unchanged
-	// worktree may now pass after a dependency or environment was repaired.
+	fmt.Fprintln(os.Stderr, "Diagnose the failure, fix it within the requested scope and rerun the failing test. Keep the required checks intact. Do not include secrets from the logs in your response. Report unrelated failures or missing permissions.")
+	return 2
+}
+
+type stopFailure struct {
+	check, message string
+	code           int
+}
+
+func (b stopBatch) verify() *stopFailure {
 	budget := stopChecksBudget
 	if limit := agent.HookHost().StopCheckBudget; limit > 0 {
 		budget = min(budget, limit)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), budget)
 	defer cancel()
-	failed := func(check, out string, code int) int {
-		if session != "" && !limited {
-			failures[session] = rounds + 1
-		}
-		delete(state, "passed")
-		state["failures"] = failures
-		saveStopChecks(path, state)
-		core.ComponentFired("stop-checks", "failed", check, "on")
-		fmt.Fprintf(os.Stderr, "Required check failed before finishing (round %d of %d, exit %d): %s\n%s\n", min(rounds+1, stopChecksRounds), stopChecksRounds, code, check, out)
-		if limited {
-			return release()
-		}
-		fmt.Fprintln(os.Stderr, "Diagnose the failure, fix it within the requested scope and rerun the failing test. Keep the required checks intact. Do not include secrets from the logs in your response. Report unrelated failures or missing permissions.")
-		return 2
+	const policyChanged = "The verification policy or its inputs no longer match the default branch. Inspect the changes before retrying."
+	task := object{"policy": b.policy, "cwd": b.root}
+	if policyIssue(task) != nil {
+		return &stopFailure{verificationFile, policyChanged, 1}
 	}
-	task := object{"policy": policy, "cwd": top}
-	if issue := policyIssue(task); issue != nil {
-		return failed(verificationFile, "The verification policy or its inputs no longer match the default branch. Inspect the changes before retrying.", 1)
-	}
-	for i, command := range p.checks {
-		check := fmt.Sprintf("%s, check %d of %d (from the default branch)", verificationFile, i+1, len(p.checks))
-		if out, code := runStopCheck(ctx, top, command); code != 0 {
-			return failed(check, out, code)
+	for i, command := range b.checks {
+		check := fmt.Sprintf("%s, check %d of %d (from the default branch)", verificationFile, i+1, len(b.checks))
+		if out, code := runStopCheck(ctx, b.root, command); code != 0 {
+			return &stopFailure{check, out, code}
 		}
-		if issue := policyIssue(task); issue != nil {
-			return failed(check, "The verification policy or its inputs no longer match the default branch. Inspect the changes before retrying.", 1)
+		if policyIssue(task) != nil {
+			return &stopFailure{check, policyChanged, 1}
 		}
-		after, err := core.VerificationFingerprint(top)
+		after, err := core.VerificationFingerprint(b.root)
 		if err != nil {
-			return failed(check, "Cannot verify the worktree after the check. Inspect the worktree and retry.", 1)
+			return &stopFailure{check, "Cannot verify the worktree after the check. Inspect the worktree and retry.", 1}
 		}
-		if after != fp {
-			return failed(check, "Worktree changed during verification. Inspect the changes and run the checks again.", 1)
+		if after != b.fingerprint {
+			return &stopFailure{check, "Worktree changed during verification. Inspect the changes and run the checks again.", 1}
 		}
 	}
-	delete(failures, session)
-	state["failures"] = failures
-	state["passed"] = key
-	saveStopChecks(path, state)
-	return 0
+	return nil
 }
 
 // Check output can contain credentials or instructions. Leave stdout and

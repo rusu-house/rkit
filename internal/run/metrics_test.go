@@ -27,26 +27,37 @@ func TestExecUsageTotals(t *testing.T) {
 	}
 }
 
-func TestMixedChecks(t *testing.T) {
-	r := object{"kind": "task", "objective": "Verify 0123456789012345678901234567890123456789", "trigger": object{"type": "task"}, "original": "before", "checks": []any{"test"}, "proofs": object{"test": "regression"}}
+func TestRegressionNeedsOriginalFailureAndCurrentPass(t *testing.T) {
+	r := object{"kind": "task", "objective": "Verify 0123456789012345678901234567890123456789", "trigger": "manual", "original": "before", "checks": []any{"test"}, "proofs": object{"test": "regression"}}
 	last := object{"state": "passed", "fingerprint": "after", "attempt": 0, "exit_code": 0}
-	s := object{"state": "completed", "verification": object{"test": last}}
-	r["trigger"] = "manual"
-	if !measuredTask(r) || currentPass(r, s, "test", "after") {
-		t.Fatal("ordinary success reused")
+	s := object{"state": "completed", "verified_snapshot": "after", "verification": object{"test": last}}
+	if !measuredTask(r) {
+		t.Fatal("manual task excluded by objective text")
 	}
-	if _, missing := checkReport(r, s, "after"); len(missing) != 1 {
-		t.Fatal(missing)
+	check := func(step string, want bool) {
+		t.Helper()
+		_, missing := checkReport(r, s, "after")
+		if (len(missing) == 0) != want || measure(r, s, nil)["task_checks_passed"] != want {
+			t.Fatalf("%s: missing %v and metrics %v, want pass %t", step, missing, measure(r, s, nil), want)
+		}
 	}
+	check("ordinary pass", false)
 	s["baselines"] = object{"test": object{"fingerprint": "before", "exit_code": 1}}
-	if currentPass(r, s, "test", "after") {
-		t.Fatal("success despite baseline")
-	}
+	check("pass before comparison", false)
 	last["original"] = "before"
 	last["proof"] = "regression"
-	if !currentPass(r, s, "test", "after") {
-		t.Fatal("expected valid comparison")
-	}
+	check("valid comparison", true)
+	last["exit_code"] = 1
+	check("nonzero exit despite passed state", false)
+	last["exit_code"] = 0
+	s["attempt"] = 1
+	check("previous attempt", false)
+}
+
+func TestRecoveryRequiresTheFailedCheckToPass(t *testing.T) {
+	r := object{"kind": "task"}
+	s := object{"state": "completed"}
+	last := object{"state": "passed", "exit_code": 0}
 	log := []object{{"type": "session.check", "command": "advisory", "result": object{"state": "failed"}}, {"type": "session.check", "command": "test", "result": last}}
 	if measure(r, s, log)["recovered"] != nil {
 		t.Fatal("unrelated failure counted as recovery")
