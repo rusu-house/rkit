@@ -1,0 +1,247 @@
+package install
+
+import (
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"rkit/internal/config"
+	"rkit/internal/core"
+)
+
+func testMenu(t *testing.T, agents ...string) (*menu, string) {
+	t.Helper()
+	home := isolatedHome(t)
+	bin := filepath.Join(home, "bin")
+	dir := filepath.Join(home, "work")
+	for _, path := range []string{bin, dir} {
+		if err := os.Mkdir(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin)
+	for _, id := range agents {
+		if err := os.WriteFile(filepath.Join(bin, id), []byte("#!/bin/sh\n: > \"$HOME/ran\"\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := integrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if exists(filepath.Join(home, "ran")) {
+		t.Fatal("discovery executed a host")
+	}
+	return &menu{dir: dir, rows: rows}, home
+}
+
+func press(m *menu, keys string) (done, apply bool) {
+	var reader keyReader
+	for _, b := range []byte(keys) {
+		if key := reader.read(b); key != 0 {
+			done, apply = m.key(key)
+			if done {
+				return done, apply
+			}
+		}
+	}
+	return false, false
+}
+
+const (
+	up    = "\033[A"
+	down  = "\033[B"
+	right = "\033[C"
+	left  = "\033[D"
+)
+
+func TestTUISelectionAndCancel(t *testing.T) {
+	m, home := testMenu(t, "codex", "pi")
+	before := files(t, home)
+	press(m, " \r")
+	if len(m.picked) != 0 || m.reviewing || m.message == "" {
+		t.Fatal("selected missing host")
+	}
+	press(m, down+" "+down+" \r")
+	if !m.reviewing || len(m.preview) == 0 || !strings.Contains(m.render(), "Codex  +  Pi") {
+		t.Fatal(m.render())
+	}
+	press(m, down)
+	if m.index != 1 {
+		t.Fatal("preview did not scroll")
+	}
+	press(m, up)
+	if m.index != 0 {
+		t.Fatal("preview did not scroll back")
+	}
+	if done, _ := press(m, "\033[200~y\033[201~"); done {
+		t.Fatal("pasted confirmation accepted")
+	}
+	press(m, left+right)
+	if !m.global || len(m.picked) != 0 || m.reviewing {
+		t.Fatal("scope leaked")
+	}
+	press(m, left+up+" \r")
+	m.dry = true
+	if done, _ := press(m, "y"); done || strings.Contains(m.render(), "y 反映") {
+		t.Fatal("dry-run can apply")
+	}
+	if done, apply := press(m, "q"); !done || apply {
+		t.Fatal("cancel failed")
+	}
+	if !maps.Equal(before, files(t, home)) {
+		t.Fatal("preview or cancel wrote files")
+	}
+}
+
+func TestTUIDirectoryArrowsAndLock(t *testing.T) {
+	m, _ := testMenu(t, "codex")
+	child := filepath.Join(m.dir, "子 project")
+	if err := os.Mkdir(child, 0700); err != nil {
+		t.Fatal(err)
+	}
+	press(m, "d"+down+down+right)
+	if !strings.Contains(m.render(), child) {
+		t.Fatal(m.render())
+	}
+	press(m, left+down+down+right+"\r")
+	if m.dir != child || m.browse != nil {
+		t.Fatal(m.render())
+	}
+	m.locked = true
+	press(m, right+"\td")
+	if m.browse != nil || m.global || m.dir != child {
+		t.Fatal("--dir escaped")
+	}
+	m.dir += "\033[2J\n"
+	if strings.Contains(m.render(), "\033[2J") {
+		t.Fatal("unescaped path")
+	}
+}
+
+func TestTUIProjectScopedAndRepeatable(t *testing.T) {
+	m, home := testMenu(t, "claude", "codex", "pi")
+	guide := filepath.Join(m.dir, "AGENTS.md")
+	personal := "local notes\n"
+	if err := os.WriteFile(guide, []byte(personal), 0644); err != nil {
+		t.Fatal(err)
+	}
+	press(m, " "+down+" "+down+" \r")
+	if done, apply := press(m, "y"); !done || !apply {
+		t.Fatal(m.render())
+	}
+	if err := m.selection().apply(m.preview); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"CLAUDE.md", "AGENTS.md", ".agents/skills/pr/SKILL.md", ".claude/skills/pr/SKILL.md"} {
+		if !core.IsFile(filepath.Join(m.dir, name)) {
+			t.Errorf("missing %s", name)
+		}
+	}
+	for _, name := range []string{".agents", ".local", ".config", ".claude", ".codex", ".pi", "ran"} {
+		if exists(filepath.Join(home, name)) {
+			t.Errorf("project mode wrote %s", name)
+		}
+	}
+	data, err := os.ReadFile(guide)
+	if err != nil || !strings.HasSuffix(string(data), personal) || strings.Count(string(data), agentsBlock.begin) != 1 || strings.Contains(string(data), home) {
+		t.Fatal("lost notes, embedded HOME or wrote duplicate instructions")
+	}
+	before := files(t, home)
+	press(m, left+"\r")
+	if !m.reviewing || len(m.preview) != 0 {
+		t.Fatal(m.render())
+	}
+	if !maps.Equal(before, files(t, home)) {
+		t.Fatal("repeat changed files")
+	}
+}
+
+func TestTUIProtectsPersonalFiles(t *testing.T) {
+	for _, scenario := range []string{"symlink", "personal", "changed", "home", "overlap", "missing", "invalid block"} {
+		t.Run(scenario, func(t *testing.T) {
+			m, home := testMenu(t, "codex")
+			guide := filepath.Join(m.dir, "AGENTS.md")
+			var err error
+			switch scenario {
+			case "symlink":
+				err = os.Symlink(home, filepath.Join(m.dir, ".agents"))
+			case "personal":
+				err = os.MkdirAll(filepath.Join(m.dir, ".agents/skills/pr"), 0700)
+			case "changed":
+				press(m, down+" \r")
+				err = os.WriteFile(guide, []byte("new notes"), 0600)
+			case "home":
+				m.dir = home
+			case "overlap":
+				t.Setenv("RKIT_SKILLS_DIR", filepath.Join(m.dir, ".agents/skills"))
+			case "missing":
+				t.Setenv("PATH", m.dir)
+			case "invalid block":
+				err = os.WriteFile(guide, []byte(agentsBlock.begin+"\n"), 0600)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := files(t, home)
+			if scenario == "changed" {
+				if !m.reviewing || m.selection().apply(m.preview) == nil {
+					t.Fatal("accepted stale preview")
+				}
+			} else {
+				press(m, down+" \r")
+				if m.reviewing || m.message == "" {
+					t.Fatal(m.render())
+				}
+			}
+			if !maps.Equal(before, files(t, home)) {
+				t.Fatal("changed files on refusal")
+			}
+		})
+	}
+}
+
+func TestTUIUserSetupPreservesSettings(t *testing.T) {
+	m, home := testMenu(t, "claude", "codex", "pi")
+	before := files(t, home)
+	press(m, right+down+" \r")
+	if !m.global || !m.reviewing || !maps.Equal(before, files(t, home)) {
+		t.Fatal(m.render())
+	}
+	if err := m.selection().apply(m.preview); err != nil {
+		t.Fatal(err)
+	}
+	path, err := config.Path()
+	if err != nil || path == "" {
+		t.Fatal("no initial config", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kinds, err := (options{agent: "configured"}).kinds()
+	if err != nil || !slices.Equal(kinds, []string{"codex"}) {
+		t.Fatal(kinds, err)
+	}
+	rows, err := integrations()
+	if err != nil || !rows[1].linked || rows[2].linked {
+		t.Fatal(rows, err)
+	}
+	press(m, left+" "+down+" \r")
+	if err := m.selection().apply(m.preview); err != nil {
+		t.Fatal(err)
+	}
+	rows, err = integrations()
+	if err != nil || !rows[1].linked || !rows[2].linked || rows[0].linked {
+		t.Fatal(rows, err)
+	}
+	if current, err := os.ReadFile(path); err != nil || string(current) != string(data) {
+		t.Fatal("replaced user settings")
+	}
+	if exists(filepath.Join(home, "ran")) {
+		t.Fatal("host executed")
+	}
+}

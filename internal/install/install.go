@@ -70,6 +70,8 @@ func Run(name string, args []string) int {
 	var err error
 	status := 2
 	switch name {
+	case "tui":
+		err = runTUI(args)
 	case "update":
 		err = update(args)
 	case "setup", "install", "uninstall":
@@ -198,6 +200,8 @@ func (o options) checkExport(provided map[string]bool, configured bool) error {
 const skillsPrefix = "shared/skills/"
 
 type installer struct {
+	project   projectLayout
+	userDir   func(home string) string
 	apply     func(installation, *plan) error
 	prepare   func(home, share, version string) (func() error, error)
 	tracks    func(string) bool
@@ -379,6 +383,12 @@ func stringList(data object, key string) ([]string, error) {
 	return out, nil
 }
 func (o options) install() error {
+	return o.installWith("", func(p *plan) error { return p.commit(o.dry) })
+}
+
+// A preview uses the same plan as setup, without acquiring a write lock.
+// A confirmed installation plans again under that lock.
+func (o options) installWith(initial string, commit func(*plan) error) error {
 	home, share, err := homeAndShare()
 	if err != nil {
 		return err
@@ -431,6 +441,11 @@ func (o options) install() error {
 	}
 	req := installation{options: o, home: home, share: share, binary: core.InstalledBin(home), cfg: cmp.Or(cfg, previous.config)}
 	p := &plan{}
+	if initial != "" && req.cfg == "" && len(previous.agents) == 0 {
+		if req.cfg, err = initialSettings(p, initial); err != nil {
+			return err
+		}
+	}
 	if err := req.plan(p, kinds, previous); err != nil {
 		return err
 	}
@@ -446,7 +461,7 @@ func (o options) install() error {
 			return err
 		}
 	}
-	if err := p.commit(o.dry); err != nil {
+	if err := commit(p); err != nil {
 		return err
 	}
 	for _, finish := range after {
@@ -688,4 +703,40 @@ func ownBinary() ([]byte, error) {
 		exe = "/proc/self/exe"
 	}
 	return os.ReadFile(exe)
+}
+
+// managedSkills returns the markers of the skills in this version. A marker
+// tells an installed skill apart from a personal one with the same name.
+func (req installation) managedSkills(p *plan, skills, learn string) (map[string]bool, error) {
+	markers := map[string]bool{}
+	for _, name := range manifest {
+		relative, ok := strings.CutPrefix(name, skillsPrefix)
+		if !ok {
+			continue
+		}
+		skill, _, _ := strings.Cut(relative, "/")
+		root := filepath.Join(skills, skill)
+		marker := filepath.Join(root, config.Marker)
+		if exists(root) && !core.IsFile(marker) {
+			if req.remove {
+				continue
+			}
+			return nil, fmt.Errorf("Personal skill already exists: %s", root)
+		}
+		if !markers[marker] {
+			markers[marker] = true
+			if err := check(marker); err != nil {
+				return nil, err
+			}
+			if req.remove && core.IsFile(marker) {
+				p.retire(root)
+			} else if !req.remove && !core.IsFile(marker) {
+				p.normal = append(p.normal, change{path: marker, claim: true})
+			}
+		}
+		if !req.remove {
+			p.file(filepath.Join(skills, relative), []byte(strings.ReplaceAll(string(bundled(name)), defaultLearnings, learn)))
+		}
+	}
+	return markers, nil
 }

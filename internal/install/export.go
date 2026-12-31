@@ -302,11 +302,10 @@ func (j *journal) install(path string, o options) (object, error) {
 	}
 	return object{"version": assets.Version, "agent": o.agent, "mode": o.mode, "rules": rules, "instructions": path, "skills": j.skills, "instructions_block": state, "components": reports}, nil
 }
-func (o options) stageBundle(stage, learn string) (*component, []string) {
-	c := newComponent(stage, "bundled", "bundled")
+func (o options) bundleInstructions() (string, []string) {
 	body := instructions(o.mode)
 	rules := []string{}
-	names := map[string]bool{}
+
 	for _, name := range manifest {
 		if rule, ok := strings.CutPrefix(name, "shared/rules/"); ok {
 			data := string(bundled(name))
@@ -315,6 +314,15 @@ func (o options) stageBundle(stage, learn string) (*component, []string) {
 				body += "\n" + data
 			}
 		}
+	}
+	return body, rules
+}
+
+func (o options) stageBundle(stage, learn string) (*component, []string) {
+	c := newComponent(stage, "bundled", "bundled")
+	body, rules := o.bundleInstructions()
+	names := map[string]bool{}
+	for _, name := range manifest {
 		rel, ok := strings.CutPrefix(name, skillsPrefix)
 		if !ok || o.mode == "autonomous" {
 			continue

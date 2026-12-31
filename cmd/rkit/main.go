@@ -66,6 +66,7 @@ func agentCommands() []command {
 // failures so a broken guard cannot silently grant permission.
 var commands = slices.Concat([]command{
 	public(workGroup, launch.Launch, launch.Run),
+	public(setupGroup, install.TUI, install.Run),
 	public(setupGroup, install.Setup, install.Run),
 	public(setupGroup, install.Install, install.Run),
 	public(setupGroup, install.Update, install.Run),

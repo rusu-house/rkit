@@ -390,6 +390,7 @@ var claudeBlock = marks{"<!-- >>> rkit managed block >>> -->", "<!-- <<< rkit ma
 
 func init() {
 	installers.Register(agent.Claude, installer{
+		project: projectLayout{"CLAUDE.md", ".claude/skills", claudeBlock}, userDir: claudeHome,
 		apply: installation.claude, prepare: preparePlugin, block: claudeBlock,
 		learnings: func() string { return defaultLearnings },
 		tracks: func(name string) bool {
