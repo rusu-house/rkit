@@ -78,6 +78,9 @@ exit "$CHECK_RESULT"
 	}
 	testkit.Setenv(t, "CHECK_RESULT", "7")
 	test(7)
+	if out := call(0, "brief", dir, "--current"); !strings.Contains(out, `"failed"`) || !strings.Contains(out, `"ready":false`) {
+		t.Fatal(out)
+	}
 	call(1, "done", dir, "failed rerun")
 	testkit.Setenv(t, "CHECK_RESULT", "0")
 	test(0)
@@ -128,6 +131,10 @@ func TestVerificationScope(t *testing.T) {
 	}
 	call(other, 1, "verify", dir, "--", "git", "diff", "--check")
 	call(root, 0, "verify", dir, "--", "git", "diff", "--check")
+	call(other, 0, "brief", dir)
+	if out := call(other, 1, "brief", dir, "--current"); out != "" {
+		t.Fatal("reported verification outside the session worktree", out)
+	}
 	before := call(root, 0, "show", dir)
 	call(other, 1, "done", dir, "wrong repository")
 	for _, action := range []string{"update", "checkpoint"} {
@@ -138,6 +145,9 @@ func TestVerificationScope(t *testing.T) {
 	}
 	call(root, 0, "update", dir, "--actor", "coordinator", "--state", "running", "--summary", "retry", "--increment-attempt")
 	call(root, 1, "done", dir, "previous attempt")
+	if out := call(root, 0, "brief", dir, "--current"); !strings.Contains(out, `"git diff --check":"stale"`) {
+		t.Fatal(out)
+	}
 	call(root, 0, "verify", dir, "--", "git", "diff", "--check")
 	call(root, 0, "done", dir, "current attempt")
 	before = call(root, 0, "show", dir)
@@ -399,6 +409,7 @@ func TestProjectVerification(t *testing.T) {
 	call(1, "checkpoint", dir, "--actor", "coordinator", "--state", "completed", "--summary", "missing")
 	call(0, "verify", dir, "--", "sh", "check")
 	g("update-ref", "refs/remotes/origin/trunk", "refs/remotes/origin/main")
+	call(1, "brief", dir, "--current")
 	call(1, "done", dir, "policy disappeared")
 	call(0, "cancel", dir, "policy changed")
 	publish(`{"mode":"observe","checks":["false","true"],"inputs":["check"]}`)
@@ -421,6 +432,12 @@ func TestProjectVerification(t *testing.T) {
 	call(1, "verify", dir, "--", "false")
 	call(1, "done", dir, "manual check missing")
 	call(0, "verify", dir, "--", "true")
+	out := call(0, "brief", dir, "--current")
+	for _, field := range []string{`"observe_only":["false"]`, `"false":"failed"`, `"'true'":"passed"`, `"ready":true`, `"warning":`} {
+		if !strings.Contains(out, field) {
+			t.Fatal(out)
+		}
+	}
 	call(0, "done", dir, "failed optional check")
 	dir = call(0, "new", "advice")
 	if out := call(0, "list"); !strings.Contains(out, "Optional checks (2)") || strings.Contains(out, "Required checks") {

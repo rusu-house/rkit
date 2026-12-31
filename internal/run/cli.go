@@ -166,10 +166,7 @@ func execute(cmd, dir string, o options) (v any, code int, err error) {
 			code = 3
 		}
 	case "brief":
-		var r object
-		if r, err = Spec(dir); err == nil {
-			v = Brief(r)
-		}
+		v, err = sessionBrief(dir, o.has("--current"))
 	case "show":
 		var data []byte
 		data, err = os.ReadFile(filepath.Join(dir, "status.json"))

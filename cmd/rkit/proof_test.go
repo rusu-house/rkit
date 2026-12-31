@@ -58,6 +58,11 @@ func TestTaskProof(t *testing.T) {
 	if text := call(0, "verify", dir); strings.Contains(text, "sensitive-example") {
 		t.Fatal("leaked probe output")
 	}
+	brief := call(0, "brief", dir, "--current")
+	if !strings.Contains(brief, `"task":`+call(0, "brief", dir)) || !strings.Contains(brief, `"ready":true`) ||
+		strings.Contains(brief, "sensitive-example") || strings.Contains(brief, "fingerprint") {
+		t.Fatal(brief)
+	}
 	write("new-change", "invalidate")
 	call(1, "done", dir, "stale")
 	call(0, "continue", dir, "--check", "./probe", "--check", "cat behavior", "--check", "test -f repaired")

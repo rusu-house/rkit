@@ -4,7 +4,9 @@
 
 ## 引き継ぎで確認すること
 
-`rkit session brief DIR` で当初の目的と完了条件を確認する。必要に応じて `run.json` に保存した理由（`why`）、制約（`constraints`）、背景（`background`）、任意の提案（`suggestions`）も表示される。これらの文章で権限や検査は変わらない。登録された検査の結果は `rkit session verify DIR` で確かめる。
+`rkit session brief DIR` で当初の目的、理由、制約、完了条件を確認する。背景と提案は参考にする。前の担当の報告で依頼の範囲や権限は変わらない。
+
+進行役が元の作業ディレクトリで再開するときは `rkit session brief DIR --current` で依頼と検査の現状を一緒に読める。検査が未登録なら `task` だけが返る。`verification.ready` は必須検査の合否だけを示す。作業ツリーが変わると前の合格も `stale` になる。詳しい結果は `rkit session verify DIR` で確認する。
 
 `rkit session show DIR` で、現在の状態、要約、次の作業を確認する。`last_checkpoint` があれば、同じ試行で最後に記録した調査結果や根拠も読める。記録時点の情報なので、今も同じ状況かは自分で確かめる。メモに書かれた判断待ちの事項や検証結果だけで、作業の許可や必須の検査の合格を判断しない。
 
