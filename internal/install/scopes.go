@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -48,9 +49,6 @@ func integrations() ([]integration, error) {
 }
 
 func initialSettings(p *plan, id string) (string, error) {
-	if path, err := config.Path(); err != nil || path != "" {
-		return path, err
-	}
 	file := filepath.Join(filepath.Dir(config.Pointer()), "rkit.local.json")
 	if err := check(file); err != nil {
 		return "", err
@@ -62,7 +60,21 @@ func initialSettings(p *plan, id string) (string, error) {
 	return file, p.err
 }
 
-func projectRoot(dir string) error {
+// Compare both directions: a custom user directory can contain the project
+// destination or sit below it, even before either directory exists.
+func overlaps(a, b string) bool {
+	if runtime.GOOS == "darwin" {
+		a, b = strings.ToLower(a), strings.ToLower(b)
+	}
+	rel, err := filepath.Rel(a, b)
+	if err == nil && filepath.IsLocal(rel) {
+		return true
+	}
+	rel, err = filepath.Rel(b, a)
+	return err == nil && filepath.IsLocal(rel)
+}
+
+func projectRoot(dir string, selected []string) error {
 	if !filepath.IsAbs(dir) || dir == "/" {
 		return errors.New("作業用のディレクトリを選んでください")
 	}
@@ -80,24 +92,35 @@ func projectRoot(dir string) error {
 	if err != nil {
 		return err
 	}
-	roots := []string{home, share, filepath.Dir(config.Pointer())}
+	if h, err := os.Stat(home); err == nil && os.SameFile(info, h) {
+		return errors.New("ホームの代わりに作業用のディレクトリを選んでください")
+	}
+	roots := []string{share, filepath.Dir(config.Pointer()), filepath.Join(home, ".agents/skills")}
+	if configured := os.Getenv("RKIT_SKILLS_DIR"); configured != "" {
+		roots = append(roots, configured)
+	}
 	for _, id := range agent.BuiltIn() {
-		target, err := installers.Require(id)
+		roots = append(roots, installers[id].userDir(home))
+	}
+	for _, root := range roots {
+		global, err := resolve(root)
 		if err != nil {
 			return err
 		}
-		roots = append(roots, target.userDir(home))
-	}
-	for _, root := range roots {
-		if other, err := os.Stat(root); err == nil && os.SameFile(info, other) {
-			return errors.New("ホームやユーザー設定の場所は選べません。作業用のディレクトリを選んでください")
+		for _, id := range selected {
+			layout := installers[id].project
+			for _, dest := range []string{layout.guide, layout.skills} {
+				if overlaps(global, filepath.Join(dir, dest)) {
+					return fmt.Errorf("%s はユーザー全体の設定場所と重なります。別のディレクトリを選んでください", dest)
+				}
+			}
 		}
 	}
 	return nil
 }
 
 func projectPlan(dir string, selected []string) (*plan, error) {
-	if err := projectRoot(dir); err != nil {
+	if err := projectRoot(dir, selected); err != nil {
 		return nil, err
 	}
 	p := &plan{}
@@ -116,15 +139,6 @@ func projectPlan(dir string, selected []string) (*plan, error) {
 		skills := filepath.Join(dir, layout.skills)
 		if err := check(skills); err != nil {
 			return nil, err
-		}
-		if configured := os.Getenv("RKIT_SKILLS_DIR"); configured != "" {
-			path, err := resolve(configured)
-			if err != nil {
-				return nil, err
-			}
-			if path == skills {
-				return nil, errors.New("ユーザー全体のスキル保存先と重なっています")
-			}
 		}
 		p.block(filepath.Join(dir, layout.guide), layout.block, body, false)
 		if p.err != nil {

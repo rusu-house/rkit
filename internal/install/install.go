@@ -399,13 +399,26 @@ func (o options) installWith(initial string, commit func(*plan) error) error {
 	if err := check(profilePath(share)); err != nil {
 		return err
 	}
-	cfg, err := activeConfig()
+	cfg, err := activeConfig(o.remove)
 	if err != nil {
 		return err
 	}
 	kinds, err := o.kinds()
 	if err != nil {
 		return err
+	}
+	if !o.remove {
+		// The installed command consults this file before the pointer. Never
+		// accept a copy that would be silently ignored on the next launch.
+		path := filepath.Join(share, "rkit.local.json")
+		if fi, err := os.Stat(path); err == nil && fi.Mode().IsRegular() {
+			selected, err := os.Stat(cfg)
+			if err != nil || !os.SameFile(fi, selected) {
+				return fmt.Errorf("Back up and move %s first. It would override the selected settings on launch", path)
+			}
+		} else if err != nil && !os.IsNotExist(err) {
+			return err
+		}
 	}
 	if !o.list && !o.remove {
 		if err := checkBinary(home); err != nil {
@@ -472,12 +485,13 @@ func (o options) installWith(initial string, commit func(*plan) error) error {
 	return nil
 }
 
-func activeConfig() (string, error) {
-	cfg, err := config.BeforePointer()
-	if err != nil || cfg == "" {
-		return "", err
+func activeConfig(remove bool) (string, error) {
+	lookup := config.Path
+	if remove {
+		lookup = config.BeforePointer
 	}
-	if _, err := config.Read(cfg); err != nil {
+	cfg, err := lookup()
+	if err != nil || cfg == "" {
 		return "", err
 	}
 	if cfg, err = filepath.EvalSymlinks(cfg); err != nil {

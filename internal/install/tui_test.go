@@ -245,3 +245,92 @@ func TestTUIUserSetupPreservesSettings(t *testing.T) {
 		t.Fatal("host executed")
 	}
 }
+
+func TestTUIRejectsNestedUserDestinations(t *testing.T) {
+	for _, tc := range []struct{ agent, key, dir string }{
+		{"claude", "CLAUDE_CONFIG_DIR", ".claude"},
+		{"pi", "PI_CODING_AGENT_DIR", ".agents"},
+		{"codex", "PI_CODING_AGENT_DIR", ".agents"},
+		{"codex", "RKIT_SKILLS_DIR", ".agents/skills/retro"},
+		{"codex", "CODEX_HOME", "."},
+		{"claude", "CLAUDE_HOME", ".claude/skills/branch"},
+	} {
+		t.Run(tc.key+"-"+tc.agent, func(t *testing.T) {
+			m, home := testMenu(t, tc.agent)
+			t.Setenv(tc.key, filepath.Join(m.dir, tc.dir))
+			before := files(t, home)
+			m.picked = []string{tc.agent}
+			press(m, "\r")
+			if m.reviewing || m.message == "" || !maps.Equal(before, files(t, home)) {
+				t.Fatal("offered a user-wide write in project mode")
+			}
+		})
+	}
+}
+
+func TestTUIRespectsCurrentPointer(t *testing.T) {
+	m, home := testMenu(t, "codex", "pi")
+	press(m, right+down+" \r")
+	if err := m.selection().apply(m.preview); err != nil {
+		t.Fatal(err)
+	}
+	old, err := config.Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := filepath.Join(home, "current.json")
+	if err := core.AtomicJSON(current, config.SingleAgent("pi")); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.AtomicJSON(config.Pointer(), object{"config_path": current}); err != nil {
+		t.Fatal(err)
+	}
+	press(m, left+" "+down+" \r")
+	if !m.reviewing {
+		t.Fatal(m.message)
+	}
+	if err := m.selection().apply(m.preview); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := config.Path(); err != nil || got != current {
+		t.Fatalf("changed current pointer to %s (old %s): %v", got, old, err)
+	}
+	_, share, _ := homeAndShare()
+	if saved, err := readProfile(share); err != nil || saved.config != current {
+		t.Fatal("stale install profile", err)
+	}
+}
+
+func TestSetupRefusesShadowedConfig(t *testing.T) {
+	home := isolatedHome(t)
+	t.Setenv("PATH", home)
+	_, share, _ := homeAndShare()
+	shadow := filepath.Join(share, "rkit.local.json")
+	if err := core.AtomicJSON(shadow, object{"review_selection": "all"}); err != nil {
+		t.Fatal(err)
+	}
+	clean := filepath.Join(home, "copy.json")
+	if err := core.AtomicJSON(clean, config.SingleAgent("pi")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("RKIT_CONFIG", clean)
+	before := files(t, home)
+	for _, dry := range []bool{true, false} {
+		if err := (options{agent: "configured", dry: dry}).install(); err == nil || !strings.Contains(err.Error(), shadow) {
+			t.Fatalf("failed to identify the old settings file: %v", err)
+		}
+		if !maps.Equal(before, files(t, home)) {
+			t.Fatal("wrote files while a conflicting default was in place")
+		}
+	}
+	if err := os.Rename(shadow, shadow+".saved"); err != nil {
+		t.Fatal(err)
+	}
+	if err := (options{agent: "configured"}).install(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("RKIT_CONFIG", "")
+	if cfg, err := config.Load(); err != nil || config.Orchestrator(cfg)["agent"] != "pi" {
+		t.Fatal("installed configuration unusable", err)
+	}
+}
