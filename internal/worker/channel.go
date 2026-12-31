@@ -3,7 +3,6 @@ package worker
 import (
 	"bufio"
 	"bytes"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -22,7 +21,7 @@ type channel string
 type message = map[string]any
 
 func inbox(run, assignment string) channel {
-	return channel(filepath.Join(run, "claude-channel", fmt.Sprintf("%x", sha256.Sum256([]byte(assignment)))))
+	return channel(filepath.Join(run, "claude-channel", core.Digest(assignment)))
 }
 func (c channel) path(name string) string { return filepath.Join(string(c), name) }
 func (c channel) read(name string) (string, error) {
@@ -98,7 +97,7 @@ func Send(run, assignment, session, content string) error {
 	}
 	// Preserve the original space-separated JSON encoding in the ticket hash.
 	payload := fmt.Sprintf(`{"session_id": %s, "content": %s}`, quoted(session), quoted(content))
-	key := fmt.Sprintf("%x", sha256.Sum256([]byte(payload)))
+	key := core.Digest(payload)
 	var connection string
 	err := c.withTickets(func() error {
 		var err error

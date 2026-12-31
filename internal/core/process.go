@@ -39,8 +39,9 @@ func killTree(root int) error {
 	return syscall.Kill(-root, syscall.SIGKILL)
 }
 
-func EnvWithout(names ...string) []string {
-	return slices.DeleteFunc(os.Environ(), func(pair string) bool {
+// EnvWithout removes exact variable names in place from a fresh environment.
+func EnvWithout(env []string, names ...string) []string {
+	return slices.DeleteFunc(env, func(pair string) bool {
 		name, _, _ := strings.Cut(pair, "=")
 		return slices.Contains(names, name)
 	})

@@ -2,9 +2,11 @@
 package dispatch
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"rkit/internal/agent"
 	"rkit/internal/args"
@@ -29,6 +31,23 @@ type request struct {
 	split, direction, ratio                         string
 	origin                                          object
 	variant                                         int64
+}
+
+// CallWorker invokes the worker CLI in a separate process. The caller
+// chooses the executable because hooks must not fall back to a PATH lookup.
+func CallWorker(exe string, args ...string) (object, error) {
+	data, err := exec.Command(exe, append([]string{"worker"}, args...)...).Output()
+	if exit, ok := err.(*exec.ExitError); ok {
+		return nil, errors.New(cmp.Or(strings.TrimSpace(string(exit.Stderr)), strings.TrimSpace(string(data))))
+	}
+	if err != nil {
+		return nil, err
+	}
+	value, err := core.DecodeJSON(data)
+	if err != nil {
+		return nil, fmt.Errorf("rkit worker: %w", err)
+	}
+	return core.Obj(value), nil
 }
 
 func Run(name string, argv []string) int {

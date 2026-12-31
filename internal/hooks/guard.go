@@ -2,7 +2,6 @@ package hooks
 
 import (
 	"cmp"
-	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -240,7 +239,7 @@ func blocks(session, rule string, add bool) int {
 	if session == "" {
 		return 0
 	}
-	path := filepath.Join(core.StateRoot(), "guard-blocks", fmt.Sprintf("%x", sha256.Sum256([]byte(session)))[:16]+".json")
+	path := filepath.Join(core.StateRoot(), "guard-blocks", core.Digest(session)[:16]+".json")
 	data, _ := core.Object(path)
 	n, _ := strconv.Atoi(fmt.Sprint(data[rule]))
 	if add {
@@ -252,5 +251,5 @@ func blocks(session, rule string, add bool) int {
 			_ = core.AtomicJSON(path, data)
 		}
 	}
-	return int(n)
+	return n
 }

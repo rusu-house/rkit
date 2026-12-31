@@ -95,7 +95,7 @@ func installRelease(repository, version, agents, config string) error {
 		return errors.New("Downloaded binary version does not match the release tag")
 	}
 	install := exec.Command(binary, "install", "--agent", agents)
-	install.Env = core.EnvWithout("RKIT_ROOT", "RKIT_CONFIG")
+	install.Env = core.EnvWithout(os.Environ(), "RKIT_ROOT", "RKIT_CONFIG")
 	if config != "" {
 		install.Args = append(install.Args, "--config", config)
 	}

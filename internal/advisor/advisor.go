@@ -2,7 +2,6 @@
 package advisor
 
 import (
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -112,7 +111,7 @@ func scopeDir(session string) (string, bool) {
 		return filepath.Join(core.StateRoot(), "advisor/cli"), false
 	}
 	if !safeSession.MatchString(session) {
-		session = fmt.Sprintf("%x", sha256.Sum256([]byte(session)))
+		session = core.Digest(session)
 	}
 	return filepath.Join(core.StateRoot(), "advisor/sessions", session), true
 }

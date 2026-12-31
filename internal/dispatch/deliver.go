@@ -50,7 +50,7 @@ func currentAssignment(dir string, requested object) (object, string, error) {
 	w := core.Obj(s["worker"])
 	for _, key := range []string{"name", "pane_id", "assignment_id"} {
 		if !reflect.DeepEqual(w[key], requested[key]) {
-			return nil, "", wrongAssignment
+			return nil, "", errWrongAssignment
 		}
 	}
 	if err := dispatchable(s); err != nil {
@@ -354,7 +354,7 @@ func resend(dir string, o args.Args) (object, error) {
 		return nil, errors.New("Session has no assigned worker")
 	}
 	if o.Has("--expected-assignment") && w["assignment_id"] != o.Get("--expected-assignment") {
-		return nil, wrongAssignment
+		return nil, errWrongAssignment
 	}
 	return deliver(dir, w, nil, false)
 }

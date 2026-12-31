@@ -10,7 +10,8 @@ import (
 	"testing"
 )
 
-func boundWorker(t *testing.T, role, message string) (workerHook, string) {
+func boundImplementer(t *testing.T, message string) (workerHook, string) {
+	const role = "implementer"
 	t.Helper()
 	for _, key := range []string{"HERDR_ENV", "RKIT_WORKER_ID", "HERDR_PANE_ID", "RKIT_ASSIGNMENT_ID", "RKIT_ATTEMPT"} {
 		t.Setenv(key, "")
@@ -36,7 +37,7 @@ func boundWorker(t *testing.T, role, message string) (workerHook, string) {
 }
 
 func TestEarlyStopContinuesUpToLimit(t *testing.T) {
-	h, dir := boundWorker(t, "implementer", "")
+	h, dir := boundImplementer(t, "")
 	for i := 1; i <= continueLimit; i++ {
 		h.data["last_assistant_message"] = fmt.Sprintf("テストを %d 件直した。次は README の手順を更新する。", i)
 		if code := h.stop(); code != 2 {
@@ -57,7 +58,7 @@ func TestEarlyStopContinuesUpToLimit(t *testing.T) {
 }
 
 func TestEarlyStopHandsOffAtLimitWithoutHookFlag(t *testing.T) {
-	h, dir := boundWorker(t, "implementer", "")
+	h, dir := boundImplementer(t, "")
 	h.data["stop_hook_active"] = false
 	var codes []int
 	for i := range continueLimit + 1 {
@@ -73,7 +74,7 @@ func TestEarlyStopHandsOffAtLimitWithoutHookFlag(t *testing.T) {
 }
 
 func TestRepeatedReportIsHandedOff(t *testing.T) {
-	h, dir := boundWorker(t, "implementer", "権限により書き込みを拒否された。人の承認を待っている。")
+	h, dir := boundImplementer(t, "権限により書き込みを拒否された。人の承認を待っている。")
 	h.data["stop_hook_active"] = false
 	codes := []int{h.stop(), h.stop()}
 	if want := []int{2, 0}; !slices.Equal(codes, want) {
@@ -85,7 +86,7 @@ func TestRepeatedReportIsHandedOff(t *testing.T) {
 }
 
 func TestContinuationCountsAsFormatPrompt(t *testing.T) {
-	h, dir := boundWorker(t, "implementer", "テストを 3 件直した。次は README の手順を更新する。")
+	h, dir := boundImplementer(t, "テストを 3 件直した。次は README の手順を更新する。")
 	if code := h.stop(); code != 2 {
 		t.Fatalf("exit %d, want 2", code)
 	}
@@ -100,7 +101,7 @@ func TestContinuationCountsAsFormatPrompt(t *testing.T) {
 }
 
 func TestFinalReportStopsWithoutContinuation(t *testing.T) {
-	h, dir := boundWorker(t, "implementer", "DONE 受け入れ基準を満たした\ngo test ./... は終了コード 0")
+	h, dir := boundImplementer(t, "DONE 受け入れ基準を満たした\ngo test ./... は終了コード 0")
 	if code := h.stop(); code != 0 {
 		t.Fatalf("exit %d, want 0", code)
 	}

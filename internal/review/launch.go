@@ -1,11 +1,10 @@
 package review
 
 import (
-	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	assets "rkit"
@@ -41,14 +40,16 @@ func (q request) reserve() (string, error) {
 	}
 }
 
-func (q request) contextHash() string { return fmt.Sprintf("%x", sha256.Sum256([]byte(q.context))) }
-
 func (q request) trigger() object {
 	kinds := make([]string, len(q.team))
 	for i, route := range q.team {
 		kinds[i] = core.Str(route["kind"])
 	}
-	return object{"context_sha256": q.contextHash(), "type": "local.review", "private_checkout": true, "branch": q.branch, "base": q.base, "base_sha": q.fork, "head": q.head, "reviewers": kinds, "playbook": "first-review", "target": q.target, "human_review": q.human, "native": q.native}
+	return object{
+		"type": "local.review", "context_sha256": core.Digest(q.context), "private_checkout": true,
+		"branch": q.branch, "base": q.base, "base_sha": q.fork, "head": q.head, "target": q.target,
+		"reviewers": kinds, "playbook": "first-review", "human_review": q.human, "native": q.native,
+	}
 }
 func (q request) init(id, parent, objective, acceptance string, trigger object) error {
 	data, err := core.EncodeJSON(trigger, false)
@@ -115,18 +116,17 @@ func (q request) launch(parent string) error {
 		dir := filepath.Join(q.root, id)
 		entry := object{"run_id": id, "run_dir": dir}
 		worker, err := q.launchChild(parent, id, i, scope)
-		if err != nil {
+		switch {
+		case err != nil:
 			entry["kind"] = route["kind"]
 			entry["error"] = core.Sanitize(err.Error(), 300)
 			if !q.external {
 				entry["retry"] = shell.Quote(core.Executable()) + " worker start " + shell.Quote(dir) + " --role reviewer"
 			}
 			result = refusal("")
-		} else if q.external {
-			for k, v := range worker {
-				entry[k] = v
-			}
-		} else {
+		case q.external:
+			maps.Copy(entry, worker)
+		default:
 			for _, key := range []string{"kind", "model", "effort", "pane_id", "name"} {
 				entry[key] = worker[key]
 			}
@@ -196,20 +196,5 @@ func (q request) launchChild(parent, id string, i int, scope string) (object, er
 		}
 		return externalAssignment(dir, target, q.head, filepath.Join(dir, "run.json"), q.team[i])
 	}
-	data, err := exec.Command(core.Executable(), "worker", "start", dir, "--role", "reviewer", "--coordinator-pane", q.pane).Output()
-	if failure, ok := err.(*exec.ExitError); ok {
-		msg := strings.TrimSpace(string(failure.Stderr))
-		if msg == "" {
-			msg = strings.TrimSpace(string(data))
-		}
-		return nil, errors.New(msg)
-	}
-	if err != nil {
-		return nil, err
-	}
-	v, err := core.DecodeJSON(data)
-	if err != nil {
-		return nil, fmt.Errorf("rkit worker: %w", err)
-	}
-	return core.Obj(v), nil
+	return dispatch.CallWorker(core.Executable(), "start", dir, "--role", "reviewer", "--coordinator-pane", q.pane)
 }

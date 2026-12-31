@@ -5,7 +5,6 @@ package origin
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,8 +19,6 @@ import (
 )
 
 type object = map[string]any
-
-func CallerSession() string { return core.CallerSession() }
 
 func IsCoordinator() bool {
 	for _, key := range []string{"RKIT_ROLE", "RKIT_RUN_DIR", "RKIT_ADVISOR"} {
@@ -46,7 +43,7 @@ func output(timeout time.Duration, program string, args ...string) ([]byte, erro
 	if err == nil {
 		return out, nil
 	}
-	coordinator := IsCoordinator() && CallerSession() != ""
+	coordinator := IsCoordinator() && core.CallerSession() != ""
 	if coordinator && errors.Is(err, syscall.EPERM) {
 		return nil, errHerdrAccess
 	}
@@ -188,9 +185,8 @@ func LaunchTerminal() (object, error) {
 	return verify(matches[0])
 }
 
-func key(session string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(session))) }
 func receipt(session string) string {
-	return filepath.Join(core.StateRoot(), "herdr-sessions", key(session)+".json")
+	return filepath.Join(core.StateRoot(), "herdr-sessions", core.Digest(session)+".json")
 }
 func registered(session string) (object, error) {
 	data, err := core.ReadJSON(receipt(session))
@@ -209,7 +205,7 @@ func SessionIsRegistered(session string) bool {
 	v, err := registered(session)
 	return err == nil && v != nil
 }
-func HasSessionBinding() bool { s := CallerSession(); return s != "" && SessionIsRegistered(s) }
+func HasSessionBinding() bool { s := core.CallerSession(); return s != "" && SessionIsRegistered(s) }
 
 func RegisterLaunch(session, launch string) error {
 	if strings.TrimSpace(session) == "" {
@@ -269,7 +265,7 @@ func verifyReplacement(old, current object) error {
 var errAlreadyBound = errors.New("Session already bound to another Herdr terminal. Resume there.")
 
 func register(session string, id object) (object, error) {
-	task := "session-" + key(session)
+	task := "session-" + core.Digest(session)
 	dir := filepath.Join(core.StateRoot(), "layouts")
 	if err := os.MkdirAll(dir, 0777); err != nil {
 		return nil, err
@@ -350,7 +346,7 @@ func RegisteredOrigin(session string) (object, error) {
 }
 
 func SessionOrigin() (object, error) {
-	session := CallerSession()
+	session := core.CallerSession()
 	if session == "" {
 		return nil, nil
 	}

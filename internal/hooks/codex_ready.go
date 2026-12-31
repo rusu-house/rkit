@@ -13,7 +13,6 @@ import (
 	"rkit/internal/config"
 	"rkit/internal/core"
 	"rkit/internal/shell"
-	"slices"
 	"strings"
 	"time"
 )
@@ -49,7 +48,7 @@ func RunDoctor(_ string, argv []string) int {
 	if code := checkHooks(true, model); code != 0 {
 		return code
 	}
-	fmt.Println("Codex hook check passed:", strings.Join(required, ", "))
+	fmt.Println("Codex hook check passed:", strings.Join(requiredHookEvents, ", "))
 	return 0
 }
 
@@ -103,7 +102,7 @@ func checkHooks(live bool, model string) int {
 	if err != nil {
 		return fail(err, reinstall)
 	}
-	err = config.CheckHookTrust(home, hooks, required, func(handler object) bool {
+	err = config.CheckHookTrust(home, hooks, requiredHookEvents, func(handler object) bool {
 		words, ok := shell.Words(core.Str(handler["command"]))
 		if !ok || len(words) < 2 || words[1] != "codex-hook" || !samePath(words[0], binary) {
 			return false
@@ -163,10 +162,8 @@ func probe(binary, model string) error {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "codex", args...)
 	cmd.Dir = root
-	cmd.Env = append(slices.DeleteFunc(cmd.Environ(), func(pair string) bool {
-		key, _, _ := strings.Cut(pair, "=")
-		return slices.Contains([]string{"RKIT_RUN_DIR", "RKIT_ROLE", "RKIT_ASSIGNMENT_ID", "RKIT_WORKER_ID"}, key)
-	}), "RKIT_PROBE_DIR="+receipts, "HERDR_ENV=0")
+	cmd.Env = core.EnvWithout(cmd.Environ(), "RKIT_RUN_DIR", "RKIT_ROLE", "RKIT_ASSIGNMENT_ID", "RKIT_WORKER_ID")
+	cmd.Env = append(cmd.Env, "RKIT_PROBE_DIR="+receipts, "HERDR_ENV=0")
 	err = cmd.Run()
 	if ctx.Err() != nil {
 		return errors.New("codex timed out")
@@ -174,33 +171,33 @@ func probe(binary, model string) error {
 	if cmd.ProcessState == nil {
 		return err
 	}
-	_, err = verifyReceipts(receipts, binary, err == nil)
-	return err
+	return verifyReceipts(receipts, binary, err == nil)
 }
-func verifyReceipts(dir, binary string, success bool) ([]string, error) {
+
+func verifyReceipts(dir, binary string, success bool) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	sessions := map[string]bool{}
-	var events []string
+	events := map[string]bool{}
 	for _, entry := range entries {
 		if filepath.Ext(entry.Name()) != ".json" {
 			continue
 		}
 		v, err := core.Object(filepath.Join(dir, entry.Name()))
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if v["executable"] != binary {
-			return nil, errors.New("Hook ran from an unexpected binary")
+			return errors.New("Hook ran from an unexpected binary")
 		}
 		sessions[core.Str(v["session_id"])] = true
-		events = append(events, strings.TrimSuffix(entry.Name(), ".json"))
+		events[strings.TrimSuffix(entry.Name(), ".json")] = true
 	}
 	var absent []string
-	for _, name := range required {
-		if !slices.Contains(events, name) {
+	for _, name := range requiredHookEvents {
+		if !events[name] {
 			absent = append(absent, name)
 		}
 	}
@@ -208,11 +205,10 @@ func verifyReceipts(dir, binary string, success bool) ([]string, error) {
 		absent = append(absent, "CLI exit")
 	}
 	if len(absent) > 0 {
-		return nil, fmt.Errorf("missing: %s", strings.Join(absent, ", "))
+		return fmt.Errorf("missing: %s", strings.Join(absent, ", "))
 	}
 	if len(sessions) != 1 || sessions[""] {
-		return nil, errors.New("Hook events do not share a session ID")
+		return errors.New("Hook events do not share a session ID")
 	}
-	slices.Sort(events)
-	return events, nil
+	return nil
 }

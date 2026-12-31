@@ -1,8 +1,6 @@
 package pr
 
 import (
-	"cmp"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -15,6 +13,7 @@ import (
 
 	"rkit/internal/args"
 	"rkit/internal/core"
+	"rkit/internal/dispatch"
 	"rkit/internal/origin"
 	"rkit/internal/run"
 )
@@ -65,7 +64,7 @@ func monitorSummary(url string, event object) string {
 	}
 	summary += "; unreplied: " + strings.Join(ids, ", ")
 	if len(threads) > len(ids) {
-		summary += fmt.Sprintf("; %d total, %x", len(threads), sha256.Sum256([]byte(core.Compact(keys))))
+		summary += fmt.Sprintf("; %d total, %s", len(threads), core.Digest(core.Compact(keys)))
 	}
 	return summary
 }
@@ -128,7 +127,7 @@ func supervise(dir, pane string) error {
 			if err := notify(run.MonitorEvent(dir, current, summary, action, "")); err != nil {
 				return err
 			}
-			_, err := launchWorker(dir, fmt.Sprint(trigger["pr_number"]), pane, core.Int(current["revision"], 0))
+			err := launchWorker(dir, fmt.Sprint(trigger["pr_number"]), pane, core.Int(current["revision"], 0))
 			if err == nil {
 				return nil
 			}
@@ -267,28 +266,18 @@ func followPush(dir string) error {
 	}
 }
 
-func callWorker(args ...string) (object, error) {
+func callWorker(args ...string) error {
 	exe, err := os.Executable()
 	if err != nil {
-		return nil, err
+		return err
 	}
-	b, err := exec.Command(exe, append([]string{"worker"}, args...)...).Output()
-	if err != nil {
-		if failure, ok := err.(*exec.ExitError); ok {
-			return nil, errors.New(cmp.Or(strings.TrimSpace(string(failure.Stderr)), strings.TrimSpace(string(b))))
-		}
-		return nil, err
-	}
-	value, err := core.DecodeJSON(b)
-	if err != nil {
-		return nil, fmt.Errorf("rkit worker: %w", err)
-	}
-	return core.Obj(value), nil
+	_, err = dispatch.CallWorker(exe, args...)
+	return err
 }
 
-func launchWorker(dir, pr, pane string, revision int64) (object, error) {
+func launchWorker(dir, pr, pane string, revision int64) error {
 	if pane == "" {
-		return nil, errors.New("Cannot verify the originating terminal. Automatic dispatch skipped.")
+		return errors.New("Cannot verify the originating terminal. Automatic dispatch skipped.")
 	}
 	argv := []string{"start", dir, "--role", "ci-manager", "--name-prefix", "ci_pr_" + pr}
 	if revision >= 0 {
@@ -296,7 +285,7 @@ func launchWorker(dir, pr, pane string, revision int64) (object, error) {
 	}
 	record, err := run.Spec(dir)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	session := core.Str(core.At(record, "coordinator", "session_id"))
 	routed, known := core.At(record, "trigger", "session_origin").(bool)

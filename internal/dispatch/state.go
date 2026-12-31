@@ -15,7 +15,7 @@ import (
 
 var ErrRunChanged = errors.New("Session changed before assignment")
 var ErrNotAssignable = errors.New("Cannot assign a worker in session state")
-var wrongAssignment = errors.New("Cannot dispatch. Assignment changed.")
+var errWrongAssignment = errors.New("Cannot dispatch. Assignment changed.")
 
 func livePhase(w object) bool {
 	return has(core.Str(w["dispatch_phase"]), "reserved", "placement-pending", "pane-created", "started", "assigned")

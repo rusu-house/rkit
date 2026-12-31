@@ -74,7 +74,7 @@ func git(repo string, input []byte, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "git", append(argv, args...)...)
 	cmd.WaitDelay = 2 * time.Second
 	cmd.Stdin = bytes.NewReader(input)
-	clean := core.EnvWithout("GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE", "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_SHALLOW_FILE", "GIT_COMMON_DIR", "GIT_CURL_VERBOSE")
+	clean := core.EnvWithout(os.Environ(), "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE", "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_SHALLOW_FILE", "GIT_COMMON_DIR", "GIT_CURL_VERBOSE")
 	for _, entry := range clean {
 		if !strings.HasPrefix(entry, "GIT_TRACE") {
 			cmd.Env = append(cmd.Env, entry)
