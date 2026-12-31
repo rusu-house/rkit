@@ -21,4 +21,5 @@ binary="$HOME/.local/bin/rkit"
 run setup >/dev/null
 test "$(run --version)" = "rkit $version"
 run | grep -q '^fake agent'
+python3 scripts/terminal-smoke.py "$binary" "$work/bin"
 run uninstall >/dev/null

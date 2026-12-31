@@ -11,6 +11,7 @@ import (
 
 	"rkit/internal/agent"
 	cli "rkit/internal/args"
+	"rkit/internal/config"
 )
 
 var TUI = cli.Topic{
@@ -18,6 +19,44 @@ var TUI = cli.Topic{
 	Values: "--dir", Switches: dryFlag,
 	Notes:   "Start in the current directory. Use left and right arrows to switch scopes. --dir pins the target directory. With --dry-run, nothing is written. Outside a terminal --dry-run lists available agents.",
 	Example: "rkit tui\nrkit tui --dir ./project --dry-run",
+}
+
+// Interactive requires both ends to be terminals so redirected calls
+// retain their original launch behavior.
+func Interactive() bool { return terminal(os.Stdin) && terminal(os.Stdout) }
+
+// Welcome returns the confirmed agent ID, or an empty ID after cancel or setup.
+func Welcome() (string, error) {
+	m, err := newMenu(".")
+	if err != nil {
+		return "", err
+	}
+	m.offerLauncher()
+	if err := m.open(); err != nil || !m.launch {
+		return "", err
+	}
+	return m.launcher.id, nil
+}
+
+func (m *menu) offerLauncher() {
+	m.launcher = integration{}
+	m.cursor = max(0, m.cursor)
+	cfg, err := config.Load()
+	if err != nil {
+		m.message = err.Error()
+		return
+	}
+	id := config.Orchestrator(cfg)["agent"]
+	for _, r := range m.rows {
+		if r.id == id && r.detected {
+			m.launcher, m.startDir, m.cursor = r, m.dir, -1
+			return
+		}
+	}
+}
+
+func (m *menu) canLaunch() bool {
+	return m.launcher.id != "" && m.dir == m.startDir && !m.global && len(m.picked) == 0
 }
 
 func runTUI(argv []string) error {
@@ -31,34 +70,47 @@ func runTUI(argv []string) error {
 	if len(args.Pos) != 0 {
 		return errors.New("Use rkit tui --dir PATH")
 	}
-	dir, err := filepath.EvalSymlinks(args.Default("--dir", "."))
+	m, err := newMenu(args.Default("--dir", "."))
 	if err != nil {
 		return err
 	}
-	dir, err = filepath.Abs(dir)
-	if err != nil {
-		return err
-	}
-	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
-		return errors.New("--dir requires an existing directory")
-	}
-	rows, err := integrations()
-	if err != nil {
-		return err
-	}
-	m := menu{dir: dir, locked: args.Has("--dir"), dry: args.Has(dryFlag), rows: rows}
-	if i := slices.IndexFunc(rows, func(r integration) bool { return r.detected }); i >= 0 {
-		m.cursor = i
-	}
-	if !terminal(os.Stdin) || !terminal(os.Stdout) {
+	m.locked, m.dry = args.Has("--dir"), args.Has(dryFlag)
+	if !Interactive() {
 		if !m.dry {
 			return errors.New("rkit tui は対話端末で開いてください。検出結果だけを見るには rkit tui --dry-run を使います")
 		}
 		fmt.Print(m.inventory())
 		return nil
 	}
-	apply, err := interact(&m)
+	return m.open()
+}
+
+func newMenu(path string) (*menu, error) {
+	dir, err := filepath.EvalSymlinks(path)
 	if err != nil {
+		return nil, err
+	}
+	dir, err = filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		return nil, errors.New("--dir requires an existing directory")
+	}
+	rows, err := integrations()
+	if err != nil {
+		return nil, err
+	}
+	m := &menu{dir: dir, rows: rows}
+	if i := slices.IndexFunc(rows, func(r integration) bool { return r.detected }); i >= 0 {
+		m.cursor = i
+	}
+	return m, nil
+}
+
+func (m *menu) open() error {
+	apply, err := interact(m)
+	if err != nil || m.launch {
 		return err
 	}
 	if !apply {
@@ -75,6 +127,9 @@ func runTUI(argv []string) error {
 const pageSize = 7
 
 type menu struct {
+	launcher            integration
+	startDir            string
+	launch              bool
 	dir                 string
 	locked, dry, global bool
 	rows                []integration
@@ -215,7 +270,16 @@ func (m *menu) render() string {
 		}
 		b.WriteString("← 戻る   q 終了\n")
 	default:
-		header("連携先を選択   1/2")
+		if m.canLaunch() {
+			header("ホーム")
+			lead := " "
+			if m.cursor == -1 {
+				lead = "›"
+			}
+			fmt.Fprintf(&b, "  %s ▶  %s を起動\n\n  \033[1m連携先を選択\033[0m\n", lead, m.launcher.title)
+		} else {
+			header("連携先を選択   1/2")
+		}
 		if m.global {
 			b.WriteString("  本体と選択先の連携を追加・更新します。未選択の連携は残ります。\n  設定がなければ最初に選んだエージェントで起動します。\n")
 		} else {
@@ -247,7 +311,11 @@ func (m *menu) render() string {
 				b.WriteString("  → ユーザー全体に切替   d 場所を選択\n")
 			}
 		}
-		b.WriteString("  ↑↓ 移動   Space 複数選択   Enter 確認   q 終了\n")
+		if m.cursor == -1 {
+			b.WriteString("  ↑↓ 移動   Enter 起動   q 終了\n")
+		} else {
+			b.WriteString("  ↑↓ 移動   Space 複数選択   Enter 確認   q 終了\n")
+		}
 	}
 	if m.message != "" {
 		fmt.Fprintf(&b, "\n  \033[33m%s\033[0m\n", visible(m.message))
@@ -293,6 +361,7 @@ func (m *menu) key(k byte) (done, apply bool) {
 			}
 		} else if enter || k == 'l' {
 			if m.index == 0 && enter {
+				m.cursor = max(m.cursor, 0)
 				m.dir = m.browse[0]
 				m.browse = nil
 			} else if err := m.folders(m.browse[m.index]); err != nil {
@@ -312,13 +381,34 @@ func (m *menu) key(k byte) (done, apply bool) {
 			return true, true
 		}
 	case step != 0:
-		m.cursor = (m.cursor + step + len(m.rows)) % len(m.rows)
+		first := 0
+		if m.canLaunch() {
+			first = -1
+		}
+		m.cursor += step
+		if m.cursor < first {
+			m.cursor = len(m.rows) - 1
+		} else if m.cursor == len(m.rows) {
+			m.cursor = first
+		}
 	case !m.locked && (k == '\t' || k == 'l' && !m.global || k == 'h' && m.global):
+		m.cursor = max(m.cursor, 0)
 		m.global = !m.global
 		m.picked = nil
 	case k == 'd' && !m.locked && !m.global:
 		if err := m.folders(m.dir); err != nil {
 			m.message = err.Error()
+		}
+	case m.cursor == -1:
+		if enter && m.canLaunch() {
+			id := m.launcher.id
+			m.offerLauncher()
+			if id != m.launcher.id {
+				m.message = "起動設定が変わりました。連携先を確認してください"
+				break
+			}
+			m.launch = true
+			return true, false
 		}
 	case k == ' ':
 		r := m.rows[m.cursor]
