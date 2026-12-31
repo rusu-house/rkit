@@ -190,7 +190,7 @@ func execute(cmd, dir string, o options) (v any, code int, err error) {
 	case "stats":
 		v, err = stats(o)
 	}
-	return
+	return v, code, err
 }
 
 // Coordinator shortcuts share update's lease, revision and child checks.

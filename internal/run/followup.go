@@ -41,15 +41,11 @@ func prepareFollowup(dir string, expectedRevision int64, identity object, brief 
 			return nil, err
 		}
 	}
-	guard, err := lock(dir)
+	s, guard, err := LockStatus(dir)
 	if err != nil {
 		return nil, err
 	}
 	defer guard.Close()
-	s, err := Status(dir)
-	if err != nil {
-		return nil, err
-	}
 	if rev(s) != expectedRevision {
 		return nil, errNoFollowup
 	}

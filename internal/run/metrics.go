@@ -25,15 +25,11 @@ func metrics(dir string, o options) (object, error) {
 	if err != nil {
 		return nil, err
 	}
-	guard, err := lock(dir)
+	s, guard, err := LockStatus(dir)
 	if err != nil {
 		return nil, err
 	}
 	defer guard.Close()
-	s, err := Status(dir)
-	if err != nil {
-		return nil, err
-	}
 	if r["run_id"] != s["run_id"] {
 		return nil, ErrRevisionChanged
 	}

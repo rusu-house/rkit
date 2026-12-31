@@ -132,11 +132,7 @@ func VerifyShip(head string, checks []DeliveryCheck) (string, error) {
 }
 
 func CheckShip(dir string) error {
-	r, err := Spec(dir)
-	if err != nil {
-		return err
-	}
-	s, err := Status(dir)
+	r, s, err := readRecord(dir)
 	if err != nil {
 		return err
 	}

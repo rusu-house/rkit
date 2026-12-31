@@ -82,11 +82,7 @@ func FinishExec(dir, id, report string, failure error) error {
 		return err
 	}
 	defer guard.Close()
-	r, err := Spec(dir)
-	if err != nil {
-		return err
-	}
-	s, err := Status(dir)
+	r, s, err := readRecord(dir)
 	if err != nil {
 		return err
 	}

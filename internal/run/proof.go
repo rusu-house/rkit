@@ -123,15 +123,11 @@ func captureBaseline(dir string, r object, key, kind string, argv []string) (int
 	if err != nil || after != before {
 		return 1, errors.New("Worktree changed during baseline")
 	}
-	l, err := lock(dir)
+	current, guard, err := LockStatus(dir)
 	if err != nil {
 		return 1, err
 	}
-	defer l.Close()
-	current, err := Status(dir)
-	if err != nil {
-		return 1, err
-	}
+	defer guard.Close()
 	if rev(s) != rev(current) || current["run_id"] != r["run_id"] {
 		return 1, ErrRevisionChanged
 	}
@@ -323,11 +319,7 @@ func auditTask(dir string, argv []string) error {
 	if err := coordinatorOnly(); err != nil {
 		return err
 	}
-	r, err := Spec(dir)
-	if err != nil {
-		return err
-	}
-	s, err := Status(dir)
+	r, s, err := readRecord(dir)
 	if err != nil {
 		return err
 	}
@@ -358,15 +350,11 @@ func auditTask(dir string, argv []string) error {
 	if err != nil || after != before {
 		return errors.New("Worktree changed during audit")
 	}
-	l, err := lock(dir)
+	current, guard, err := LockStatus(dir)
 	if err != nil {
 		return err
 	}
-	defer l.Close()
-	current, err := Status(dir)
-	if err != nil {
-		return err
-	}
+	defer guard.Close()
 	if current["run_id"] != r["run_id"] || rev(current) != rev(s) {
 		return ErrRevisionChanged
 	}

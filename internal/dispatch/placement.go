@@ -352,7 +352,7 @@ func (r request) place(repo string, w object, env bindings) error {
 			return err
 		}
 	}
-	guard, err := lock(filepath.Join(filepath.Dir(filepath.Dir(r.dir)), ".panes.lock"), 10*time.Second)
+	guard, err := lock(run.PanesLockPath(r.dir), 10*time.Second)
 	if err != nil {
 		return fmt.Errorf("dispatch already claimed: .panes.lock: %w", err)
 	}

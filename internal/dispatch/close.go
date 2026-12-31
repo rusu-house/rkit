@@ -22,10 +22,6 @@ func allRuns() []string {
 	return dirs
 }
 
-func pendingRequest(s object) bool {
-	return core.Truth(s["followup_request"]) && core.Obj(s["followup_request"])["outcome"] != "received"
-}
-
 func verifyPane(w object, states []string) error {
 	name, pane := core.Str(w["name"]), core.Str(w["pane_id"])
 	if name == "" || pane == "" {
@@ -86,22 +82,16 @@ func closeVerified(dir, reason, actor string, states []string, before object) (o
 	if err := verifyPane(w, states); err != nil {
 		return nil, err
 	}
-	for _, file := range []string{filepath.Join(filepath.Dir(filepath.Dir(dir)), ".panes.lock"), filepath.Join(dir, ".dispatch.lock")} {
-		guard, err := core.Lock(file, false)
-		if err != nil {
-			return nil, errors.New("Dispatch in progress. Retry closing the pane later.")
-		}
-		defer guard.Close()
+	unlock, err := run.TryLockContext(dir)
+	if err != nil {
+		return nil, errors.New("Dispatch in progress. Retry closing the pane later.")
 	}
-	guard, err := core.Lock(filepath.Join(dir, ".state.lock"), true)
+	defer unlock()
+	current, guard, err := run.LockStatus(dir)
 	if err != nil {
 		return nil, err
 	}
 	defer guard.Close()
-	current, err := run.Status(dir)
-	if err != nil {
-		return nil, err
-	}
 	if !run.Unchanged(before, current) {
 		return nil, errors.New("Pane kept. Session changed during verification.")
 	}
@@ -136,7 +126,7 @@ func closeWorker(dir, reason string) (object, error) {
 	states := []string{"idle", "done", "blocked"}
 	if state == "cancelled" {
 		states = append(states, "working")
-	} else if pendingRequest(s) {
+	} else if run.PendingFollowup(s) {
 		return nil, errors.New("Pane kept. Awaiting follow-up delivery.")
 	}
 	return closeVerified(dir, reason, "coordinator", states, s)

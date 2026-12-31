@@ -7,7 +7,6 @@ import (
 	"rkit/internal/core"
 	"rkit/internal/origin"
 	"rkit/internal/run"
-	"strings"
 	"time"
 )
 
@@ -61,9 +60,7 @@ func (l limits) judge(parent bool, s object, agent string) stall {
 	if has(agent, "working", "unknown") {
 		return stall{}
 	}
-	actor := core.Str(s["actor"])
-	own := has(actor, "coordinator", "agent:coordinator") || strings.HasPrefix(actor, "coordinator:")
-	if s["state"] == "blocked" && !own && !reflect.DeepEqual(core.Obj(s["coordinator_seen"])["revision"], s["revision"]) {
+	if s["state"] == "blocked" && !run.UpdatedByCoordinator(s) && !reflect.DeepEqual(core.Obj(s["coordinator_seen"])["revision"], s["revision"]) {
 		return aged("unattended", s["updated_at"], l.quiet)
 	}
 	if s["state"] == "running" && received {
@@ -73,15 +70,11 @@ func (l limits) judge(parent bool, s object, agent string) stall {
 }
 
 func (l limits) record(dir string, parent bool, before object, found stall, agent string) error {
-	guard, err := core.Lock(filepath.Join(dir, ".state.lock"), true)
+	s, guard, err := run.LockStatus(dir)
 	if err != nil {
 		return err
 	}
 	defer guard.Close()
-	s, err := run.Status(dir)
-	if err != nil {
-		return err
-	}
 	if !run.Unchanged(before, s) || !reflect.DeepEqual(before["stalled"], s["stalled"]) || l.judge(parent, s, agent) != found {
 		return nil
 	}

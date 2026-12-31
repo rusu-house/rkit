@@ -44,7 +44,7 @@ func keepReason(s object, report bool, active, now time.Time, idle int) string {
 		if !report {
 			return "Pane kept. Missing report."
 		}
-		if pendingRequest(s) {
+		if run.PendingFollowup(s) {
 			return "Pane kept. Awaiting follow-up delivery."
 		}
 	case "cancelled":

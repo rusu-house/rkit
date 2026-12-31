@@ -28,13 +28,43 @@ func mode(r object) string {
 	}
 	return "execution"
 }
+
 func Spec(dir string) (object, error)   { return core.Object(filepath.Join(dir, "run.json")) }
 func Status(dir string) (object, error) { return core.Object(filepath.Join(dir, "status.json")) }
 func save(dir string, s object) error   { return core.AtomicJSON(filepath.Join(dir, "status.json"), s) }
+
 func event(dir, kind, actor string, fields object) error {
 	return core.AppendEvent(dir, kind, actor, fields, 0666)
 }
+
 func lock(dir string) (*os.File, error) { return core.Lock(filepath.Join(dir, ".state.lock"), true) }
+
+// readRecord reads the request first. Callers doing a read-modify-write
+// must hold the state lock for the whole operation.
+func readRecord(dir string) (spec, status object, err error) {
+	spec, err = Spec(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	status, err = Status(dir)
+	return spec, status, err
+}
+
+// LockStatus returns the latest status and the lock protecting it.
+// On success the caller must close the lock before reconciling the parent.
+func LockStatus(dir string) (object, *os.File, error) {
+	guard, err := lock(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	s, err := Status(dir)
+	if err != nil {
+		guard.Close()
+		return nil, nil, err
+	}
+	return s, guard, nil
+}
+
 func dirs(root string) []string {
 	items, _ := os.ReadDir(root)
 	var paths []string
@@ -74,7 +104,7 @@ func initRecord(dir string, o options, policy object) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	var parent, parentID any
+	var parent any
 	if o.has("--parent-run-dir") {
 		parent = core.RealPath(core.ExpandHome(o.text("--parent-run-dir")))
 	}
@@ -87,33 +117,12 @@ func initRecord(dir string, o options, policy object) (bool, error) {
 		return false, err
 	}
 	defer l.Close()
-	old, runErr := Spec(dir)
-	// A failed write can leave a partial record. Check the saved request
-	// before trying to finish initialization, even if a projection is absent.
-	if runErr != nil && !os.IsNotExist(runErr) {
-		return false, runErr
+	created, err := needsInit(dir, o, policy, parent)
+	if err != nil {
+		return false, err
 	}
-	s, statusErr := Status(dir)
-	if runErr == nil {
-		if err := sameRecord(dir, o, policy, parent, old, s); err != nil {
-			return false, err
-		}
-	}
-	events, eventErr := os.Lstat(filepath.Join(dir, "events.jsonl"))
-	progress, progressErr := os.Lstat(filepath.Join(dir, "progress.md"))
-	created := runErr != nil || statusErr != nil || eventErr != nil || !events.Mode().IsRegular() || progressErr != nil || !progress.Mode().IsRegular()
 	if created {
-		if statusErr != nil && !os.IsNotExist(statusErr) {
-			return false, statusErr
-		}
-		// createRecord writes an empty event file before progress.md. Only
-		// this initial prefix is safe to retry. Missing status is not proof
-		// that a session never ran.
-		emptyEvents := os.IsNotExist(eventErr) || eventErr == nil && events.Mode().IsRegular() && events.Size() == 0
-		initial := s == nil || runErr == nil && rev(s) == 0 && s["state"] == "queued"
-		if !initial || !emptyEvents || !os.IsNotExist(progressErr) {
-			return false, errors.New("Incomplete session with existing progress. Restore the missing records before retrying")
-		}
+		var parentID any
 		if parent != nil {
 			p, err := checkParent(dir, o.get("--mode", "execution"), core.Str(parent), false)
 			if err != nil {
@@ -134,6 +143,40 @@ func initRecord(dir string, o options, policy object) (bool, error) {
 		err = ReconcileParent(dir)
 	}
 	return created, err
+}
+
+// needsInit is called with the ledger locked. Existing records are
+// idempotent only for a matching request, including on a partial write.
+func needsInit(dir string, o options, policy object, parent any) (bool, error) {
+	old, runErr := Spec(dir)
+	if runErr != nil && !os.IsNotExist(runErr) {
+		return false, runErr
+	}
+	s, statusErr := Status(dir)
+	if runErr == nil {
+		if err := sameRecord(dir, o, policy, parent, old, s); err != nil {
+			return false, err
+		}
+	}
+	events, eventErr := os.Lstat(filepath.Join(dir, "events.jsonl"))
+	progress, progressErr := os.Lstat(filepath.Join(dir, "progress.md"))
+	regularEvents := eventErr == nil && events.Mode().IsRegular()
+	regularProgress := progressErr == nil && progress.Mode().IsRegular()
+	if runErr == nil && statusErr == nil && regularEvents && regularProgress {
+		return false, nil
+	}
+	if statusErr != nil && !os.IsNotExist(statusErr) {
+		return false, statusErr
+	}
+	// createRecord writes an empty event file before progress.md. Only
+	// this initial prefix is safe to retry. Missing status is not proof
+	// that a session never ran.
+	emptyEvents := os.IsNotExist(eventErr) || regularEvents && events.Size() == 0
+	initial := s == nil || runErr == nil && rev(s) == 0 && s["state"] == "queued"
+	if !initial || !emptyEvents || !os.IsNotExist(progressErr) {
+		return false, errors.New("Incomplete session with existing progress. Restore the missing records before retrying")
+	}
+	return true, nil
 }
 
 func validateInit(dir string, o options) (trigger any, cwd string, err error) {

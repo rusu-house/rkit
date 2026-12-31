@@ -352,15 +352,11 @@ func pendingCheck(r, s object, key, snapshot string, resume bool) (object, error
 }
 
 func recordCheck(dir string, r object, key string, record object, started int64) (object, error) {
-	guard, err := lock(dir)
+	s, guard, err := LockStatus(dir)
 	if err != nil {
 		return nil, err
 	}
 	defer guard.Close()
-	s, err := Status(dir)
-	if err != nil {
-		return nil, err
-	}
 	if Terminal(s["state"]) || r["run_id"] != s["run_id"] {
 		return nil, errors.New("Session is closed or has changed")
 	}

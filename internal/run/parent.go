@@ -116,15 +116,11 @@ func project(children object) (state, summary, action string, d display) {
 	default:
 		state, action = "queued", "coordinator creates or starts independent child execution runs"
 	}
-	return
+	return state, summary, action, d
 }
 
 func ReconcileParent(dir string) error {
-	r, err := Spec(dir)
-	if err != nil {
-		return err
-	}
-	s, err := Status(dir)
+	r, s, err := readRecord(dir)
 	if err != nil {
 		return err
 	}

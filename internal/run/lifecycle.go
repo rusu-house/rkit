@@ -82,15 +82,11 @@ func (h workerHook) checked(s object) error {
 	return assertWorker(s)
 }
 func (h workerHook) withStatus(fn func(object) error) error {
-	guard, err := lock(h.dir)
+	s, guard, err := LockStatus(h.dir)
 	if err != nil {
 		return err
 	}
 	defer guard.Close()
-	s, err := Status(h.dir)
-	if err != nil {
-		return err
-	}
 	if err := h.checked(s); err != nil {
 		return err
 	}
@@ -290,7 +286,7 @@ func (h workerHook) handleCommand() bool {
 func pastedPrompt(prompt string) string {
 	text := strings.TrimSpace(prompt)
 	rest, ok := strings.CutPrefix(text, "<pasted_content")
-	if !ok || !(strings.HasPrefix(rest, " ") || strings.HasPrefix(rest, ">")) {
+	if !ok || !strings.HasPrefix(rest, " ") && !strings.HasPrefix(rest, ">") {
 		return text
 	}
 	attr, body, ok := strings.Cut(rest, ">")
@@ -317,13 +313,12 @@ func (h workerHook) bindSession(resume bool) bool {
 	} else if !strings.HasPrefix(prompt, "[HERDR-WORKER]") {
 		return false
 	}
-	guard, err := lock(h.dir)
+	s, guard, err := LockStatus(h.dir)
 	if err != nil {
 		return false
 	}
 	defer guard.Close()
-	s, err := Status(h.dir)
-	if err != nil || Terminal(s["state"]) || !h.matches(s) || assertWorker(s) != nil {
+	if Terminal(s["state"]) || !h.matches(s) || assertWorker(s) != nil {
 		return false
 	}
 	w, b, request := core.Obj(s["worker"]), core.Obj(s["worker_session"]), core.Obj(s["followup_request"])

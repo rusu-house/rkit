@@ -4,7 +4,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"reflect"
 	"rkit/internal/core"
 	"rkit/internal/run"
 	"slices"
@@ -75,8 +74,8 @@ func (c candidate) reuse(dirs []string, coordinator string, s seat) bool {
 	if before == nil {
 		return false
 	}
-	for _, file := range []string{".dispatch.lock", ".state.lock"} {
-		guard, err := lock(filepath.Join(dir, file), 0)
+	for _, path := range []string{run.DispatchLockPath(dir), filepath.Join(dir, ".state.lock")} {
+		guard, err := lock(path, 0)
 		if err != nil {
 			return false
 		}
@@ -84,11 +83,7 @@ func (c candidate) reuse(dirs []string, coordinator string, s seat) bool {
 	}
 	unchanged := func() bool {
 		now, err := run.Status(dir)
-		for _, k := range []string{"coordinator_seen", "stalled"} {
-			delete(now, k)
-			delete(before, k)
-		}
-		return err == nil && reflect.DeepEqual(now, before)
+		return err == nil && run.Unchanged(before, now)
 	}
 	if !unchanged() {
 		return false

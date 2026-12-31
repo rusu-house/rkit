@@ -85,7 +85,7 @@ func liveWriter(dir, target string) (string, error) {
 }
 
 func claim(dir string) (*os.File, error) {
-	f, err := lock(filepath.Join(dir, ".dispatch.lock"), 0)
+	f, err := lock(run.DispatchLockPath(dir), 0)
 	if err != nil {
 		return nil, fmt.Errorf("worker dispatch already claimed: %w", err)
 	}

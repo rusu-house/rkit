@@ -303,33 +303,27 @@ func inboxLocked(dir, parent, cmd string, c caller, o options) (result any, adde
 		}
 		defer p.Close()
 	}
-	guard, err := lock(dir)
+	s, guard, err := LockStatus(dir)
 	if err != nil {
-		return
+		return nil, false, false, err
 	}
 	defer guard.Close()
-	s, err := Status(dir)
-	if err != nil {
-		return
-	}
 	r, err := Spec(dir)
 	if err != nil {
-		return
+		return nil, false, false, err
 	}
 	c.recipient, err = c.authorize(dir, r, s)
 	if err != nil {
-		return
+		return nil, false, false, err
 	}
 	before := rev(s)
 	switch cmd {
 	case "send", "reply":
 		if !core.Truth(core.Obj(s["worker"])["assignment_id"]) {
-			err = errors.New("messages require a current worker assignment")
-			return
+			return nil, false, false, errors.New("messages require a current worker assignment")
 		}
 		if strings.HasPrefix(o.text("--key"), "hook:") {
-			err = errors.New("hook message keys are reserved")
-			return
+			return nil, false, false, errors.New("hook message keys are reserved")
 		}
 		result, added, err = Store(s, c.side, o.get("--kind", "reply"), o.text("--key"), o.text("--body"), o.text("--message"))
 	case "pull", "ack":
@@ -341,7 +335,7 @@ func inboxLocked(dir, parent, cmd string, c caller, o options) (result any, adde
 	if err == nil && rev(s) != before {
 		err = progress(dir, s, display{})
 	}
-	return
+	return result, added, followup, err
 }
 
 // Storage accounting follows the historical JSON representation, with one
