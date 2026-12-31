@@ -78,6 +78,9 @@ exit "$CHECK_RESULT"
 	}
 	testkit.Setenv(t, "CHECK_RESULT", "7")
 	test(7)
+	if out := call(0, "brief", dir, "--current"); !strings.Contains(out, `"failed"`) || !strings.Contains(out, `"ready":false`) {
+		t.Fatal(out)
+	}
 	call(1, "done", dir, "failed rerun")
 	testkit.Setenv(t, "CHECK_RESULT", "0")
 	test(0)
