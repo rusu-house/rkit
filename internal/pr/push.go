@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
-	"regexp"
 	"strings"
 	"time"
 
@@ -56,26 +55,6 @@ func pushTarget(p shell.Push) (remote, branch string, ok bool) {
 	return remote, branch, !strings.HasPrefix(branch, "refs/")
 }
 
-var pushURL = regexp.MustCompile(`(?i)github\.com[:/]+([^/\s]+)/([^/\s]+?)(?:\.git)?/*$`)
-
-func pushedRepo(cwd, remote, branch string) string {
-	url := remote
-	if !strings.Contains(remote, "://") && !strings.Contains(remote, "@") {
-		if remote == "" {
-			for _, key := range []string{"branch." + branch + ".pushRemote", "remote.pushDefault", "branch." + branch + ".remote"} {
-				if remote = core.Git(cwd, "config", "--get", key); remote != "" {
-					break
-				}
-			}
-		}
-		url = core.Git(cwd, "remote", "get-url", "--push", cmp.Or(remote, "origin"))
-	}
-	if matched := pushURL.FindStringSubmatch(url); matched != nil {
-		return strings.ToLower(matched[1] + "/" + matched[2])
-	}
-	return ""
-}
-
 func watching(state any) bool { return state == "queued" || state == "running" || state == "waiting" }
 
 func hasTerminal(pane string) bool {
@@ -109,7 +88,7 @@ func (h *hook) push(p shell.Push) {
 	owner, name := core.Str(core.At(pr, "headRepositoryOwner", "login")), core.Str(core.At(pr, "headRepository", "name"))
 	if owner != "" && name != "" {
 		head := strings.ToLower(owner + "/" + name)
-		if dest := pushedRepo(cwd, remote, branch); dest != head {
+		if dest := core.PushRepository(cwd, remote, branch, core.Git); dest != head {
 			h.add(fmt.Sprintf("PR #%s was not re-watched: the push went to %s, but the PR head is %s. Durable state: %s", num, cmp.Or(dest, "an unrecognised remote"), head, dir))
 			return
 		}

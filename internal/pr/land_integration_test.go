@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"rkit/internal/core"
-	"rkit/internal/review"
+	"rkit/internal/run"
 	"rkit/internal/testkit"
 )
 
@@ -21,14 +21,6 @@ func TestLand(t *testing.T) {
 	t.Setenv("RKIT_STATE_DIR", filepath.Join(root, "state"))
 	t.Setenv("PATH", root+":"+testkit.GitDir)
 	t.Setenv("GH_TOKEN", "fixture")
-	run := func(dir string, args ...string) string {
-		t.Helper()
-		s, err := gitText(dir, args...)
-		if err != nil {
-			t.Fatalf("git %v: %v", args, err)
-		}
-		return s
-	}
 	write := func(path, text string) {
 		t.Helper()
 		if err := os.WriteFile(path, []byte(text), 0600); err != nil {
@@ -43,19 +35,19 @@ func TestLand(t *testing.T) {
 	}
 	origin := filepath.Join(root, "github.com", "example", "demo.git")
 	tree := filepath.Join(root, "worker")
-	run(root, "init", "-q", "--template=", "--bare", "-b", "main", origin)
-	run(root, "init", "-q", "--template=", "-b", "main", tree)
-	run(tree, "config", "user.name", "fixture")
-	run(tree, "config", "user.email", "tester@example.invalid")
-	run(tree, "remote", "add", "origin", origin)
-	run(tree, "commit", "-q", "--allow-empty", "-m", "base")
-	base := run(tree, "rev-parse", "HEAD")
-	run(tree, "push", "-q", "origin", "main")
-	run(tree, "switch", "-q", "-c", "feature")
+	mustGit(t, root, "init", "-q", "--template=", "--bare", "-b", "main", origin)
+	mustGit(t, root, "init", "-q", "--template=", "-b", "main", tree)
+	mustGit(t, tree, "config", "user.name", "fixture")
+	mustGit(t, tree, "config", "user.email", "tester@example.invalid")
+	mustGit(t, tree, "remote", "add", "origin", origin)
+	mustGit(t, tree, "commit", "-q", "--allow-empty", "-m", "base")
+	base := mustGit(t, tree, "rev-parse", "HEAD")
+	mustGit(t, tree, "push", "-q", "origin", "main")
+	mustGit(t, tree, "switch", "-q", "-c", "feature")
 	write(filepath.Join(tree, "file.txt"), "changed\n")
-	run(tree, "add", "file.txt")
-	run(tree, "commit", "-q", "-m", "change")
-	head := run(tree, "rev-parse", "HEAD")
+	mustGit(t, tree, "add", "file.txt")
+	mustGit(t, tree, "commit", "-q", "-m", "change")
+	head := mustGit(t, tree, "rev-parse", "HEAD")
 	land := func(want, remote string, flags ...string) {
 		t.Helper()
 		code, err := landCLI(append([]string{tree}, flags...))
@@ -66,10 +58,10 @@ func TestLand(t *testing.T) {
 		} else if code != 1 || err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("want refusal %q, got %d %v", want, code, err)
 		}
-		if got := run(origin, "rev-parse", "main"); got != remote {
+		if got := mustGit(t, origin, "rev-parse", "main"); got != remote {
 			t.Fatalf("origin main: %s, want %s", got, remote)
 		}
-		if got := run(tree, "worktree", "list"); strings.Contains(got, "\n") {
+		if got := mustGit(t, tree, "worktree", "list"); strings.Contains(got, "\n") {
 			t.Fatal("left worktree", got)
 		}
 		if paths, err := filepath.Glob(filepath.Join(root, "ahl-*")); err != nil || len(paths) != 0 {
@@ -87,9 +79,9 @@ func TestLand(t *testing.T) {
 	}
 	write(recipe, "recipe\n")
 	land("No checks configured", base)
-	run(tree, "config", "rkit.check", "broken")
+	mustGit(t, tree, "config", "rkit.check", "broken")
 	land("Review incomplete", base)
-	ledger := review.Ledger("example/demo")
+	ledger := run.RepoDir("example/demo")
 	dir := filepath.Join(ledger, "review-1")
 	children := object{}
 	for _, kind := range []string{"claude", "codex"} {
@@ -112,7 +104,7 @@ test "$4" = "make 'two words'" || test "$4" = "make lint"
 	land("Sandbox check failed: broken", base)
 	land("Sandbox check failed: false", base, "--check", "make lint", "--check", "false")
 	land("", base, "--dry-run", "--check", `make "two words"`, "--check", "make lint")
-	run(tree, "config", "rkit.check", "make lint")
+	mustGit(t, tree, "config", "rkit.check", "make lint")
 	land("", head)
 	land("already on main", head)
 	files, err := filepath.Glob(filepath.Join(ledger, "land", "*", "land.json"))
@@ -124,29 +116,29 @@ test "$4" = "make 'two words'" || test "$4" = "make lint"
 		t.Fatal(record, err)
 	}
 
-	run(tree, "switch", "-q", "-c", "policy")
+	mustGit(t, tree, "switch", "-q", "-c", "policy")
 	if err := os.Mkdir(filepath.Join(tree, ".rkit"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	write(filepath.Join(tree, ".rkit/verification.json"), `{"mode":"enforce","checks":["make lint"],"inputs":["README.md"]}`)
 	write(filepath.Join(tree, "README.md"), "before\n")
-	run(tree, "add", ".rkit/verification.json", "README.md")
-	run(tree, "commit", "-q", "-m", "policy")
-	run(tree, "push", "-q", "origin", "policy:main")
-	policy := run(tree, "rev-parse", "HEAD")
-	run(tree, "switch", "-q", "-c", "docs")
+	mustGit(t, tree, "add", ".rkit/verification.json", "README.md")
+	mustGit(t, tree, "commit", "-q", "-m", "policy")
+	mustGit(t, tree, "push", "-q", "origin", "policy:main")
+	policy := mustGit(t, tree, "rev-parse", "HEAD")
+	mustGit(t, tree, "switch", "-q", "-c", "docs")
 	write(filepath.Join(tree, "README.md"), "after\n")
-	run(tree, "commit", "-q", "-am", "docs")
+	mustGit(t, tree, "commit", "-q", "-am", "docs")
 	land("Verification input differs in the index: README.md", policy)
 
-	run(tree, "switch", "-q", "-c", "notes", "policy")
+	mustGit(t, tree, "switch", "-q", "-c", "notes", "policy")
 	if err := os.Mkdir(filepath.Join(tree, "docs"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	write(filepath.Join(tree, "docs/notes.md"), "note\n")
-	run(tree, "add", "docs/notes.md")
-	run(tree, "commit", "-q", "-m", "notes")
+	mustGit(t, tree, "add", "docs/notes.md")
+	mustGit(t, tree, "commit", "-q", "-m", "notes")
 	land("A check changed verification input README.md", policy, "--check", "generate", "--check", "make lint")
-	run(tree, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/old")
+	mustGit(t, tree, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/old")
 	land("requires main as the default branch", policy)
 }

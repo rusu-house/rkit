@@ -8,6 +8,7 @@ import (
 	"rkit/internal/args"
 	"rkit/internal/core"
 	"rkit/internal/origin"
+	"rkit/internal/run"
 )
 
 // ForShip requires independent reports even for a documentation-only PR. It
@@ -16,7 +17,7 @@ func ForShip(cwd, branch, base, head, repo, context string, human object) (strin
 	if err := nativeCoordinator(); err != nil {
 		return "", err
 	}
-	q := request{diff: diff{cwd: cwd, branch: branch, base: "origin/main", fork: base, target: base, head: head}, root: Ledger(repo), native: true, external: true, session: origin.CallerSession(), human: human}
+	q := request{diff: diff{cwd: cwd, branch: branch, base: "origin/main", fork: base, target: base, head: head}, root: run.RepoDir(repo), native: true, external: true, session: origin.CallerSession(), human: human}
 	var err error
 	if context != "" {
 		if q.context, err = core.ReadText(context); err != nil {
@@ -134,7 +135,7 @@ func (r reviewRun) approved(head string) error {
 	matches := func(v any) bool {
 		sha := core.Str(v)
 		if _, known := same[sha]; !known {
-			same[sha] = fullSHA.MatchString(sha) && r.unchangedSince(sha, head)
+			same[sha] = core.IsFullObjectID(sha) && r.unchangedSince(sha, head)
 		}
 		return same[sha]
 	}

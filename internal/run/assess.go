@@ -23,7 +23,6 @@ var sources = map[string]string{"reproduction": "test", "control": "test", "loca
 var verdicts = []string{"met", "pending", "unknown", "fix"}
 var nextSteps = []string{"report-evidence", "collect-missing", "restore-source-or-authority", "reproduce-counterexample"}
 var tokenPattern = regexp.MustCompile("^[A-Za-z0-9._:/@-]{1,200}$")
-var oidPattern = regexp.MustCompile("^([a-f0-9]{40}|[a-f0-9]{64})$")
 
 func fields(record object, required, optional string) error {
 	allowed := strings.Fields(required + " " + optional)
@@ -82,10 +81,13 @@ func validatePlan(p object) error {
 		seen[core.Str(g)] = true
 	}
 	head, base, work := core.Str(sub["head"]), core.Str(sub["base"]), core.Str(sub["worktree"])
-	if len(seen) == 0 || !tokenPattern.MatchString(core.Str(sub["repository"])) || !tokenPattern.MatchString(core.Str(sub["policy"])) || len(head) != len(base) || !oidPattern.MatchString(head) || !oidPattern.MatchString(base) {
+	if len(seen) == 0 || !tokenPattern.MatchString(core.Str(sub["repository"])) || !tokenPattern.MatchString(core.Str(sub["policy"])) {
 		return invalid
 	}
-	if sub["worktree"] != nil && (len(work) != 64 || !oidPattern.MatchString(work) || len(seen) != 1 || !seen["local"]) {
+	if len(head) != len(base) || !core.IsFullObjectID(head) || !core.IsFullObjectID(base) {
+		return invalid
+	}
+	if sub["worktree"] != nil && (len(work) != 64 || !core.IsFullObjectID(work) || len(seen) != 1 || !seen["local"]) {
 		return invalid
 	}
 	if !validScope(p) {

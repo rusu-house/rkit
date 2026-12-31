@@ -2,11 +2,9 @@ package review
 
 import (
 	"cmp"
-	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"rkit/internal/core"
 	"slices"
 	"strings"
@@ -15,56 +13,30 @@ import (
 type object = map[string]any
 
 func read(dir, file string) object { o, _ := core.Object(filepath.Join(dir, file)); return o }
-func value(cwd string, args ...string) string {
-	b, e := git(cwd, args...)
+func gitValue(cwd string, args ...string) string {
+	b, e := core.GitOutput(cwd, args...)
 	if e != nil {
 		return ""
 	}
 	return strings.TrimSpace(string(b))
 }
 func ancestor(cwd, older, newer string) bool {
-	_, err := git(cwd, "merge-base", "--is-ancestor", older, newer)
+	_, err := core.GitOutput(cwd, "merge-base", "--is-ancestor", older, newer)
 	return err == nil
 }
 
-var githubURL = regexp.MustCompile("(?i)github\\.com[:/]+([^/\\s]+)/([^/\\s]+?)(?:\\.git)?/*$")
-
+// Repository identifies the repository used for review and delivery.
 func Repository(cwd, remote, branch string) string {
-	named := remote == "" || (!strings.Contains(remote, "://") && !strings.Contains(remote, "@"))
-	if remote == "" {
-		for _, key := range []string{"branch." + branch + ".pushRemote", "remote.pushDefault", "branch." + branch + ".remote"} {
-			remote = value(cwd, "config", "--get", key)
-			if remote != "" {
-				break
-			}
-		}
-		if remote == "" {
-			remote = "origin"
-		}
-	}
-	if named {
-		remote = value(cwd, "remote", "get-url", "--push", remote)
-	}
-	m := githubURL.FindStringSubmatch(remote)
-	if m == nil {
-		return ""
-	}
-	return strings.ToLower(m[1] + "/" + m[2])
+	return core.PushRepository(cwd, remote, branch, gitValue)
 }
-func Ledger(repo string) string {
-	if repo == "" {
-		return ""
-	}
-	sum := sha256.Sum256([]byte(repo))
-	return filepath.Join(core.StateRoot(), "runs", fmt.Sprintf("%s-%x", strings.ReplaceAll(repo, "/", "-"), sum[:4]))
-}
+
 func baseRef(cwd, remote string) string {
 	if remote != "" && !strings.Contains(remote, "://") && !strings.Contains(remote, "@") {
-		if base := value(cwd, "rev-parse", "--abbrev-ref", remote+"/HEAD"); base != "" {
+		if base := gitValue(cwd, "rev-parse", "--abbrev-ref", remote+"/HEAD"); base != "" {
 			return base
 		}
 	}
-	return value(cwd, "rev-parse", "--abbrev-ref", "origin/HEAD")
+	return gitValue(cwd, "rev-parse", "--abbrev-ref", "origin/HEAD")
 }
 
 func missingReports(trigger, status object) ([]string, error) {
@@ -121,8 +93,6 @@ func reviewedHead(dir string, trigger object) string {
 	return core.Str(trigger["head"])
 }
 
-var fullSHA = regexp.MustCompile("^[0-9a-f]{40}([0-9a-f]{24})?$")
-
 type Review struct{ Dir, Base string }
 
 // ExactReviews returns the finished reviews of exactly head.
@@ -130,7 +100,7 @@ func ExactReviews(ledgers []string, cwd, head, base string) ([]Review, string) {
 	var found []Review
 	var miss, fork string
 	if base != "" {
-		fork = value(cwd, "merge-base", base, head)
+		fork = gitValue(cwd, "merge-base", base, head)
 	}
 	for _, ledger := range ledgers {
 		entries, _ := os.ReadDir(ledger)
@@ -157,7 +127,7 @@ func ExactReviews(ledgers []string, cwd, head, base string) ([]Review, string) {
 				miss = name + " has all reports. Run review finish."
 			case from == "":
 				miss = name + " has no base_sha"
-			case !fullSHA.MatchString(from) || value(cwd, "rev-parse", "--verify", "--quiet", from+"^{commit}") != from:
+			case !core.IsFullObjectID(from) || gitValue(cwd, "rev-parse", "--verify", "--quiet", from+"^{commit}") != from:
 				miss = fmt.Sprintf("%s: base_sha %s must be a full lowercase commit SHA", name, from)
 			case shortTeam(cwd, trigger, cmp.Or(base, from), head):
 				miss = name + " has too few reviewers for this change. Run review start --full."

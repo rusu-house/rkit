@@ -9,19 +9,10 @@ import (
 	"hash"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
 )
-
-func GitOutput(dir string, argv ...string) ([]byte, error) {
-	b, err := exec.Command("git", append([]string{"-C", dir}, argv...)...).Output()
-	if e, ok := err.(*exec.ExitError); ok {
-		return nil, fmt.Errorf("%s", strings.TrimSpace(string(e.Stderr)))
-	}
-	return b, err
-}
 
 // WorktreeFingerprint includes HEAD, the index, local edits and untracked files.
 func WorktreeFingerprint(cwd string) (string, error) {

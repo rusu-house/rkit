@@ -159,7 +159,7 @@ func (r reviewRun) awaiting(s object, header string) error {
 	if !r.execution() || r.trigger["native"] != true || r.trigger["external"] != true ||
 		s["state"] != "waiting" || w["external"] != true || w["private_review_copy"] != true || w["cwd"] != filepath.Join(r.dir, "checkout") ||
 		route["role"] != "reviewer" || route["write"] != false || w["kind"] != route["kind"] ||
-		header == "" || w["report_header"] != header || !fullSHA.MatchString(core.Str(w["head"])) {
+		header == "" || w["report_header"] != header || !core.IsFullObjectID(core.Str(w["head"])) {
 		return refuse("Not a pending native reviewer")
 	}
 	return nil
@@ -205,7 +205,7 @@ The next line must give your verdict (合格, 要修正 or 判定不能) and tar
 }
 
 func reviewPatch(ctx context.Context, tree, since, base, head string) string {
-	if !fullSHA.MatchString(since) || !fullSHA.MatchString(head) || base != "" && !fullSHA.MatchString(base) {
+	if !core.IsFullObjectID(since) || !core.IsFullObjectID(head) || base != "" && !core.IsFullObjectID(base) {
 		return ""
 	}
 	args := append([]string{"-C", tree}, changes(since, base, head)...)

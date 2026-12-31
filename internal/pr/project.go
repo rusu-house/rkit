@@ -7,8 +7,6 @@ import (
 	"regexp"
 	"rkit/internal/agent"
 	"rkit/internal/core"
-	"strings"
-
 	"rkit/internal/run"
 )
 
@@ -35,7 +33,7 @@ func currentProject() project {
 	remote := core.Git(path, "remote", "get-url", "origin")
 	p := project{root: path}
 	if match := githubRemote.FindStringSubmatch(remote); match != nil {
-		p.key = run.RepoKey(match[1], match[2])
+		p.key = run.RepoKey(match[1] + "/" + match[2])
 	}
 	if top != "" {
 		p.root = core.RealPath(top)
@@ -65,11 +63,8 @@ func (p project) sameRepo(dir, cwd string) bool {
 }
 
 func (p project) owns(dir, cwd string) bool {
-	if cwd != "" {
-		rel, err := filepath.Rel(p.root, core.RealPath(cwd))
-		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return true
-		}
+	if cwd != "" && core.Within(p.root, core.RealPath(cwd)) {
+		return true
 	}
 	return p.sameRepo(dir, cwd)
 }

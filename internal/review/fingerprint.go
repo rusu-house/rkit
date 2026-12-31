@@ -6,9 +6,6 @@ import (
 	"rkit/internal/core"
 )
 
-func git(dir string, argv ...string) ([]byte, error) { return core.GitOutput(dir, argv...) }
-func Fingerprint(root string) (string, error)        { return core.WorktreeFingerprint(root) }
-
 func fingerprint(argv []string) int {
 	topic, _ := ReviewCLI.Child("fingerprint")
 	a, err := topic.Parse(argv)
@@ -20,7 +17,7 @@ func fingerprint(argv []string) int {
 		fmt.Fprintln(os.Stderr, "Unexpected positional arguments")
 		return 1
 	}
-	sum, err := Fingerprint(a.Default("--cwd", "."))
+	sum, err := core.WorktreeFingerprint(a.Default("--cwd", "."))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Review failed:", err)
 		return 1

@@ -10,14 +10,14 @@ import (
 	"strings"
 )
 
-var commitID = regexp.MustCompile(`^[0-9a-fA-F]{4,64}$`)
+var commitPrefix = regexp.MustCompile(`^[0-9a-fA-F]{4,64}$`)
 
 func resolveFix(cwd, raw string) string {
-	if !commitID.MatchString(raw) {
+	if !commitPrefix.MatchString(raw) {
 		return ""
 	}
-	sha := value(cwd, "rev-parse", "--verify", "--quiet", "--end-of-options", raw+"^{commit}")
-	if fullSHA.MatchString(sha) && strings.HasPrefix(sha, strings.ToLower(raw)) {
+	sha := gitValue(cwd, "rev-parse", "--verify", "--quiet", "--end-of-options", raw+"^{commit}")
+	if core.IsFullObjectID(sha) && strings.HasPrefix(sha, strings.ToLower(raw)) {
 		return sha
 	}
 	return ""

@@ -25,7 +25,7 @@ func diffCommand(since, base, head string) string {
 // mergedBase returns the base commit that was merged in after since, if any.
 func (r reviewRun) mergedBase(since, head string) string {
 	cwd := core.Str(r.spec["cwd"])
-	merged := value(cwd, "merge-base", core.Str(r.trigger["base"]), head)
+	merged := gitValue(cwd, "merge-base", core.Str(r.trigger["base"]), head)
 	if merged == "" || ancestor(cwd, merged, since) {
 		return ""
 	}

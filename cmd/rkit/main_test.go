@@ -3,13 +3,13 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"rkit/internal/args"
-	"rkit/internal/review"
 	"rkit/internal/testkit"
 	"slices"
 	"strings"
@@ -122,9 +122,9 @@ func TestFingerprint(t *testing.T) {
 	check := func() string {
 		t.Helper()
 		got := invoke(t, dir, rkitBinary, "", "review", "fingerprint", "--cwd="+dir)
-		digest, err := review.Fingerprint(dir)
-		if err != nil || got.code != 0 || digest+"\n" != got.stdout || len(digest) != 64 {
-			t.Fatalf("native result %q %v, CLI %v", digest, err, got)
+		digest := strings.TrimSuffix(got.stdout, "\n")
+		if _, err := hex.DecodeString(digest); got.code != 0 || err != nil || len(digest) != 64 || got.stdout != digest+"\n" {
+			t.Fatalf("expected a single fingerprint, got %+v", got)
 		}
 		return digest
 	}

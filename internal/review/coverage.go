@@ -31,7 +31,7 @@ func (r reviewRun) saveCoverage(request object, head string) error {
 func (r reviewRun) branch() string { return core.Str(r.trigger["branch"]) }
 
 func (r reviewRun) tip() string {
-	return value(core.Str(r.spec["cwd"]), "rev-parse", "--verify", "--quiet", "refs/heads/"+r.branch()+"^{commit}")
+	return gitValue(core.Str(r.spec["cwd"]), "rev-parse", "--verify", "--quiet", "refs/heads/"+r.branch()+"^{commit}")
 }
 
 // For repeated attempts only the final request for a round can establish
@@ -116,7 +116,7 @@ func (r reviewRun) unchangedSince(done, head string) bool {
 	if !ancestor(cwd, done, head) {
 		return false
 	}
-	added, err := git(cwd, append(changes(done, r.mergedBase(done, head), head), plainDiff...)...)
+	added, err := core.GitOutput(cwd, append(changes(done, r.mergedBase(done, head), head), plainDiff...)...)
 	return err == nil && len(added) == 0
 }
 
@@ -127,7 +127,7 @@ const reviewLimit = 3
 func counted(root, cwd, branch, head string) (reviewRun, int) {
 	base := baseRef(cwd, "")
 	if base == "" {
-		base = value(cwd, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/main")
+		base = gitValue(cwd, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/main")
 	}
 	return countedFrom(root, cwd, branch, head, base)
 }

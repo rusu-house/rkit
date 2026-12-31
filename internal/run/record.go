@@ -348,6 +348,15 @@ func saveSettled(dir string, s object, actor string) error {
 	return event(dir, "watch.recovered", actor, object{"kind": stall["kind"], "since": stall["since"], "minutes": minutes, "state": s["state"], "revision": s["revision"]})
 }
 
-func RepoKey(owner, name string) string {
-	return owner + "-" + name + "-" + core.Digest(owner + "/" + name)[:8]
+// RepoKey keeps repositories such as a-b/c and a/b-c in distinct ledgers.
+func RepoKey(repo string) string {
+	return strings.ReplaceAll(repo, "/", "-") + "-" + core.Digest(repo)[:8]
+}
+
+// RepoDir locates the shared review and CI records for an owner/repo pair.
+func RepoDir(repo string) string {
+	if repo == "" {
+		return ""
+	}
+	return filepath.Join(core.StateRoot(), "runs", RepoKey(repo))
 }

@@ -130,7 +130,7 @@ func execBase(o args.Args) (base execJob, parallel int, err error) {
 	}
 	raw, err := copyGit(repo, "rev-parse", "--verify", "HEAD")
 	head := strings.TrimSpace(raw)
-	if err != nil || !commitID.MatchString(head) {
+	if err != nil || !core.IsFullObjectID(head) {
 		return base, 0, errors.New("A committed HEAD is required")
 	}
 	return execJob{repo: repo, head: head, route: variants[0], seconds: seconds, retryWrites: o.Has("--retry")}, parallel, nil
