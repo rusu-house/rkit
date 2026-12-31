@@ -44,7 +44,7 @@ func wait(argv []string) int {
 			then = "No workers found for this conversation. After a restart, use rkit worker wait DIR."
 		}
 		var session any
-		if id := origin.CallerSession(); id != "" {
+		if id := core.CallerSession(); id != "" {
 			session = id
 		}
 		return emit(object{"reason": "no-runs", "session": session, "then": then}, false)
@@ -74,7 +74,7 @@ func waitTargets(given []string) ([]string, []string, error) {
 		}
 	}
 	if len(given) == 0 {
-		id := origin.CallerSession()
+		id := core.CallerSession()
 		if id == "" {
 			return nil, nil, errors.New("Unknown conversation. Use rkit worker wait DIR.")
 		}

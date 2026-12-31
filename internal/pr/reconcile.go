@@ -66,7 +66,7 @@ func resend(dir string, s object) string {
 	if id := core.Str(core.At(s, "worker", "assignment_id")); id != "" {
 		args = append(args, "--expected-assignment", id)
 	}
-	_, err := callWorker(args...)
+	err := callWorker(args...)
 	if err == nil {
 		return "assignment resent"
 	}
@@ -132,7 +132,7 @@ func reconcileCI(dir string, s object, pane func() string) (string, error) {
 		case "MERGED", "CLOSED":
 			return stopWatching(dir, state, revision)
 		case "OPEN":
-			_, err = launchWorker(dir, num, pane(), revision)
+			err = launchWorker(dir, num, pane(), revision)
 		default:
 			return "PR state unknown; skipped", nil
 		}

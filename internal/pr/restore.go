@@ -13,7 +13,6 @@ import (
 	"rkit/internal/args"
 	"rkit/internal/core"
 	"rkit/internal/dispatch"
-	"rkit/internal/origin"
 	"rkit/internal/run"
 )
 
@@ -97,7 +96,7 @@ func (r *recovery) unfinished(root string) []active {
 	}
 	owner := r.session
 	if !r.startup {
-		owner = origin.CallerSession()
+		owner = core.CallerSession()
 	}
 	var rows []active
 	for _, repo := range r.directories(root) {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"rkit/internal/agent"
 	"rkit/internal/core"
@@ -56,7 +57,8 @@ func (q Question) invoke(argv []string, input string) ([]byte, error) {
 	cmd.WaitDelay = time.Second
 	cmd.Stdin = strings.NewReader(input)
 	private := []string{"HERDR_ENV", "RKIT_ADVISOR", "RKIT_RUN_DIR", "RKIT_ROLE", "RKIT_WORKER_ID", "RKIT_ASSIGNMENT_ID", "RKIT_ATTEMPT", "RKIT_LAYOUT", "RKIT_CALLER_SESSION", "RKIT_HOOK_AGENT", "RKIT_PROJECT_DIR"}
-	cmd.Env = append(core.EnvWithout(append(private, agent.SandboxKeys()...)...), "HERDR_ENV=0", "RKIT_ADVISOR=1")
+	private = append(private, agent.SandboxKeys()...)
+	cmd.Env = append(core.EnvWithout(os.Environ(), private...), "HERDR_ENV=0", "RKIT_ADVISOR=1")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

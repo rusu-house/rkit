@@ -81,7 +81,7 @@ func normalize(event object) error {
 	return nil
 }
 
-var required = []string{"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"}
+var requiredHookEvents = []string{"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"}
 
 func recordProbe(dir, eventName, exe string, event object) (string, error) {
 	if eventName == "PreToolUse" || eventName == "PostToolUse" {
@@ -94,7 +94,7 @@ func recordProbe(dir, eventName, exe string, event object) (string, error) {
 			return "", nil
 		}
 	}
-	if !slices.Contains(required, eventName) && !slices.Contains([]string{"PreCompact", "PostCompact", "PostToolUseFailure", "SessionEnd"}, eventName) {
+	if !slices.Contains(requiredHookEvents, eventName) && !slices.Contains([]string{"PreCompact", "PostCompact", "PostToolUseFailure", "SessionEnd"}, eventName) {
 		return "", nil
 	}
 	receipt, err := core.EncodeJSON(object{"session_id": event["session_id"], "executable": exe}, false)

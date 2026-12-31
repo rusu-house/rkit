@@ -26,17 +26,17 @@ func launchKind(kind string) string {
 	return agent.Lookup(kind).Herdr
 }
 
-var unavailable = errors.New("Cannot verify follow-up worker in Herdr")
+var errWorkerUnavailable = errors.New("Cannot verify follow-up worker in Herdr")
 
 func followupAgent(w object) (object, error) {
 	agent, err := get("agent", core.Str(w["name"]))
 	if err != nil || agent == nil {
-		return nil, unavailable
+		return nil, errWorkerUnavailable
 	}
 	terminal := recordedTerminal(w)
 	kind := launchKind(core.Str(w["kind"]))
 	if kind == "" {
-		return nil, unavailable
+		return nil, errWorkerUnavailable
 	}
 	a, hasAgent := agent["agent"]
 	k, hasKind := agent["kind"]
@@ -136,7 +136,7 @@ func wakeFollowup(dir, token string, pane bool) (object, error) {
 			return pending("Session wake-up unavailable. To notify via the pane, run wake-follow-up RUN_DIR --request-token " + token + " --pane-prompt"), nil
 		}
 		agent, err := followupAgent(w)
-		if errors.Is(err, unavailable) {
+		if errors.Is(err, errWorkerUnavailable) {
 			return pending(err.Error()), nil
 		}
 		if err != nil {

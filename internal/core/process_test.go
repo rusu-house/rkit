@@ -6,12 +6,21 @@ import (
 	"errors"
 	"io"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 )
+
+func TestEnvWithout(t *testing.T) {
+	env := []string{"ROLE=one", "WORKER_ROLE=two", "DATA=ROLE=three", "ROLE=", "ID=4", "EMPTY="}
+	want := []string{"WORKER_ROLE=two", "DATA=ROLE=three", "EMPTY="}
+	if got := EnvWithout(env, "ROLE", "ID"); !slices.Equal(got, want) {
+		t.Fatalf("filtered environment %q, want %q", got, want)
+	}
+}
 
 func TestKillTreeOnCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())

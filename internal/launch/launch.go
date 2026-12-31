@@ -266,7 +266,7 @@ func (l launcher) environment(local bool) ([]string, error) {
 		}
 	}
 	if term == nil {
-		env := core.EnvWithout(remove...)
+		env := core.EnvWithout(os.Environ(), remove...)
 		if local {
 			env = append(env, "RKIT_LAZY_TERMINAL=1")
 		}
@@ -276,7 +276,8 @@ func (l launcher) environment(local bool) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return append(core.EnvWithout(append(remove, "HERDR_PANE_ID", "HERDR_WORKSPACE_ID", "HERDR_TAB_ID")...),
+	remove = append(remove, "HERDR_PANE_ID", "HERDR_WORKSPACE_ID", "HERDR_TAB_ID")
+	return append(core.EnvWithout(os.Environ(), remove...),
 		"HERDR_PANE_ID="+core.Str(term["pane_id"]), "HERDR_WORKSPACE_ID="+core.Str(term["workspace_id"]),
 		"HERDR_TAB_ID="+core.Str(term["tab_id"]), "RKIT_LAUNCH_TERMINAL="+strings.TrimSpace(string(data))), nil
 }

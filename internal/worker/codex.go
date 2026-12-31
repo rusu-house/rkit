@@ -2,7 +2,6 @@ package worker
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -164,7 +163,7 @@ func writeProfile(home, base string, access []string) (string, error) {
 
 // ReviewTemp is the private temporary directory for a review checkout.
 func ReviewTemp(tree string) string {
-	return filepath.Join(os.TempDir(), "rkit-review-"+fmt.Sprintf("%x", sha256.Sum256([]byte(tree)))[:16])
+	return filepath.Join(os.TempDir(), "rkit-review-"+core.Digest(tree)[:16])
 }
 
 func (l launch) codexReview(args []string) ([]string, error) {

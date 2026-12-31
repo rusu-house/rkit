@@ -2,7 +2,6 @@ package worker
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -190,7 +189,7 @@ func (l launch) generate(path string) (object, error) {
 		hosts = names(cfg["package_hosts"], "index.crates.io", "static.crates.io", "proxy.golang.org", "sum.golang.org", "registry.npmjs.org", "pypi.org", "files.pythonhosted.org")
 	default:
 		cache = cacheDir("cache")
-		env["CARGO_TARGET_DIR"] = filepath.Join(cache, "cargo-target", fmt.Sprintf("%x", sha256.Sum256([]byte(tree)))[:16])
+		env["CARGO_TARGET_DIR"] = filepath.Join(cache, "cargo-target", core.Digest(tree)[:16])
 		guarded, err = readerRoots(l.roots)
 		if err != nil {
 			return nil, err

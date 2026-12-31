@@ -106,13 +106,13 @@ func (h *hook) route() error {
 func ledger(found []string) string {
 	return filepath.Join(run.RepoDir(found[1]+"/"+found[2]), "github-pr-"+found[3])
 }
-func (h *hook) pane() (string, bool) {
+func (h *hook) pane() string {
 	pane, err := origin.CoordinatorPane()
 	if err != nil {
 		h.add(err.Error())
-		return "", false
+		return ""
 	}
-	return pane, true
+	return pane
 }
 func (h *hook) open(found []string) (bool, error) {
 	url, num := found[0], found[3]
@@ -122,8 +122,8 @@ func (h *hook) open(found []string) (bool, error) {
 	}
 	dir := ledger(found)
 	root := cmp.Or(core.Git(h.cwd, "rev-parse", "--show-toplevel"), h.cwd)
-	pane, _ := h.pane()
-	routed := pane != "" && h.session != "" && origin.CallerSession() == h.session && (os.Getenv("HERDR_ENV") == "1" || origin.HasSessionBinding())
+	pane := h.pane()
+	routed := pane != "" && h.session != "" && core.CallerSession() == h.session && (os.Getenv("HERDR_ENV") == "1" || origin.HasSessionBinding())
 	trigger := object{"type": "github.pr.created", "session_origin": routed, "pr_url": url, "pr_number": n}
 	created, err := run.Init(dir, options{
 		"--run-id": {"github-pr-" + num}, "--kind": {"github-ci"}, "--cwd": {root},

@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"rkit/internal/args"
 	"rkit/internal/core"
-	"rkit/internal/origin"
 	"rkit/internal/run"
 )
 
@@ -17,7 +16,7 @@ func ForShip(cwd, branch, base, head, repo, context string, human object) (strin
 	if err := nativeCoordinator(); err != nil {
 		return "", err
 	}
-	q := request{diff: diff{cwd: cwd, branch: branch, base: "origin/main", fork: base, target: base, head: head}, root: run.RepoDir(repo), native: true, external: true, session: origin.CallerSession(), human: human}
+	q := request{diff: diff{cwd: cwd, branch: branch, base: "origin/main", fork: base, target: base, head: head}, root: run.RepoDir(repo), native: true, external: true, session: core.CallerSession(), human: human}
 	var err error
 	if context != "" {
 		if q.context, err = core.ReadText(context); err != nil {
@@ -100,7 +99,7 @@ func (q request) reusable(latest reviewRun) reviewRun {
 
 // asked reports whether this review had the same instructions and base.
 func (r reviewRun) asked(q request) bool {
-	return r.spec["cwd"] == q.cwd && r.trigger["base"] == q.base && r.trigger["native"] == true && r.trigger["context_sha256"] == q.contextHash()
+	return r.spec["cwd"] == q.cwd && r.trigger["base"] == q.base && r.trigger["native"] == true && r.trigger["context_sha256"] == core.Digest(q.context)
 }
 
 // advance collects missing reports, asks again about new commits and closes
@@ -198,7 +197,7 @@ func CheckShip(dir, cwd, branch, head string) error {
 
 // resume starts the slots that never ran, with the stored request.
 func (r reviewRun) resume(context string) error {
-	q := request{context: context, external: true, native: true, root: filepath.Dir(r.dir), session: origin.CallerSession(), human: core.Obj(r.trigger["human_review"])}
+	q := request{context: context, external: true, native: true, root: filepath.Dir(r.dir), session: core.CallerSession(), human: core.Obj(r.trigger["human_review"])}
 	q.cwd, q.branch = core.Str(r.spec["cwd"]), core.Str(r.trigger["branch"])
 	q.base, q.fork = core.Str(r.trigger["base"]), core.Str(r.trigger["base_sha"])
 	q.target, q.head = core.Str(r.trigger["target"]), core.Str(r.trigger["head"])

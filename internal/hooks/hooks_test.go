@@ -98,22 +98,31 @@ func TestProbeReceipts(t *testing.T) {
 		t.Fatal("recorded refused event")
 	}
 	core.Obj(event["tool_input"])["command"] = "printf RKIT_PROBE"
-	for _, name := range required {
+	for _, name := range []string{"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse"} {
 		if reason, err := recordProbe(dir, name, exe, event); reason != "" || err != nil {
 			t.Fatalf("%s %v", reason, err)
 		}
 	}
-	if _, err := verifyReceipts(dir, exe, true); err != nil {
+	if err := verifyReceipts(dir, exe, true); err == nil || !strings.Contains(err.Error(), "Stop") {
+		t.Fatalf("missing Stop event went unreported: %v", err)
+	}
+	if _, err := recordProbe(dir, "Stop", exe, event); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := verifyReceipts(dir, "/other", true); err == nil {
+	if err := verifyReceipts(dir, exe, false); err == nil || !strings.Contains(err.Error(), "CLI exit") {
+		t.Fatalf("ignored unsuccessful agent exit: %v", err)
+	}
+	if err := verifyReceipts(dir, exe, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyReceipts(dir, "/other", true); err == nil {
 		t.Fatal("accepted another executable")
 	}
 	event["session_id"] = "two"
 	if _, err := recordProbe(dir, "Stop", exe, event); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := verifyReceipts(dir, exe, true); err == nil {
+	if err := verifyReceipts(dir, exe, true); err == nil {
 		t.Fatal("accepted unrelated session")
 	}
 }

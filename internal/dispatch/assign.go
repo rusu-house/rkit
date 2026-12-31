@@ -89,12 +89,20 @@ func validateCI(kind any, role, dir, repo, target string, worktree bool) error {
 	return h.validateCI(dir, repo, target, worktree)
 }
 
-func saveRoute(dir string, route object) error {
-	p := filepath.Join(dir, "dispatch-routing.json")
-	if _, err := os.Stat(p); err == nil {
-		return nil
+// Validate the command before saving a route. A resumed assignment keeps
+// its original route even if the current settings have changed.
+func (r request) prepareWorker(repo string, route, w object) ([]string, int, error) {
+	argv, err := worker.WorkerArgs(route, r.dir, repo, w)
+	if err != nil {
+		return nil, 2, err
 	}
-	return core.AtomicJSON(p, route)
+	path := filepath.Join(r.dir, "dispatch-routing.json")
+	if _, err := os.Stat(path); err != nil {
+		if err := core.AtomicJSON(path, route); err != nil {
+			return nil, 1, err
+		}
+	}
+	return argv, 0, nil
 }
 
 func (r request) assign() (object, int, error) {
@@ -162,12 +170,9 @@ func (r request) assign() (object, int, error) {
 	if private {
 		w["private_review_copy"] = true
 	}
-	argv, err := worker.WorkerArgs(route, r.dir, repo, w)
+	argv, code, err := r.prepareWorker(repo, route, w)
 	if err != nil {
-		return nil, 2, err
-	}
-	if err := saveRoute(r.dir, route); err != nil {
-		return nil, 1, err
+		return nil, code, err
 	}
 	env, err := workerEnv(r.dir, w, attempt)
 	if err != nil {
@@ -240,7 +245,7 @@ func (r request) newWorker(route object, cwd string, attempt int64) object {
 	prefix := cmp.Or(r.Get("--name-prefix"), "wk_"+strings.ReplaceAll(r.role, "-", "_"))
 	name := fmt.Sprintf("%s_%s_a%d", prefix, core.Digest(r.dir)[:6], attempt)
 	w := object{"name": name, "pane_id": "", "role": r.role, "routing": route, "coordinator_pane": r.coordinator, "coordinator_session": nil, "herdr_session": core.Digest(os.Getenv("HERDR_SOCKET_PATH"))[:12], "dispatch_phase": "reserved", "assignment_id": assignment, "cwd": cwd}
-	if session := origin.CallerSession(); session != "" {
+	if session := core.CallerSession(); session != "" {
 		w["coordinator_session"] = session
 	}
 	for _, k := range []string{"kind", "model", "effort", "profile", "write", "brief", "hooks_required"} {
@@ -277,12 +282,9 @@ func (r request) resume(s, route object, repo, target string, present bool) (obj
 	if fresh["revision"] != s["revision"] || core.Truth(fresh["followup_request"]) {
 		return nil, 1, ErrRunChanged
 	}
-	argv, err := worker.WorkerArgs(route, r.dir, repo, w)
+	argv, code, err := r.prepareWorker(repo, route, w)
 	if err != nil {
-		return nil, 2, err
-	}
-	if err := saveRoute(r.dir, route); err != nil {
-		return nil, 1, err
+		return nil, code, err
 	}
 	since := core.Int(s["revision"], 0)
 	if present {

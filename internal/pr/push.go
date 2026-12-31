@@ -97,7 +97,7 @@ func (h *hook) push(p shell.Push) {
 }
 
 func (h *hook) rewatch(dir, num, head string, s object) {
-	pane, _ := h.pane()
+	pane := h.pane()
 	state := core.Str(s["state"])
 	if watching(state) {
 		if head != "" {

@@ -412,7 +412,7 @@ func preparePlugin(home, share, version string) (func() error, error) {
 	plugin := func(args ...string) *exec.Cmd {
 		cmd := exec.Command("claude", append([]string{"plugin"}, args...)...)
 		cmd.Dir = home
-		cmd.Env = append(core.EnvWithout("CLAUDE_CONFIG_DIR", "PWD"), "CLAUDE_CONFIG_DIR="+dir, "PWD="+home)
+		cmd.Env = append(core.EnvWithout(os.Environ(), "CLAUDE_CONFIG_DIR", "PWD"), "CLAUDE_CONFIG_DIR="+dir, "PWD="+home)
 		return cmd
 	}
 	list := func(message string, args ...string) ([]any, error) {

@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -12,6 +13,31 @@ import (
 	"rkit/internal/shell"
 	"rkit/internal/testkit"
 )
+
+func TestWorkerCommand(t *testing.T) {
+	exe := filepath.Join(t.TempDir(), "agent runner")
+	testkit.Command(t, exe, `#!/bin/sh
+[ "$1" = worker ] && [ "$3" = "run dir" ] || exit 9
+case "$2" in
+  start) echo '{"revision":9007199254740993}' ;;
+  busy) echo ignored; echo '  worker busy  ' >&2; exit 2 ;;
+  failed) echo '  dispatch failed  '; exit 1 ;;
+  broken) echo '{"revision":1} trailing' ;;
+esac
+`)
+	got, err := CallWorker(exe, "start", "run dir")
+	if err != nil || got["revision"] != json.Number("9007199254740993") {
+		t.Fatalf("worker result %v, error %v", got, err)
+	}
+	for action, want := range map[string]string{"busy": "worker busy", "failed": "dispatch failed"} {
+		if _, err := CallWorker(exe, action, "run dir"); err == nil || err.Error() != want {
+			t.Errorf("%s: got %v, want %q", action, err, want)
+		}
+	}
+	if _, err := CallWorker(exe, "broken", "run dir"); err == nil || !strings.HasPrefix(err.Error(), "rkit worker:") {
+		t.Errorf("expected a worker JSON error, got %v", err)
+	}
+}
 
 func TestMain(m *testing.M) {
 	// The recovery process keeps the environment its test prepared.
@@ -145,7 +171,7 @@ func TestResendFences(t *testing.T) {
 		t.Errorf("unfenced claim: %v", err)
 	}
 	guard.Close()
-	if _, _, err = Execute("resend", []string{dir, "--expected-assignment", "b"}); !errors.Is(err, wrongAssignment) {
+	if _, _, err = Execute("resend", []string{dir, "--expected-assignment", "b"}); !errors.Is(err, errWrongAssignment) {
 		t.Fatalf("identity: %v", err)
 	}
 	t.Setenv("TERMINAL", "replacement")
