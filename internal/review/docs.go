@@ -2,6 +2,7 @@ package review
 
 import (
 	"bytes"
+	"rkit/internal/core"
 	"strings"
 	"unicode/utf8"
 )
@@ -38,7 +39,7 @@ func DocumentsOnly(cwd, base, head string) bool {
 
 func textDiff(cwd, base, head string, allow func(string, bool) bool) bool {
 	span := base + "..." + head
-	raw, e := git(cwd, "diff", "--raw", "--no-abbrev", "-z", "--no-renames", "--no-ext-diff", "--ignore-submodules=none", span, "--")
+	raw, e := core.GitOutput(cwd, "diff", "--raw", "--no-abbrev", "-z", "--no-renames", "--no-ext-diff", "--ignore-submodules=none", span, "--")
 	if e != nil || len(raw) == 0 || raw[len(raw)-1] != 0 {
 		return false
 	}
@@ -73,7 +74,7 @@ func textDiff(cwd, base, head string, allow func(string, bool) bool) bool {
 		return false
 	}
 	for sha := range blobs {
-		data, e := git(cwd, "cat-file", "blob", sha)
+		data, e := core.GitOutput(cwd, "cat-file", "blob", sha)
 		if e != nil || !utf8.Valid(data) {
 			return false
 		}
@@ -83,11 +84,11 @@ func textDiff(cwd, base, head string, allow func(string, bool) bool) bool {
 			}
 		}
 	}
-	_, e = git(cwd, "diff", "--no-ext-diff", "--check", span, "--")
+	_, e = core.GitOutput(cwd, "diff", "--no-ext-diff", "--check", span, "--")
 	return e == nil
 }
 
 func hasBinary(cwd, base, head string) bool {
-	stats, err := git(cwd, "diff", "--numstat", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", base+"..."+head, "--")
+	stats, err := core.GitOutput(cwd, "diff", "--numstat", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", base+"..."+head, "--")
 	return err != nil || bytes.HasPrefix(stats, []byte("-\t")) || bytes.Contains(stats, []byte("\x00-\t"))
 }

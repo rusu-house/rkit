@@ -6,14 +6,12 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"regexp"
 	"rkit/internal/core"
 	"strings"
 	"time"
 )
 
-var commitID = regexp.MustCompile("^[0-9a-f]{40}([0-9a-f]{24})?$")
-var unknownCommit = errors.New("Cannot identify the commit to review")
+var errUnknownCommit = errors.New("Cannot identify the commit to review")
 
 // A reviewer gets its own index and objects. Neither host hooks nor global Git
 // configuration should run when materializing a worker's source tree.
@@ -40,8 +38,8 @@ func fetchReview(dir, source, head, base string) error {
 // Advance moves a clean private review copy to a new revision, preserving
 // tracked edits and refusing to overwrite ignored files.
 func Advance(source, dir, head string) (bool, error) {
-	if !commitID.MatchString(head) {
-		return false, unknownCommit
+	if !core.IsFullObjectID(head) {
+		return false, errUnknownCommit
 	}
 	if err := fetchReview(dir, source, head, ""); err != nil {
 		return false, err
@@ -57,8 +55,8 @@ func Advance(source, dir, head string) (bool, error) {
 // ReviewCheckout prepares an isolated checkout at the requested review commit.
 func ReviewCheckout(source, dir string, trigger object) error {
 	head, base := core.Str(trigger["head"]), core.Str(trigger["base_sha"])
-	if !commitID.MatchString(head) || !commitID.MatchString(base) {
-		return unknownCommit
+	if !core.IsFullObjectID(head) || !core.IsFullObjectID(base) {
+		return errUnknownCommit
 	}
 	if err := os.Mkdir(dir, 0777); err != nil {
 		return err

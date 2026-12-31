@@ -70,7 +70,7 @@ func preflight(path string, dry bool) (landing, error) {
 	if err != nil {
 		return l, err
 	}
-	l.ledger = review.Ledger(review.Repository(cwd, "origin", l.branch))
+	l.ledger = run.RepoDir(review.Repository(cwd, "origin", l.branch))
 	if l.ledger == "" {
 		return l, errors.New("Cannot identify the origin repository")
 	}

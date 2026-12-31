@@ -18,27 +18,19 @@ func TestShipBranchOnly(t *testing.T) {
 	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
 	root := t.TempDir()
 	remote := filepath.Join(root, "remote.git")
-	run := func(args ...string) string {
-		t.Helper()
-		out, err := gitText(root, args...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return out
-	}
-	run("init", "-q", "--template=", "-b", "feature")
-	run("init", "--bare", "--template=", remote)
-	run("config", "user.name", "test")
-	run("config", "user.email", "test@example.org")
-	run("commit", "--allow-empty", "-qm", "base")
-	run("remote", "add", "origin", remote)
-	run("config", "push.followTags", "true")
-	run("tag", "-a", "v0.0.1", "-m", "private")
-	s := shipment{landing: landing{cwd: root, head: run("rev-parse", "HEAD"), branch: "feature"}}
+	mustGit(t, root, "init", "-q", "--template=", "-b", "feature")
+	mustGit(t, root, "init", "--bare", "--template=", remote)
+	mustGit(t, root, "config", "user.name", "test")
+	mustGit(t, root, "config", "user.email", "test@example.org")
+	mustGit(t, root, "commit", "--allow-empty", "-qm", "base")
+	mustGit(t, root, "remote", "add", "origin", remote)
+	mustGit(t, root, "config", "push.followTags", "true")
+	mustGit(t, root, "tag", "-a", "v0.0.1", "-m", "private")
+	s := shipment{landing: landing{cwd: root, head: mustGit(t, root, "rev-parse", "HEAD"), branch: "feature"}}
 	if err := s.pushBranch(); err != nil {
 		t.Fatal(err)
 	}
-	if got := run("ls-remote", "--refs", "origin"); got != s.head+"\trefs/heads/feature" {
+	if got := mustGit(t, root, "ls-remote", "--refs", "origin"); got != s.head+"\trefs/heads/feature" {
 		t.Fatal(got)
 	}
 }
@@ -52,9 +44,7 @@ func TestShipLocksOneWorktree(t *testing.T) {
 		{"-c", "user.name=test", "-c", "user.email=test@example.org", "commit", "--allow-empty", "-qm", "base"},
 		{"worktree", "add", "-qb", "other", other},
 	} {
-		if _, err := gitText(root, args...); err != nil {
-			t.Fatal(err)
-		}
+		mustGit(t, root, args...)
 	}
 	first, err := lockWorktree(root)
 	if err != nil {
@@ -80,14 +70,6 @@ func TestShipRefusesMovedMain(t *testing.T) {
 	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
 	dir := t.TempDir()
 	remote, root := filepath.Join(dir, "remote.git"), filepath.Join(dir, "work")
-	run := func(args ...string) string {
-		t.Helper()
-		out, err := gitText(root, args...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return out
-	}
 	if err := os.Mkdir(root, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -95,27 +77,27 @@ func TestShipRefusesMovedMain(t *testing.T) {
 	t.Setenv("GIT_ALLOW_PROTOCOL", "file:ssh")
 	ssh := filepath.Join(dir, "ssh")
 	testkit.Command(t, ssh, "#!/bin/sh\nexec git upload-pack '"+remote+"'\n")
-	run("init", "-q", "--template=", "-b", "feature")
-	run("init", "-q", "--bare", "--template=", remote)
-	run("config", "user.name", "test")
-	run("config", "user.email", "test@example.org")
-	run("config", "core.sshCommand", "'"+ssh+"'")
-	run("commit", "--allow-empty", "-qm", "base")
-	base := run("rev-parse", "HEAD")
-	run("commit", "--allow-empty", "-qm", "merged by another run")
-	run("remote", "add", "origin", "git@github.com:example/project.git")
-	run("push", "-q", remote, "HEAD:refs/heads/main")
-	run("reset", "-q", "--hard", base)
-	run("commit", "--allow-empty", "-qm", "change")
-	run("update-ref", "refs/remotes/origin/main", base)
+	mustGit(t, root, "init", "-q", "--template=", "-b", "feature")
+	mustGit(t, root, "init", "-q", "--bare", "--template=", remote)
+	mustGit(t, root, "config", "user.name", "test")
+	mustGit(t, root, "config", "user.email", "test@example.org")
+	mustGit(t, root, "config", "core.sshCommand", "'"+ssh+"'")
+	mustGit(t, root, "commit", "--allow-empty", "-qm", "base")
+	base := mustGit(t, root, "rev-parse", "HEAD")
+	mustGit(t, root, "commit", "--allow-empty", "-qm", "merged by another run")
+	mustGit(t, root, "remote", "add", "origin", "git@github.com:example/project.git")
+	mustGit(t, root, "push", "-q", remote, "HEAD:refs/heads/main")
+	mustGit(t, root, "reset", "-q", "--hard", base)
+	mustGit(t, root, "commit", "--allow-empty", "-qm", "change")
+	mustGit(t, root, "update-ref", "refs/remotes/origin/main", base)
 
 	calls := filepath.Join(dir, "calls")
 	gh := "#!/bin/sh\necho \"$*\" >> '" + calls + "'\n"
 	testkit.Command(t, filepath.Join(dir, "gh"), gh)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	linked := filepath.Join(dir, "linked")
-	run("switch", "-qc", "other")
-	run("worktree", "add", "-q", linked, "feature")
+	mustGit(t, root, "switch", "-qc", "other")
+	mustGit(t, root, "worktree", "add", "-q", linked, "feature")
 	l, err := preflight(linked, false)
 	if err != nil {
 		t.Fatal(err)
@@ -129,7 +111,7 @@ func TestShipRefusesMovedMain(t *testing.T) {
 		t.Fatal("did not yield to another merge:", merged, err)
 	}
 	lock.Close()
-	run("config", "core.hooksPath", dir)
+	mustGit(t, root, "config", "core.hooksPath", dir)
 	hook := "#!/bin/sh\n[ \"$1\" != prepared ] || sleep 0.2\n"
 	testkit.Command(t, filepath.Join(dir, "reference-transaction"), hook)
 	fetched := make(chan error, 2)
@@ -224,14 +206,10 @@ func TestShipReviews(t *testing.T) {
 func TestSubjectOfSignedCommit(t *testing.T) {
 	root := t.TempDir()
 	for _, args := range [][]string{{"init", "-q", "--template="}, {"config", "user.name", "test"}, {"config", "user.email", "test@example.org"}} {
-		if _, err := gitText(root, args...); err != nil {
-			t.Fatal(err)
-		}
+		mustGit(t, root, args...)
 	}
 	testkit.SignCommits(t, root)
-	if _, err := gitText(root, "commit", "-q", "--allow-empty", "-m", "Fix the parser"); err != nil {
-		t.Fatal(err)
-	}
+	mustGit(t, root, "commit", "-q", "--allow-empty", "-m", "Fix the parser")
 	if got := core.Git(root, "log", "-1", "--format=%s"); got == "Fix the parser" {
 		t.Fatal("the fixture prints no signature")
 	}

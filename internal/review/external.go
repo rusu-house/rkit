@@ -71,16 +71,16 @@ func (r reviewRun) acceptReport(w object, text string) error {
 	}
 	report := parseReport(body, core.Str(w["kind"]), len(rounds(r.dir))+1)
 	head := core.Str(w["head"])
-	if report.Verdict == "" || len(report.Target) < 7 || !strings.HasPrefix(head, report.Target) || !fullSHA.MatchString(head) {
+	if report.Verdict == "" || len(report.Target) < 7 || !strings.HasPrefix(head, report.Target) || !core.IsFullObjectID(head) {
 		return refuse("Include a verdict and the target commit, e.g. 判定: 合格 — 対象 %s", core.Clip(head, 12))
 	}
 	if report.Verdict == "要修正" && !r.actionable(report) {
 		return refuse("Include the findings in the requested format before importing a change request")
 	}
-	if value(core.Str(w["cwd"]), "rev-parse", "HEAD") != head {
+	if gitValue(core.Str(w["cwd"]), "rev-parse", "HEAD") != head {
 		return refuse("External checkout HEAD differs from the review request")
 	}
-	if edits, err := git(core.Str(w["cwd"]), "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=none"); err != nil || len(edits) > 0 {
+	if edits, err := core.GitOutput(core.Str(w["cwd"]), "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=none"); err != nil || len(edits) > 0 {
 		return refuse("Review checkout has tracked edits or cannot be verified")
 	}
 	return core.AtomicText(filepath.Join(r.dir, "report.md"), []byte("# "+header+"\n\n"+body+"\n"))

@@ -9,6 +9,7 @@ import (
 	"rkit/internal/args"
 	"rkit/internal/core"
 	"rkit/internal/origin"
+	"rkit/internal/run"
 	"strings"
 	"time"
 )
@@ -20,23 +21,23 @@ func diffRange(a args.Args, detached bool) (d diff, err error) {
 	if _, e := os.Stat(path); e != nil {
 		return d, refuse("Review path not found: %s", path)
 	}
-	root, e := git(path, "rev-parse", "--show-toplevel")
+	root, e := core.GitOutput(path, "rev-parse", "--show-toplevel")
 	if e != nil {
 		return d, refuse("Cannot review %s outside a Git worktree: %s", path, e)
 	}
 	d.cwd = strings.TrimSpace(string(root))
-	d.branch = value(d.cwd, "branch", "--show-current")
+	d.branch = gitValue(d.cwd, "branch", "--show-current")
 	if d.branch == "" && !detached {
 		return d, refuse("Detached HEAD. Check out a branch to start review.")
 	}
-	d.head = value(d.cwd, "rev-parse", "HEAD")
+	d.head = gitValue(d.cwd, "rev-parse", "HEAD")
 	d.base = a.Get("--base")
 	if d.base == "" {
 		d.base = baseRef(d.cwd, "")
 	}
-	d.target = value(d.cwd, "rev-parse", "--verify", "--end-of-options", d.base+"^{commit}")
+	d.target = gitValue(d.cwd, "rev-parse", "--verify", "--end-of-options", d.base+"^{commit}")
 	if d.base != "" && d.target != "" {
-		d.fork = value(d.cwd, "merge-base", d.target, d.head)
+		d.fork = gitValue(d.cwd, "merge-base", d.target, d.head)
 	}
 	if d.fork == "" {
 		base := d.base
@@ -46,7 +47,7 @@ func diffRange(a args.Args, detached bool) (d diff, err error) {
 		return d, refuse("No common ancestor between base (%s) and HEAD. Specify --base.", base)
 	}
 	// HEAD~2 would name another commit in the next round.
-	if value(d.cwd, "rev-parse", "--symbolic-full-name", d.base) == "" {
+	if gitValue(d.cwd, "rev-parse", "--symbolic-full-name", d.base) == "" {
 		d.base = d.target
 	}
 	if d.fork == d.head {
@@ -110,7 +111,7 @@ func start(a args.Args) error {
 		core.PrintJSON(object{"review": "self-check", "base_sha": req.fork, "head": req.head, "human_review": req.human, "target": req.target, "message": "Docs-only diff passed. Check the text."}, false)
 		return nil
 	}
-	req.root = Ledger(Repository(req.cwd, "", req.branch))
+	req.root = run.RepoDir(Repository(req.cwd, "", req.branch))
 	if req.root == "" {
 		return refuse("Cannot start review without a GitHub remote")
 	}

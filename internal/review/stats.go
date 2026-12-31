@@ -17,10 +17,10 @@ func stats(a args.Args) error {
 		return refuse("--since requires a UTC date in YYYY-MM-DD format, got %q", since)
 	}
 	cwd := core.RealPath(a.Default("--cwd", "."))
-	if root := value(cwd, "rev-parse", "--show-toplevel"); root != "" {
+	if root := gitValue(cwd, "rev-parse", "--show-toplevel"); root != "" {
 		cwd = root
 	}
-	root := Ledger(Repository(cwd, "", value(cwd, "branch", "--show-current")))
+	root := run.RepoDir(Repository(cwd, "", gitValue(cwd, "branch", "--show-current")))
 	if root == "" {
 		return refuse("No GitHub remote found")
 	}
@@ -148,7 +148,7 @@ func (t *teamStats) add(l *ledger) {
 		seat.Cost.add(usage["native_cost_usd"])
 	}
 	head := core.Str(l.Head)
-	if !fullSHA.MatchString(head) {
+	if !core.IsFullObjectID(head) {
 		return
 	}
 	sites := map[string]map[string]bool{}

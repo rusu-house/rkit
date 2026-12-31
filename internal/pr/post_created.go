@@ -104,7 +104,7 @@ func (h *hook) route() error {
 	return nil
 }
 func ledger(found []string) string {
-	return filepath.Join(core.StateRoot(), "runs", run.RepoKey(found[1], found[2]), "github-pr-"+found[3])
+	return filepath.Join(run.RepoDir(found[1]+"/"+found[2]), "github-pr-"+found[3])
 }
 func (h *hook) pane() (string, bool) {
 	pane, err := origin.CoordinatorPane()

@@ -139,7 +139,7 @@ func TestChangesOmitSignatures(t *testing.T) {
 	root := t.TempDir()
 	run := func(args ...string) string {
 		t.Helper()
-		out, err := git(root, append([]string{"-c", "user.name=test", "-c", "user.email=test@example.org"}, args...)...)
+		out, err := core.GitOutput(root, append([]string{"-c", "user.name=test", "-c", "user.email=test@example.org"}, args...)...)
 		if err != nil {
 			t.Fatal(err)
 		}

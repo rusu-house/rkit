@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"rkit/internal/core"
 	"strconv"
 	"strings"
 	"unicode"
@@ -24,7 +25,7 @@ type policy map[string][]string
 // rules it is reviewed under.
 func targetFile(cwd, target, path string) (data []byte, found bool, err error) {
 	bad := fmt.Errorf("Cannot read %s on the target branch", path)
-	entry, err := git(cwd, "ls-tree", "-z", target, "--", path)
+	entry, err := core.GitOutput(cwd, "ls-tree", "-z", target, "--", path)
 	if err != nil {
 		return nil, false, bad
 	}
@@ -34,7 +35,7 @@ func targetFile(cwd, target, path string) (data []byte, found bool, err error) {
 	if !bytes.HasPrefix(entry, []byte("100644 blob ")) {
 		return nil, false, bad
 	}
-	if data, err = git(cwd, "cat-file", "blob", target+":"+path); err != nil {
+	if data, err = core.GitOutput(cwd, "cat-file", "blob", target+":"+path); err != nil {
 		return nil, false, bad
 	}
 	return data, true, nil
