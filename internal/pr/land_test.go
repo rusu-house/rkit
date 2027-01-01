@@ -29,7 +29,6 @@ func TestCheckEnv(t *testing.T) {
 func TestSandboxSecrets(t *testing.T) {
 	w := workspace{tree: "/work/tree", tmp: "/work/tmp"}
 	settings := w.settings()
-	deny := core.At(settings, "filesystem", "denyRead").([]string)
 	want := strings.Fields(`
 		~/.ssh/** ~/Library/Keychains/** ~/.aws/** ~/.gnupg/** ~/.kube/** ~/.azure/**
 		~/.config/gcloud/** ~/.config/gh/** ~/.docker/config.json ~/.npmrc ~/.pypirc
@@ -41,11 +40,14 @@ func TestSandboxSecrets(t *testing.T) {
 		~/.claude/file-history/** ~/.claude/backups/** ~/.claude/sessions/** ~/.claude/daemon/**
 		~/.claude/jobs/** ~/.claude/debug/** /**/.env /**/.env.* /**/.envrc ~/.npm/_logs
 	`)
-	if !slices.Equal(deny, want) {
-		t.Errorf("denyRead: %q", deny)
-	}
-	if paths := core.At(settings, "filesystem", "allowWrite").([]string); !slices.Equal(paths, []string{w.tree, w.tmp}) {
-		t.Errorf("allowWrite: %q", paths)
+	for key, paths := range map[string][]string{
+		"denyRead":   want,
+		"allowWrite": {w.tree, w.tmp},
+	} {
+		actual := core.At(settings, "filesystem", key)
+		if core.Compact(actual) != core.Compact(paths) {
+			t.Errorf("%s: %v, want %v", key, actual, paths)
+		}
 	}
 }
 

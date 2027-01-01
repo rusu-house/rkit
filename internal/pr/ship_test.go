@@ -201,25 +201,43 @@ func TestShipReviews(t *testing.T) {
 	}
 	reject := row("User", "abc", "CHANGES_REQUESTED")
 	accept := row("User", "abc", "APPROVED")
-	for i, tc := range []struct {
+	fakeUser := row("User", "abc", "APPROVED")
+	core.Obj(fakeUser["author"])["login"] = "helper[bot]"
+	for _, tc := range []struct {
+		name        string
 		human, want bool
 		rows        []any
 	}{
-		{false, false, []any{reject}},
-		{false, false, []any{reject, object{"state": "COMMENTED"}}},
-		{true, false, []any{row("User", "old", "APPROVED")}},
-		{true, false, []any{row("Bot", "abc", "APPROVED")}},
-		{true, true, []any{accept}},
-		{true, true, []any{reject, accept}},
-		{true, false, []any{accept, reject}},
+		{"change requested", false, false, []any{reject}},
+		{"comment after rejection", false, false, []any{reject, object{"state": "COMMENTED"}}},
+		{"old commit", true, false, []any{row("User", "old", "APPROVED")}},
+		{"bot account", true, false, []any{row("Bot", "abc", "APPROVED")}},
+		{"bot login", true, false, []any{fakeUser}},
+		{"current approval", true, true, []any{accept}},
+		{"approval after rejection", true, true, []any{reject, accept}},
+		{"rejection after approval", true, false, []any{accept, reject}},
 	} {
-		s.human = tc.human
-		pr["reviews"] = tc.rows
-		got, err := s.ready(pr, []object{{"name": "build", "workflow": "ci", "bucket": "pass"}}, false)
-		if got != tc.want {
-			t.Fatalf("case %d: got %v, %v", i, got, err)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			raw := openPull()
+			core.Obj(raw["reviews"])["nodes"] = tc.rows
+			candidate := s
+			candidate.human = tc.human
+			got, err := candidate.ready(readPull(t, raw), []object{{"name": "build", "workflow": "ci", "bucket": "pass"}}, false)
+			if got != tc.want {
+				t.Fatalf("got %v, %v", got, err)
+			}
+		})
 	}
+	t.Run("approval from the author", func(t *testing.T) {
+		raw := openPull()
+		raw["author"] = object{"login": "READER"}
+		core.Obj(raw["reviews"])["nodes"] = []any{accept}
+		candidate := s
+		candidate.human = true
+		if ok, err := candidate.ready(readPull(t, raw), nil, true); ok || err == nil || !strings.Contains(err.Error(), "human approval") {
+			t.Fatalf("self-approval: %v, %v", ok, err)
+		}
+	})
 }
 
 func TestSubjectOfSignedCommit(t *testing.T) {

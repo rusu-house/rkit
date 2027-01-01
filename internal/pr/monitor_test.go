@@ -77,7 +77,7 @@ func TestPushTarget(t *testing.T) {
 func TestSessionOwnership(t *testing.T) {
 	root := core.RealPath(t.TempDir())
 	p := project{root: root, common: "common", key: "origin", cache: map[string]string{root: "common", root + "-elsewhere": "other"}}
-	recover := recovery{now: time.Now(), startup: true, session: "mine", project: func() project { return p }}
+	startup := recovery{now: time.Now(), startup: true, session: "mine", project: func() project { return p }}
 	for _, tc := range []struct {
 		ledger, owner, cwd string
 		visible            bool
@@ -96,7 +96,7 @@ func TestSessionOwnership(t *testing.T) {
 		if err := core.AtomicJSON(filepath.Join(dir, "status.json"), object{"state": "blocked"}); err != nil {
 			t.Fatal(err)
 		}
-		row, err := recover.gather(dir)
+		row, err := startup.gather(dir)
 		if err != nil || (row != nil) != tc.visible {
 			t.Errorf("%+v: row=%v err=%v", tc, row, err)
 		}
@@ -138,7 +138,7 @@ func TestMonitorAcknowledgesAfterDelivery(t *testing.T) {
 	}
 	w.native = true
 	row := object{"id": "thread", "last_comment_id": "comment", "unreplied": true}
-	pr := object{"state": "OPEN", "head": "head", "threads": []object{row}}
+	pr := &pullSnapshot{state: "OPEN", head: "head", threads: []object{row}}
 	event, err := w.poll(pr, nil, 100, 200)
 	if err != nil || event["event"] != "unreplied-threads" {
 		t.Fatalf("%v: %v", event, err)
@@ -147,18 +147,18 @@ func TestMonitorAcknowledgesAfterDelivery(t *testing.T) {
 		t.Fatalf("watch options lost precision: %v", event)
 	}
 	before, err := newWatcher(p, opts)
-	if err != nil || len(summarizeThreads(pr, before.state.Reported).fresh) != 1 {
+	if err != nil || len(summarizeThreads(pr.threads, before.state.Reported).fresh) != 1 {
 		t.Fatalf("premature acknowledgement: %v", err)
 	}
 	if err := w.save(); err != nil {
 		t.Fatal(err)
 	}
 	after, err := newWatcher(p, opts)
-	if err != nil || len(summarizeThreads(pr, after.state.Reported).fresh) != 0 {
+	if err != nil || len(summarizeThreads(pr.threads, after.state.Reported).fresh) != 0 {
 		t.Fatalf("duplicate notification: %v", err)
 	}
 	row["last_comment_id"] = "reply"
-	if len(summarizeThreads(pr, after.state.Reported).fresh) != 1 {
+	if len(summarizeThreads(pr.threads, after.state.Reported).fresh) != 1 {
 		t.Fatal("new comment not detected")
 	}
 }

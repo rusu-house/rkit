@@ -27,7 +27,7 @@ func summarize(checks []object) object {
 	}
 	return object{"total": len(checks), "pass": pass, "skipped": skipped, "neutral": neutral, "fail": len(failed), "pending": len(pending), "failed": failed, "pending_names": pending}
 }
-func reviewStatus(bot []object, pr object, grace float64) object {
+func reviewStatus(bot []object, pr *pullSnapshot, grace float64) object {
 	active, settled := false, true
 	var names []any
 	for _, c := range bot {
@@ -38,9 +38,9 @@ func reviewStatus(bot []object, pr object, grace float64) object {
 	if active {
 		return object{"source": "check", "settled": settled, "checks": names}
 	}
-	for _, entry := range core.Array(pr["reviews"]) {
+	for _, entry := range pr.reviews {
 		review := core.Obj(entry)
-		if login(core.At(review, "author", "login")) != devin || core.At(review, "commit", "oid") != pr["head"] {
+		if login(core.At(review, "author", "login")) != devin || core.At(review, "commit", "oid") != pr.head {
 			continue
 		}
 		switch review["state"] {

@@ -169,8 +169,8 @@ func (w *watcher) observe() (object, error) {
 		started := now()
 		pr, err := w.reviews()
 		var checks []object
-		if err == nil && pr["state"] == "OPEN" {
-			checks, err = w.checks(core.Str(pr["head"]))
+		if err == nil && pr.state == "OPEN" {
+			checks, err = w.checks(pr.head)
 		}
 		if err != nil {
 			consecutive++
@@ -199,13 +199,13 @@ func reviewBot(check object) bool {
 	return strings.EqualFold(strings.TrimSpace(core.Str(check["name"])), "devin review")
 }
 
-func (w *watcher) poll(pr object, checks []object, now, deadline float64) (object, error) {
-	if pr["head"] != w.state.Head {
-		w.state = state{Head: pr["head"], FirstSeen: now, Reported: w.state.Reported, Signature: [][3]string{}}
+func (w *watcher) poll(pr *pullSnapshot, checks []object, now, deadline float64) (object, error) {
+	if pr.head != w.state.Head {
+		w.state = state{Head: pr.head, FirstSeen: now, Reported: w.state.Reported, Signature: [][3]string{}}
 		w.mergeWaits = 0
 	}
-	if pr["state"] != "OPEN" {
-		return w.event("pr-closed", 14, fmt.Sprintf("the PR is %s; nothing left to watch", pr["state"]), object{"mergeable": pr["mergeable"]})
+	if pr.state != "OPEN" {
+		return w.event("pr-closed", 14, fmt.Sprintf("the PR is %s; nothing left to watch", pr.state), object{"mergeable": pr.mergeable})
 	}
 	var ci, bot, failed []object
 	for _, check := range checks {
@@ -218,11 +218,11 @@ func (w *watcher) poll(pr object, checks []object, now, deadline float64) (objec
 			failed = append(failed, check)
 		}
 	}
-	threads := summarizeThreads(pr, w.state.Reported)
+	threads := summarizeThreads(pr.threads, w.state.Reported)
 	summary := summarize(ci)
 	detail := object{
-		"base_sha": pr["base"], "viewer": pr["viewer"], "checks": summary,
-		"unreplied_threads": threads.unread, "replied_unresolved_threads": threads.unresolved, "mergeable": pr["mergeable"],
+		"base_sha": pr.base, "viewer": pr.viewer, "checks": summary,
+		"unreplied_threads": threads.unread, "replied_unresolved_threads": threads.unresolved, "mergeable": pr.mergeable,
 	}
 	w.state.Observed = w.state.Observed || len(ci) > 0
 	if len(failed) > 0 || len(threads.fresh) > 0 {
@@ -236,15 +236,16 @@ func (w *watcher) poll(pr object, checks []object, now, deadline float64) (objec
 	detail["review_bot"] = review
 	detail["stable_polls_observed"] = w.state.Stable
 	detail["stable_seconds_observed"] = int64(stableFor)
-	for _, key := range []string{"merge_state", "review_decision", "review_requests"} {
-		detail[key] = pr[key]
-	}
+	detail["merge_state"] = pr.mergeState
+	detail["review_decision"] = pr.decision
+	detail["review_requests"] = pr.requests
 	if (terminal && stable || absent) && review["settled"] == true {
 		return w.conclude(detail, threads, absent, now < deadline)
 	}
-	if w.dir != "" && !w.state.Observed && pr["can_probe"] == true && len(threads.unread) == 0 && len(threads.unresolved) == 0 && core.Str(pr["base"]) != w.state.Probed {
-		w.state.Probed = core.Str(pr["base"])
-		if tree := w.manualTree(pr); tree != "" {
+	base := core.Str(pr.base)
+	if w.dir != "" && !w.state.Observed && pr.canProbe && len(threads.unread) == 0 && len(threads.unresolved) == 0 && base != w.state.Probed {
+		w.state.Probed = base
+		if tree := w.manualTree(base, pr.head); tree != "" {
 			detail["manual_pr_workflows_tree"] = tree
 			return w.event("local-verification", 15, "No automatic PR workflow is configured. Verify locally now; continue watching for external checks and reviews.", detail)
 		}
@@ -264,7 +265,7 @@ func (w *watcher) news(detail object, fresh [][2]any, failed []object) (object, 
 		core.Obj(detail["checks"])["failed"] = summarize(failed)["failed"]
 		return w.event("ci-failed", 10, fmt.Sprintf("%d check(s) failed", len(failed)), detail)
 	}
-	keys := append(w.state.Reported, fresh...)
+	keys := slices.Concat(w.state.Reported, fresh)
 	slices.SortFunc(keys, func(a, b [2]any) int { return strings.Compare(core.Compact(a), core.Compact(b)) })
 	w.state.Reported = slices.CompactFunc(keys, func(a, b [2]any) bool { return core.Compact(a) == core.Compact(b) })
 	return w.event("unreplied-threads", 11, fmt.Sprintf("%d new unreplied review thread(s); triage before completing", len(fresh)), detail)

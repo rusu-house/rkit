@@ -118,13 +118,13 @@ func pullRequest(argv []string) (int, error) {
 			return 3, err
 		}
 		rows := []object{}
-		for _, thread := range pr["threads"].([]object) {
+		for _, thread := range pr.threads {
 			if opts.Has("--unreplied") && thread["unreplied"] != true || !opts.Has("--all") && thread["is_resolved"] == true {
 				continue
 			}
 			rows = append(rows, thread)
 		}
-		core.PrintJSON(object{"pr_url": p.url, "viewer": pr["viewer"], "pr_author": pr["author"], "head_sha": pr["head"], "state": pr["state"], "threads": rows}, true)
+		core.PrintJSON(object{"pr_url": p.url, "viewer": pr.viewer, "pr_author": pr.author, "head_sha": pr.head, "state": pr.state, "threads": rows}, true)
 		return 0, nil
 	}
 	w, err := newWatcher(p, opts)

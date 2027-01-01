@@ -57,7 +57,7 @@ func TestReadReviewPages(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		d := summarizeThreads(pr, nil)
+		d := summarizeThreads(pr.threads, nil)
 		if len(d.unresolved) != 1 || d.unresolved[0] != "t1" || len(d.fresh) != 1 || d.fresh[0] != [2]any{"t2", "c2"} {
 			t.Fatalf("replies across pages: %+v", d)
 		}
@@ -127,6 +127,31 @@ func TestReadCheckPages(t *testing.T) {
 	}
 }
 
+func TestChecksKeepSeparateJobs(t *testing.T) {
+	build := func(event, app, verdict string) object {
+		return object{
+			"__typename": "CheckRun", "name": "test", "status": "COMPLETED", "conclusion": verdict, "startedAt": "03",
+			"checkSuite": object{"app": object{"id": app}, "workflowRun": object{"workflow": object{"name": "ci"}, "event": event}},
+		}
+	}
+	rows := []any{
+		build("push", "A", "SUCCESS"),
+		build("pull_request", "B", "SKIPPED"),
+		build("pull_request", "A", "FAILURE"),
+		object{"__typename": "StatusContext", "context": "test", "state": "PENDING", "createdAt": "01"},
+	}
+	servePages(t, object{"object": object{"oid": "head", "statusCheckRollup": object{"contexts": connection(rows, "")}}}, nil)
+	checks, err := (pull{}).checks("head")
+	if err != nil || len(checks) != 4 {
+		t.Fatalf("distinct checks combined: %v, %v", checks, err)
+	}
+	for i, want := range []string{"fail", "skipping", "pass", "pending"} {
+		if checks[i]["bucket"] != want {
+			t.Fatalf("check %d: got %v, want %s", i, checks[i], want)
+		}
+	}
+}
+
 func openPull() object {
 	return object{
 		"state": "OPEN", "headRefName": "feature", "headRefOid": "abc",
@@ -138,7 +163,7 @@ func openPull() object {
 	}
 }
 
-func readPull(t *testing.T, raw object) object {
+func readPull(t *testing.T, raw object) *pullSnapshot {
 	t.Helper()
 	servePages(t, object{"pullRequest": raw}, nil)
 	pr, err := (pull{number: "3"}).reviews()
