@@ -26,12 +26,9 @@ func WithoutProse(command string) string {
 		if m == nil {
 			continue
 		}
+		doc := document{m[2] + m[3], m[1] == "-"}
 		for i++; i < len(lines); i++ {
-			line := lines[i]
-			if m[1] == "-" {
-				line = strings.TrimLeft(line, "\t")
-			}
-			if line == m[2]+m[3] {
+			if doc.ends(lines[i]) {
 				break
 			}
 		}

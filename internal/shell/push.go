@@ -24,12 +24,6 @@ func (p Push) Tree(cwd string) string {
 	return filepath.Join(cwd, dir)
 }
 
-func PushOf(args []string) Push {
-	var p Push
-	p.parse(args)
-	return p
-}
-
 var gitValued = strings.Fields("-C -c --git-dir --work-tree --namespace --exec-path --attr-source --super-prefix --config-env")
 
 // GitCommand consumes global options in order and returns the subcommand
@@ -78,11 +72,15 @@ func ReadPush(command string) *Push {
 		if len(args) == 0 || args[0] != "push" {
 			continue
 		}
-		if found != nil || strings.ContainsAny(tree, "$`*?") || strings.HasPrefix(tree, "~") && tree != "~" && !strings.HasPrefix(tree, "~/") {
+		if found != nil || strings.ContainsAny(tree, "$`*?") {
 			return nil
 		}
-		found = &Push{Chdir: tree}
-		found.parse(args[1:])
+		if strings.HasPrefix(tree, "~") && tree != "~" && !strings.HasPrefix(tree, "~/") {
+			return nil
+		}
+		push := PushOf(args[1:])
+		push.Chdir = tree
+		found = &push
 	}
 	return found
 }
@@ -126,7 +124,9 @@ func pushOption(word string) (string, bool) {
 	return candidate, enabled
 }
 
-func (p *Push) parse(words []string) {
+// PushOf reads the words after git push. ReadPush also tracks changes of directory.
+func PushOf(words []string) Push {
+	var p Push
 	mirror := false
 	for len(words) > 0 {
 		w := words[0]
@@ -166,12 +166,15 @@ func (p *Push) parse(words []string) {
 		}
 	}
 	p.Bulk = p.Bulk || mirror
-	for i, s := range p.Operands {
-		if i > 0 {
-			p.Force = p.Force || strings.HasPrefix(s, "+")
-			p.Bulk = p.Bulk || s == ":" || s == "+:"
+	// The first operand is the remote. Only later operands are refspecs.
+	for i, ref := range p.Operands {
+		if i == 0 {
+			continue
 		}
+		p.Force = p.Force || strings.HasPrefix(ref, "+")
+		p.Bulk = p.Bulk || ref == ":" || ref == "+:"
 	}
+	return p
 }
 
 // -o takes the rest of the group as its value, or consumes the next word.

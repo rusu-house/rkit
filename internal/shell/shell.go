@@ -18,6 +18,19 @@ type token struct {
 	op   bool
 }
 
+// A line continuation contributes no bytes and does not start a word.
+// Double quotes remove a backslash only before a few special characters.
+func writeEscape(word *strings.Builder, next byte, doubleQuoted bool) bool {
+	if next == '\n' {
+		return false
+	}
+	if doubleQuoted && strings.IndexByte("\\\"`$", next) < 0 {
+		word.WriteByte('\\')
+	}
+	word.WriteByte(next)
+	return true
+}
+
 func lex(cmd string, operators string) ([]token, bool) {
 	var out []token
 	var word strings.Builder
@@ -38,15 +51,9 @@ func lex(cmd string, operators string) ([]token, bool) {
 			if i == len(cmd) {
 				return nil, false
 			}
-			next := cmd[i]
-			if next == '\n' {
-				continue
+			if writeEscape(&word, cmd[i], quote == '"') {
+				started = true
 			}
-			if quote == '"' && !strings.ContainsRune("\\\"`$", rune(next)) {
-				word.WriteByte(c)
-			}
-			word.WriteByte(next)
-			started = true
 		case c == '\'' || c == '"':
 			switch quote {
 			case 0:

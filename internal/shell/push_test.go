@@ -37,7 +37,7 @@ func TestReadPush(t *testing.T) {
 		"cd /repo && git --no-pager push":                               "/repo",
 	} {
 		if p := ReadPush(command); p == nil || p.Tree("/work") != dir {
-			t.Errorf("%q: %+v", command, p)
+			t.Errorf("ReadPush(%q) = %+v, want tree %q", command, p, dir)
 		}
 	}
 }
