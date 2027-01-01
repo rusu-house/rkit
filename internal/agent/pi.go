@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -15,27 +16,20 @@ func PiHome(home string) string {
 }
 
 func init() {
-	register(CLI{ID: Pi, Program: Pi, Herdr: Pi, Title: "Pi", Resume: "--session", Launch: piArgs, SupportsEffortOff: true,
+	register(CLI{ID: Pi, Program: Pi, Herdr: Pi, Title: "Pi", Resume: "--session", options: piOptions, SupportsEffortOff: true,
 		Learnings: func(home string) string { return filepath.Join(PiHome(home), "rkit/learnings") },
 	})
 }
 
-func piArgs(l Launch) []string {
-	args := modelArgs(l.Model)
-	explicit := l.HasFlag("--thinking")
-	for _, a := range l.Args {
-		if a == "--" {
-			break
-		}
-		explicit = explicit || strings.HasPrefix(a, "--thinking=")
-	}
+func piOptions(l Launch) []string {
+	args := l.modelArgs()
+	explicit := slices.ContainsFunc(l.flags(), func(arg string) bool {
+		return arg == "--thinking" || strings.HasPrefix(arg, "--thinking=")
+	})
 	if l.Effort != "" && !explicit {
 		args = append(args, "--thinking", l.Effort)
 	}
-	if l.Session != "" {
-		args = append(args, "--session", l.Session)
-	}
-	return append(args, l.Args...)
+	return args
 }
 
 // Pi's built-in file tools are not confined to the working directory. Never
@@ -47,5 +41,5 @@ func PiBatch(model, effort string) ([]string, error) {
 		}
 	}
 	args := []string{"--print", "--offline", "--no-tools", "--no-extensions", "--no-mcp", "--no-skills", "--no-prompt-templates", "--no-context-files", "--no-themes"}
-	return append(args, piArgs(Launch{Model: model, Effort: effort})...), nil
+	return append(args, piOptions(Launch{Model: model, Effort: effort})...), nil
 }

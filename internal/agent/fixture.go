@@ -9,7 +9,7 @@ const Fake = "fake"
 func init() {
 	register(CLI{
 		ID: Fake, Program: "fake-agent", Herdr: "pi",
-		Launch: func(l Launch) []string { return append(modelArgs(l.Model), l.Args...) },
+		options: Launch.modelArgs,
 		enabled: func() bool {
 			_, ok := os.LookupEnv("RKIT_FAKE_AGENT")
 			return ok

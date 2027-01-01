@@ -32,6 +32,8 @@ func TestAdapterLaunch(t *testing.T) {
 	}{
 		{"pi", []string{"--model", "provider/m"}, []string{"pi", "--model", "provider/m", "--thinking", "high", "--session", "session"}},
 		{"pi", []string{"--thinking", "low", "--", "--model"}, []string{"pi", "--session", "session", "--thinking", "low", "--", "--model"}},
+		{"pi", []string{"--thinking=off"}, []string{"pi", "--session", "session", "--thinking=off"}},
+		{"pi", []string{"--", "--thinking=off"}, []string{"pi", "--thinking", "high", "--session", "session", "--", "--thinking=off"}},
 		{"claude", []string{"--model", "m"}, []string{"claude", "--model", "m", "--effort", "high", "--resume", "session"}},
 		{"codex", []string{"-mm", "--", "--model", "user value"}, []string{"codex", "--model", "m", "-c", "model_reasoning_effort=\"high\"", "--no-daemon", "--enable", "hooks", "-s", "workspace-write", "-a", "on-request", "resume", "session", "--", "--model", "user value"}},
 	} {
@@ -42,6 +44,27 @@ func TestAdapterLaunch(t *testing.T) {
 	}
 	if _, _, err := (launcher{}).command(map[string]any{"agent": "unregistered"}); err == nil {
 		t.Fatal("unknown program accepted")
+	}
+}
+
+func TestCodexLocalOptions(t *testing.T) {
+	t.Setenv("HERDR_ENV", "1")
+	defaults := []string{"--enable", "hooks", "-s", "workspace-write", "-a", "on-request"}
+	for _, test := range []struct {
+		rest   []string
+		local  bool
+		prefix []string
+	}{
+		{[]string{"--no-daemon"}, true, []string{"codex"}},
+		{[]string{"--remote", "server"}, false, []string{"codex"}},
+		{[]string{"--remote=server", "--no-daemon"}, false, []string{"codex"}},
+		{[]string{"--", "--remote=server", "--no-daemon"}, true, []string{"codex", "--no-daemon"}},
+	} {
+		want := slices.Concat(test.prefix, defaults, test.rest)
+		got, local, err := (launcher{rest: test.rest}).command(object{"agent": agent.Codex})
+		if err != nil || local != test.local || !slices.Equal(got, want) {
+			t.Errorf("args %q: got %q, local=%v, err=%v; want %q, local=%v", test.rest, got, local, err, want, test.local)
+		}
 	}
 }
 

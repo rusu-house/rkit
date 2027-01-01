@@ -138,6 +138,7 @@ func (l *launcher) parse(args []string) error {
 	}
 	return nil
 }
+
 func (l launcher) command(selected object) ([]string, bool, error) {
 	cli := agent.Lookup(core.Str(selected["agent"]))
 	if cli.Program == "" {
@@ -145,14 +146,6 @@ func (l launcher) command(selected object) ([]string, bool, error) {
 	}
 	model, effort := core.Str(selected["model"]), core.Str(selected["effort"])
 	local := os.Getenv("HERDR_ENV") == "1"
-	for _, arg := range l.rest {
-		if arg == "--" {
-			break
-		}
-		if arg == "--remote" || strings.HasPrefix(arg, "--remote=") {
-			local = false
-		}
-	}
 	var forwarded []string
 	for i := 0; i < len(l.rest); i++ {
 		a := l.rest[i]
@@ -172,6 +165,9 @@ func (l launcher) command(selected object) ([]string, bool, error) {
 		case cli.ShortModel && strings.HasPrefix(a, "-m"):
 			model = strings.TrimLeft(a[2:], "=")
 		default:
+			if a == "--remote" || strings.HasPrefix(a, "--remote=") {
+				local = false
+			}
 			forwarded = append(forwarded, a)
 			continue
 		}

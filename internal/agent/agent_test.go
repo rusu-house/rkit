@@ -17,12 +17,6 @@ func TestAdapterCatalog(t *testing.T) {
 			t.Errorf("invalid or duplicate registration: %q", id)
 		}
 		seen[id] = true
-		if p.Resume != "" {
-			args := p.Launch(Launch{Session: "session"})
-			if len(args) < 2 || !slices.Equal(args[len(args)-2:], []string{p.Resume, "session"}) {
-				t.Errorf("inconsistent resume arguments for %s: %q", id, args)
-			}
-		}
 		if p.SessionEnv != "" {
 			if sessions[p.SessionEnv] {
 				t.Fatalf("shared session variable %q", p.SessionEnv)

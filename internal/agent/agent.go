@@ -16,7 +16,7 @@ type CLI struct {
 	enabled                   func() bool
 	ID, Program, Herdr        string
 	SessionEnv, Resume, Ready string
-	Launch                    func(Launch) []string
+	options                   func(Launch) []string
 	ShortModel                bool
 	SupportsEffortOff         bool
 	PaneArgs                  func() []string
@@ -34,30 +34,34 @@ type Launch struct {
 	Args                   []string
 }
 
-// Args after the first separator are user input, even when they look like options.
-func (l Launch) HasFlag(flag string) bool {
-	for _, a := range l.Args {
-		if a == "--" {
-			break
-		}
-		if a == flag {
-			return true
-		}
+// Launch places the native resume command between the agent's options and
+// the caller's arguments. User input after -- must stay at the end.
+func (c CLI) Launch(l Launch) []string {
+	args := c.options(l)
+	if l.Session != "" && c.Resume != "" {
+		args = append(args, c.Resume, l.Session)
 	}
-	return false
+	return append(args, l.Args...)
 }
 
-func modelArgs(model string) []string {
-	if model == "" {
+func (l Launch) flags() []string {
+	if i := slices.Index(l.Args, "--"); i >= 0 {
+		return l.Args[:i]
+	}
+	return l.Args
+}
+
+func (l Launch) modelArgs() []string {
+	if l.Model == "" {
 		return nil
 	}
-	return []string{"--model", model}
+	return []string{"--model", l.Model}
 }
 
 var clis []CLI
 
 func register(p CLI) {
-	if p.ID == "" || p.Program == "" || p.Launch == nil {
+	if p.ID == "" || p.Program == "" || p.options == nil {
 		panic("incomplete adapter")
 	}
 	for _, old := range clis {
@@ -96,10 +100,18 @@ func Lookup(id string) CLI {
 }
 
 func SessionKeys() []string {
+	return envKeys(func(c CLI) string { return c.SessionEnv })
+}
+
+func SandboxKeys() []string {
+	return envKeys(func(c CLI) string { return c.SandboxEnv })
+}
+
+func envKeys(key func(CLI) string) []string {
 	var keys []string
-	for _, p := range clis {
-		if p.SessionEnv != "" {
-			keys = append(keys, p.SessionEnv)
+	for _, c := range clis {
+		if name := key(c); name != "" {
+			keys = append(keys, name)
 		}
 	}
 	return keys
@@ -151,14 +163,4 @@ func ProjectDir() string {
 		return os.Getenv(key)
 	}
 	return ""
-}
-
-func SandboxKeys() []string {
-	var names []string
-	for _, p := range clis {
-		if p.SandboxEnv != "" {
-			names = append(names, p.SandboxEnv)
-		}
-	}
-	return names
 }
