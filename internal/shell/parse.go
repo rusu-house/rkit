@@ -13,12 +13,28 @@ type Command struct {
 	Bodies [][]Command // here-documents
 }
 
+// argv skips environment assignments that precede the command name.
+func (c Command) argv() []string {
+	words := c.Words
+	for len(words) > 0 && Assignment(words[0]) {
+		words = words[1:]
+	}
+	return words
+}
+
 var hereDoc = regexp.MustCompile(`^<<(-?)[ \t]*(?:'([\w.-]+)'|"([\w.-]+)"|\\?([\w.-]+))`)
 var redirection = regexp.MustCompile(`^(?:&>>?|<<<|[<>][<>&|]?)`)
 
 type document struct {
 	end  string
 	tabs bool
+}
+
+func (doc document) ends(line string) bool {
+	if doc.tabs {
+		line = strings.TrimLeft(line, "\t")
+	}
+	return line == doc.end
 }
 
 type parser struct {
@@ -41,89 +57,101 @@ func Parse(script string) []Command {
 	}
 }
 
+// A subshell shares the input cursor, but builds its own words and commands.
+type scriptBuilder struct {
+	out        []Command
+	current    Command
+	docs       []document // collected until the next newline, even across commands
+	word       strings.Builder
+	started    bool // quoted words can be empty
+	quoted     bool
+	redirected bool // the next word is a redirection target
+}
+
+func (b *scriptBuilder) finishWord() {
+	if b.started {
+		if !b.redirected {
+			b.current.Words = append(b.current.Words, b.word.String())
+		}
+		b.redirected = false
+	}
+	b.word.Reset()
+	b.started, b.quoted = false, false
+}
+
+func (b *scriptBuilder) finishCommand() {
+	b.finishWord()
+	b.redirected = false
+	if len(b.current.Words)+len(b.current.Inner) > 0 {
+		b.out = append(b.out, b.current)
+		b.current = Command{}
+	}
+}
+
+// redirect consumes the operator and any here-document delimiter.
+func (b *scriptBuilder) redirect(rest string) int {
+	// An unquoted number in 2>file is a file descriptor. &> takes no number.
+	if rest[0] != '&' && !b.quoted && strings.Trim(b.word.String(), "0123456789") == "" {
+		b.started = false
+	}
+	b.finishWord()
+	if m := hereDoc.FindStringSubmatch(rest); m != nil {
+		b.docs = append(b.docs, document{m[2] + m[3] + m[4], m[1] == "-"})
+		return len(m[0])
+	}
+	b.redirected = true
+	return len(redirection.FindString(rest))
+}
+
 // script reads up to end, or to the end of the text.
 func (p *parser) script(end byte) []Command {
-	var out []Command
-	var command Command
-	var docs []document
-	var word strings.Builder
-	started, quoted, redirected := false, false, false
-	flush := func() {
-		if started {
-			if !redirected {
-				command.Words = append(command.Words, word.String())
-			}
-			redirected = false
-		}
-		word.Reset()
-		started, quoted = false, false
-	}
-	finish := func() {
-		flush()
-		redirected = false
-		if len(command.Words)+len(command.Inner) > 0 {
-			out = append(out, command)
-			command = Command{}
-		}
-	}
+	var b scriptBuilder
 	for ; p.i < len(p.text); p.i++ {
 		c, rest := p.text[p.i], p.text[p.i:]
 		switch {
 		case c == '\\':
 			p.i++
-			if p.i < len(p.text) && p.text[p.i] != '\n' {
-				word.WriteByte(p.text[p.i])
-				started, quoted = true, true
+			if p.i < len(p.text) && writeEscape(&b.word, p.text[p.i], false) {
+				b.started, b.quoted = true, true
 			}
 		case c == '\'':
-			p.single(&word, p.i > 0 && p.text[p.i-1] == '$')
-			started, quoted = true, true
+			p.single(&b.word, p.i > 0 && p.text[p.i-1] == '$')
+			b.started, b.quoted = true, true
 		case c == '"':
-			p.double(&word, &command)
-			started, quoted = true, true
+			p.double(&b)
+			b.started, b.quoted = true, true
 		case end != 0 && c == end:
-			finish()
-			return out
+			b.finishCommand()
+			return b.out
 		case c == '`' || strings.HasPrefix(rest, "$(") || strings.HasPrefix(rest, "<(") || strings.HasPrefix(rest, ">("):
-			p.substitution(&word, &command)
-			started, quoted = true, true
+			p.substitution(&b)
+			b.started, b.quoted = true, true
 		case c == '<' || c == '>' || strings.HasPrefix(rest, "&>"):
-			// The number in 2>file is not a word. &> takes no number.
-			if c != '&' && !quoted && strings.Trim(word.String(), "0123456789") == "" {
-				started = false
-			}
-			flush()
-			if m := hereDoc.FindStringSubmatch(rest); m != nil {
-				docs = append(docs, document{m[2] + m[3] + m[4], m[1] == "-"})
-				p.i += len(m[0]) - 1
-				break
-			}
-			redirected = true
-			p.i += len(redirection.FindString(rest)) - 1
-		case c == '#' && !started:
+			p.i += b.redirect(rest) - 1
+		case c == '#' && !b.started:
 			line, _, _ := strings.Cut(rest, "\n")
 			p.i += len(line) - 1
 		case c == '(':
-			finish()
+			b.finishCommand()
 			p.i++
-			out = append(out, Command{Inner: [][]Command{p.script(')')}})
+			b.out = append(b.out, Command{Inner: [][]Command{p.script(')')}})
 		case strings.IndexByte(");&|", c) >= 0:
-			finish()
+			b.finishCommand()
 		case c == '\n':
-			finish()
-			if bodies := p.bodies(docs); len(bodies) > 0 {
-				out = append(out, Command{Bodies: bodies})
+			b.finishCommand()
+			if bodies := p.bodies(b.docs); len(bodies) > 0 {
+				b.out = append(b.out, Command{Bodies: bodies})
 			}
-			docs = nil
+			b.docs = nil
 		case strings.IndexByte(" \t\r\v\f", c) >= 0:
-			flush()
+			b.finishWord()
 		default:
-			word.WriteByte(c)
-			started = true
+			b.word.WriteByte(c)
+			b.started = true
 		}
 	}
-	finish()
-	return out
+	b.finishCommand()
+	return b.out
 }
 
 func (p *parser) single(word *strings.Builder, escapes bool) {
@@ -142,7 +170,7 @@ func (p *parser) single(word *strings.Builder, escapes bool) {
 	p.open = begin
 }
 
-func (p *parser) double(word *strings.Builder, command *Command) {
+func (p *parser) double(b *scriptBuilder) {
 	begin := p.i
 	for p.i++; p.i < len(p.text); p.i++ {
 		c := p.text[p.i]
@@ -151,24 +179,17 @@ func (p *parser) double(word *strings.Builder, command *Command) {
 			return
 		case c == '\\' && p.i+1 < len(p.text):
 			p.i++
-			next := p.text[p.i]
-			if next == '\n' {
-				continue
-			}
-			if strings.IndexByte("\\\"`$", next) < 0 {
-				word.WriteByte(c)
-			}
-			word.WriteByte(next)
+			writeEscape(&b.word, p.text[p.i], true)
 		case c == '`' || strings.HasPrefix(p.text[p.i:], "$("):
-			p.substitution(word, command)
+			p.substitution(b)
 		default:
-			word.WriteByte(c)
+			b.word.WriteByte(c)
 		}
 	}
 	p.open = begin
 }
 
-func (p *parser) substitution(word *strings.Builder, command *Command) {
+func (p *parser) substitution(b *scriptBuilder) {
 	end := byte(')')
 	if p.text[p.i] == '`' {
 		end = '`'
@@ -176,8 +197,8 @@ func (p *parser) substitution(word *strings.Builder, command *Command) {
 		p.i++
 	}
 	p.i++
-	command.Inner = append(command.Inner, p.script(end))
-	word.WriteString("$_")
+	b.current.Inner = append(b.current.Inner, p.script(end))
+	b.word.WriteString("$_")
 }
 
 // bodies reads here-documents from the next line on. It leaves one without an
@@ -189,10 +210,7 @@ func (p *parser) bodies(docs []document) [][]Command {
 		for from := begin; from < len(p.text); {
 			line, _, _ := strings.Cut(p.text[from:], "\n")
 			next := min(from+len(line)+1, len(p.text))
-			if doc.tabs {
-				line = strings.TrimLeft(line, "\t")
-			}
-			if line == doc.end {
+			if doc.ends(line) {
 				out = append(out, Parse(p.text[begin:from]))
 				p.i = next - 1
 				break

@@ -1,3 +1,5 @@
+// Package shell reads commands that an agent is about to run and quotes words
+// for commands shown to one.
 package shell
 
 import (
@@ -14,6 +16,19 @@ func Assignment(s string) bool { return assignment.MatchString(s) }
 type token struct {
 	word string
 	op   bool
+}
+
+// A line continuation contributes no bytes and does not start a word.
+// Double quotes remove a backslash only before a few special characters.
+func writeEscape(word *strings.Builder, next byte, doubleQuoted bool) bool {
+	if next == '\n' {
+		return false
+	}
+	if doubleQuoted && strings.IndexByte("\\\"`$", next) < 0 {
+		word.WriteByte('\\')
+	}
+	word.WriteByte(next)
+	return true
 }
 
 func lex(cmd string, operators string) ([]token, bool) {
@@ -36,21 +51,16 @@ func lex(cmd string, operators string) ([]token, bool) {
 			if i == len(cmd) {
 				return nil, false
 			}
-			next := cmd[i]
-			if next == '\n' {
-				continue
+			if writeEscape(&word, cmd[i], quote == '"') {
+				started = true
 			}
-			if quote == '"' && !strings.ContainsRune("\\\"`$", rune(next)) {
-				word.WriteByte(c)
-			}
-			word.WriteByte(next)
-			started = true
 		case c == '\'' || c == '"':
-			if quote == 0 {
+			switch quote {
+			case 0:
 				quote = c
-			} else if quote == c {
+			case c:
 				quote = 0
-			} else {
+			default:
 				word.WriteByte(c)
 			}
 			started = true
@@ -126,33 +136,31 @@ func CreatesPR(cmd string) bool { return createsPR(Parse(cmd)) }
 
 func createsPR(script []Command) bool {
 	for _, command := range script {
-		if slices.ContainsFunc(command.Inner, createsPR) {
-			return true
-		}
-		words := command.Words
-		for len(words) > 0 && Assignment(words[0]) {
-			words = words[1:]
-		}
-		if len(words) == 0 || !strings.EqualFold(filepath.Base(words[0]), "gh") {
-			continue
-		}
-		words = words[1:]
-		for len(words) > 0 && strings.HasPrefix(words[0], "-") {
-			opt := words[0]
-			words = words[1:]
-			if opt == "--repo" || opt == "-R" {
-				if len(words) > 0 {
-					words = words[1:]
-				}
-			} else if !strings.HasPrefix(opt, "--repo=") && !strings.HasPrefix(opt, "-R") {
-				words = nil
-			}
-		}
-		if len(words) >= 2 && words[0] == "pr" && slices.Contains([]string{"create", "new"}, words[1]) {
+		if slices.ContainsFunc(command.Inner, createsPR) || isPRCreate(command.argv()) {
 			return true
 		}
 	}
 	return false
+}
+
+func isPRCreate(words []string) bool {
+	if len(words) == 0 || !strings.EqualFold(filepath.Base(words[0]), "gh") {
+		return false
+	}
+	words = words[1:]
+	for len(words) > 0 && strings.HasPrefix(words[0], "-") {
+		opt := words[0]
+		words = words[1:]
+		if opt == "--repo" || opt == "-R" {
+			if len(words) == 0 {
+				return false
+			}
+			words = words[1:]
+		} else if !strings.HasPrefix(opt, "--repo=") && !strings.HasPrefix(opt, "-R") {
+			return false
+		}
+	}
+	return len(words) >= 2 && words[0] == "pr" && (words[1] == "create" || words[1] == "new")
 }
 
 // Quote protects a word from expansion in interactive shells too.
