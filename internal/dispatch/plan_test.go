@@ -3,7 +3,9 @@ package dispatch
 import (
 	"encoding/json"
 	"math/rand"
+	"rkit/internal/core"
 	"rkit/internal/run"
+	"slices"
 	"testing"
 )
 
@@ -73,13 +75,39 @@ func TestWorkerPlanMeasuredOverhead(t *testing.T) {
 	}
 }
 
+func TestSerialPlanTotals(t *testing.T) {
+	for _, tc := range []struct {
+		name, costs, duration, totals string
+	}{
+		{"unknown time", `"startup_seconds":0,"merge_seconds":0,`, "0", `[null,null,null]`},
+		{"unknown overhead", "", "10", `[20,20,0]`},
+		{"no savings", `"startup_seconds":10,"merge_seconds":0,`, "10", `[20,20,0]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := `{` + tc.costs + `"tasks":[{"id":"one","seconds":10,"resources":[]},{"id":"two","seconds":` + tc.duration + `,"resources":[]}]}`
+			plan, err := estimatePlan([]byte(data), run.Overhead{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var result map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(core.Compact(plan)), &result); err != nil {
+				t.Fatal(err)
+			}
+			totals := "[" + string(result["direct_seconds"]) + "," + string(result["estimated_seconds"]) + "," + string(result["saved_seconds"]) + "]"
+			if totals != tc.totals || string(result["waves"]) != `[{"local":"one","parallel":[]},{"local":"two","parallel":[]}]` {
+				t.Fatalf("unexpected plan: %s", core.Compact(plan))
+			}
+		})
+	}
+}
+
 func TestPlanProperties(t *testing.T) {
 	rng := rand.New(rand.NewSource(123))
-	for trial := 0; trial < 400; trial++ {
+	for range 400 {
 		start, merge := rng.Intn(90), rng.Intn(50)
 		p := batchEstimate{Startup: &start, Merge: &merge, Limit: rng.Intn(8) + 1}
 		all := map[string]workload{}
-		for i, n := 0, 1+rng.Intn(32); i < n; i++ {
+		for i := range 1 + rng.Intn(32) {
 			task := workload{ID: string(rune('a' + i)), Seconds: 1 + rng.Intn(600), Resources: []string{string(rune('A' + rng.Intn(5)))}}
 			if i > 0 && rng.Intn(2) == 0 {
 				task.After = []string{p.Tasks[rng.Intn(i)].ID}
@@ -106,7 +134,10 @@ func TestPlanProperties(t *testing.T) {
 				t.Fatal(group)
 			}
 			for i, k := range group {
-				if seen[k] {
+				if _, ok := all[k]; !ok {
+					t.Fatal("unknown task", k)
+				}
+				if seen[k] || slices.Contains(group[:i], k) {
 					t.Fatal("duplicate", k)
 				}
 				for _, dep := range all[k].After {
@@ -115,7 +146,8 @@ func TestPlanProperties(t *testing.T) {
 					}
 				}
 				for _, other := range group[:i] {
-					if exclusive(all[k], all[other]) {
+					// Generated tasks each use one resource, named by one letter.
+					if all[k].Resources[0] == all[other].Resources[0] {
 						t.Fatal("overlap", group)
 					}
 				}
