@@ -25,12 +25,15 @@ func pickedUp(s object, assignment any) bool {
 	bound := core.Obj(s["worker_session"])
 	return core.Str(assignment) != "" && core.Obj(s["worker"])["assignment_id"] == assignment && core.Truth(bound["session_id"]) && bound["assignment_id"] == assignment
 }
+
 func dispatchable(s object) error {
-	if !has(core.Str(s["state"]), "queued", "running", "waiting") && !(s["state"] == "blocked" && unread(core.Obj(s["worker"]))) {
-		return fmt.Errorf("%w %s", ErrNotAssignable, cmp.Or(core.Str(s["state"]), "unknown"))
+	state := core.Str(s["state"])
+	if has(state, "queued", "running", "waiting") || state == "blocked" && unread(core.Obj(s["worker"])) {
+		return nil
 	}
-	return nil
+	return fmt.Errorf("%w %s", ErrNotAssignable, cmp.Or(state, "unknown"))
 }
+
 func statusDirs(ledger string) []string {
 	entries, _ := os.ReadDir(ledger)
 	var dirs []string

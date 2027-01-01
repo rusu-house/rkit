@@ -56,21 +56,18 @@ func bind(pane, cwd string, env bindings) error {
 	if !core.IsDir(cwd) {
 		return fmt.Errorf("Working directory not found: %s", cwd)
 	}
-	keys := make([]string, 0, len(env))
-	for k := range env {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	line := "cd " + shell.Quote(cwd) + " && "
+	var line strings.Builder
+	fmt.Fprintf(&line, "cd %s && ", shell.Quote(cwd))
 	for _, key := range agent.SandboxKeys() {
 		if _, ok := env[key]; !ok {
-			line += "unset " + key + "; "
+			fmt.Fprintf(&line, "unset %s; ", key)
 		}
 	}
-	for _, k := range keys {
-		line += "export " + k + "=" + shell.Quote(env[k]) + "; "
+	for _, key := range core.SortedKeys(env) {
+		fmt.Fprintf(&line, "export %s=%s; ", key, shell.Quote(env[key]))
 	}
-	if _, err := herdr("pane", "run", pane, line+"clear"); err != nil {
+	line.WriteString("clear")
+	if _, err := herdr("pane", "run", pane, line.String()); err != nil {
 		return err
 	}
 	return waitShell(pane, 8*time.Second)
@@ -94,7 +91,7 @@ func (s seat) split(pane, direction, ratio string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	id := core.Str(core.Obj(res["pane"])["pane_id"])
+	id := core.Str(core.At(res, "pane", "pane_id"))
 	if id == "" {
 		return "", errors.New("Pane split returned no pane ID")
 	}
@@ -152,14 +149,38 @@ func geometry(anchor string, ids []string, layout object) (string, string) {
 }
 
 type tab struct {
-	id    string
-	panes []object
-	count int
+	id, anchor string
+	occupied   int // Includes panes that are not eligible for reuse or splitting.
+	eligible   []object
 }
 
-func (s seat) splitTab(anchor string, t tab) (string, error) {
+func panesByTab(rows []any) map[string][]object {
+	grouped := make(map[string][]object)
+	for _, row := range rows {
+		pane := core.Obj(row)
+		if id, ok := pane["tab_id"].(string); ok {
+			grouped[id] = append(grouped[id], pane)
+		}
+	}
+	return grouped
+}
+
+func (r request) existingTab(s seat, tabs []tab) (string, string, error) {
+	if pane, id := r.recycle(s, tabs); pane != "" {
+		return pane, id, nil
+	}
+	for _, t := range tabs {
+		if len(t.eligible) > 0 && t.occupied < count("RKIT_TAB_PANES", 3, 2) {
+			pane, err := s.splitTab(t)
+			return pane, t.id, err
+		}
+	}
+	return "", "", nil
+}
+
+func (s seat) splitTab(t tab) (string, error) {
 	var ids []string
-	for _, p := range t.panes {
+	for _, p := range t.eligible {
 		if id := core.Str(p["pane_id"]); id != "" {
 			ids = append(ids, id)
 		}
@@ -171,9 +192,10 @@ func (s seat) splitTab(anchor string, t tab) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	id, direction := geometry(anchor, ids, core.Obj(row["layout"]))
+	id, direction := geometry(t.anchor, ids, core.Obj(row["layout"]))
 	return s.split(id, direction, "")
 }
+
 func (r request) column(s seat) (string, error) {
 	if r.split != "" {
 		return s.split(r.split, r.direction, r.ratio)
@@ -194,43 +216,28 @@ func (r request) column(s seat) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	tabs := []tab{{id: first}}
-	for _, v := range core.Array(rows["tabs"]) {
-		t := core.Obj(v)
+	byTab := panesByTab(core.Array(panes["panes"]))
+	own := byTab[first]
+	if !slices.ContainsFunc(own, func(p object) bool { return p["pane_id"] == r.coordinator }) {
+		own = append([]object{{"pane_id": r.coordinator, "tab_id": first}}, own...)
+	}
+	tabs := []tab{{id: first, anchor: r.coordinator, occupied: len(own), eligible: own}}
+	for _, row := range core.Array(rows["tabs"]) {
+		t := core.Obj(row)
 		if t["label"] == "workers" && t["tab_id"] != first {
-			tabs = append(tabs, tab{id: core.Str(t["tab_id"])})
+			id := core.Str(t["tab_id"])
+			group := byTab[id]
+			tabs = append(tabs, tab{id: id, occupied: len(group), eligible: group})
 		}
 	}
-	found := false
-	for i, t := range tabs {
-		for _, v := range core.Array(panes["panes"]) {
-			p := core.Obj(v)
-			if p["tab_id"] == t.id {
-				tabs[i].panes = append(tabs[i].panes, p)
-				found = found || i == 0 && p["pane_id"] == r.coordinator
-			}
-		}
-	}
-	if !found {
-		tabs[0].panes = append([]object{{"pane_id": r.coordinator, "tab_id": first}}, tabs[0].panes...)
-	}
-	if pane, _ := r.recycle(s, tabs); pane != "" {
-		return pane, nil
-	}
-	for i, t := range tabs {
-		if len(t.panes) > 0 && len(t.panes) < count("RKIT_TAB_PANES", 3, 2) {
-			anchor := ""
-			if i == 0 {
-				anchor = r.coordinator
-			}
-			return s.splitTab(anchor, t)
-		}
+	if pane, _, err := r.existingTab(s, tabs); pane != "" || err != nil {
+		return pane, err
 	}
 	created, err := createTab(space, "workers", s.cwd, s.env)
-	if id := core.Str(core.Obj(created["root_pane"])["pane_id"]); id != "" && err == nil {
+	if id := core.Str(core.At(created, "root_pane", "pane_id")); id != "" && err == nil {
 		return id, nil
 	}
-	return s.splitTab(r.coordinator, tabs[0])
+	return s.splitTab(tabs[0])
 }
 
 func (r request) shared(s seat, space, label string, data object) (string, string, error) {
@@ -242,6 +249,7 @@ func (r request) shared(s seat, space, label string, data object) (string, strin
 	if err != nil {
 		return "", "", err
 	}
+	byTab := panesByTab(core.Array(live["panes"]))
 	var tabs []tab
 	for _, v := range core.Array(data["tabs"]) {
 		saved := core.Obj(v)
@@ -250,31 +258,18 @@ func (r request) shared(s seat, space, label string, data object) (string, strin
 		if saved["role"] != label || actual["label"] != label {
 			continue
 		}
-		t := tab{id: id}
-		for _, v := range core.Array(live["panes"]) {
-			p := core.Obj(v)
-			if p["tab_id"] != id {
-				continue
-			}
-			t.count++
+		t := tab{id: id, occupied: len(byTab[id])}
+		for _, p := range byTab[id] {
 			_, recorded := lookup(core.Array(data["panes"]), "pane_id", p["pane_id"])
 			if recorded["purpose"] == "worker" && recorded["tab_id"] == id && (!core.Truth(recorded["terminal_id"]) || recorded["terminal_id"] == p["terminal_id"]) {
-				t.panes = append(t.panes, p)
+				t.eligible = append(t.eligible, p)
 			}
 		}
 		tabs = append(tabs, t)
 	}
-	if pane, id := r.recycle(s, tabs); pane != "" {
-		return pane, id, nil
-	}
-	for _, t := range tabs {
-		if len(t.panes) > 0 && t.count < count("RKIT_TAB_PANES", 3, 2) {
-			pane, err := s.splitTab("", t)
-			return pane, t.id, err
-		}
-	}
-	return "", "", nil
+	return r.existingTab(s, tabs)
 }
+
 func (r request) roles(s seat) (string, error) {
 	id, err := origin.CoordinatorIdentity(r.coordinator)
 	if err != nil {
@@ -310,7 +305,7 @@ func (r request) roles(s seat) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		pane, tabID = core.Str(core.Obj(created["root_pane"])["pane_id"]), core.Str(core.Obj(created["tab"])["tab_id"])
+		pane, tabID = core.Str(core.At(created, "root_pane", "pane_id")), core.Str(core.At(created, "tab", "tab_id"))
 		if pane == "" || tabID == "" {
 			return "", errors.New("Tab creation did not return both tab and pane IDs")
 		}
@@ -326,6 +321,39 @@ func (r request) roles(s seat) (string, error) {
 		return "", err
 	}
 	return pane, saveLedger(data)
+}
+
+func (r request) checkWorkspace(pane, mismatch string) error {
+	if r.origin == nil {
+		return nil
+	}
+	id, err := origin.CoordinatorIdentity(pane)
+	if err != nil {
+		return err
+	}
+	if id["workspace_id"] != r.origin["workspace_id"] {
+		return errors.New(mismatch)
+	}
+	return nil
+}
+
+// Re-read both panes while holding the placement lock. Either can change
+// after the request is parsed and before the worker is reserved.
+func (r request) checkPlacement() error {
+	if r.origin == nil {
+		return nil
+	}
+	id, err := origin.CoordinatorIdentity(r.coordinator)
+	if err != nil {
+		return err
+	}
+	if !origin.SameTerminal(id, r.origin) || id["workspace_id"] != r.origin["workspace_id"] {
+		return errors.New("Session terminal changed before worker placement")
+	}
+	if r.split != "" {
+		return r.checkWorkspace(r.split, "Split target moved to another workspace")
+	}
+	return nil
 }
 
 func (r request) place(repo string, w object, env bindings) error {
@@ -357,23 +385,8 @@ func (r request) place(repo string, w object, env bindings) error {
 		return fmt.Errorf("dispatch already claimed: .panes.lock: %w", err)
 	}
 	defer guard.Close()
-	if r.origin != nil {
-		id, err := origin.CoordinatorIdentity(r.coordinator)
-		if err != nil {
-			return err
-		}
-		if !origin.SameTerminal(id, r.origin) || id["workspace_id"] != r.origin["workspace_id"] {
-			return errors.New("Session terminal changed before worker placement")
-		}
-		if r.split != "" {
-			split, err := origin.CoordinatorIdentity(r.split)
-			if err != nil {
-				return err
-			}
-			if split["workspace_id"] != r.origin["workspace_id"] {
-				return errors.New("Split target moved to another workspace")
-			}
-		}
+	if err := r.checkPlacement(); err != nil {
+		return err
 	}
 	var pane string
 	if useTabs {
@@ -387,14 +400,8 @@ func (r request) place(repo string, w object, env bindings) error {
 	if err := recordPane(pane); err != nil {
 		return err
 	}
-	if r.origin != nil {
-		id, err := origin.CoordinatorIdentity(pane)
-		if err != nil {
-			return err
-		}
-		if id["workspace_id"] != r.origin["workspace_id"] {
-			return errors.New("Worker must start in the session's original workspace")
-		}
+	if err := r.checkWorkspace(pane, "Worker must start in the session's original workspace"); err != nil {
+		return err
 	}
 	guard.Close()
 	return waitShell(pane, 8*time.Second)

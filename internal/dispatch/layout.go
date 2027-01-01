@@ -173,7 +173,8 @@ func openTask(task, kind, cwd string, o args.Args) (object, error) {
 	workspace := core.Str(owner["workspace_id"])
 	data := ledger(task)
 	created := data == nil
-	if created {
+	switch {
+	case created:
 		data, err = beginTask(task, workspace, cwd, o)
 		if err != nil {
 			return nil, err
@@ -181,9 +182,9 @@ func openTask(task, kind, cwd string, o args.Args) (object, error) {
 		if err := saveLedger(data); err != nil {
 			return nil, err
 		}
-	} else if data["workspace_id"] != workspace {
+	case data["workspace_id"] != workspace:
 		return nil, errors.New("Task ID belongs to another Space. Resume there.")
-	} else {
+	default:
 		spec, err := run.Spec(core.Str(data["run_dir"]))
 		if err != nil {
 			return nil, err
@@ -353,19 +354,22 @@ func checkAssignment(dir string, panes []any) object {
 }
 
 func taskVerdict(items []object, ended bool) string {
-	unknown, recover := false, false
+	needsRecovery := false
 	for _, item := range items {
-		if item["informational"] != true {
-			unknown = unknown || has(core.Str(item["state"]), "unknown", "unreadable")
-			recover = recover || has(core.Str(item["state"]), "absent", "replaced", "no-agent")
+		if item["informational"] == true {
+			continue
+		}
+		switch core.Str(item["state"]) {
+		case "unknown", "unreadable":
+			return "不明"
+		case "absent", "replaced", "no-agent":
+			needsRecovery = true
 		}
 	}
 	switch {
-	case unknown:
-		return "不明"
 	case ended:
 		return "終了済み"
-	case recover:
+	case needsRecovery:
 		return "要復旧"
 	}
 	return "継続可能"

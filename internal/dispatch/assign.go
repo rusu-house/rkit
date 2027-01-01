@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"rkit/internal/agent"
 	"rkit/internal/core"
-	"rkit/internal/origin"
 	"rkit/internal/run"
 	"rkit/internal/worker"
 	"strings"
@@ -34,6 +33,7 @@ func presence(kind, id string) string {
 	state, _ := lookup(core.Array(res[kind+"s"]), key, id)
 	return state
 }
+
 func (r request) recorded(w object) (string, error) {
 	phase, pane := core.Str(w["dispatch_phase"]), core.Str(w["pane_id"])
 	if phase == "placement-pending" {
@@ -48,14 +48,8 @@ func (r request) recorded(w object) (string, error) {
 	case "absent":
 		return "", nil
 	}
-	if r.origin != nil {
-		id, err := origin.CoordinatorIdentity(pane)
-		if err != nil {
-			return "", err
-		}
-		if id["workspace_id"] != r.origin["workspace_id"] {
-			return "", errors.New("Saved worker belongs to another workspace")
-		}
+	if err := r.checkWorkspace(pane, "Saved worker belongs to another workspace"); err != nil {
+		return "", err
 	}
 	existing := presence("agent", core.Str(w["name"]))
 	if existing == "unknown" {

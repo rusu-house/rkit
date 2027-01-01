@@ -220,6 +220,7 @@ func parse(dir string, o args.Args) (request, error) {
 func missingDir(path string) error {
 	return fmt.Errorf("Working directory %s missing. Create it or use --worktree.", path)
 }
+
 func (r *request) findCoordinator() error {
 	explicit := r.Get("--coordinator-pane")
 	var err error
@@ -228,7 +229,7 @@ func (r *request) findCoordinator() error {
 		if err != nil {
 			return err
 		}
-		id, err := origin.RegisteredOrigin(core.Str(core.Obj(s["coordinator"])["session_id"]))
+		id, err := origin.RegisteredOrigin(core.Str(core.At(s, "coordinator", "session_id")))
 		if err != nil {
 			return err
 		}
@@ -248,13 +249,7 @@ func (r *request) findCoordinator() error {
 			return errors.New("Coordinator does not match this session's origin")
 		}
 		if r.split != "" {
-			id, err := origin.CoordinatorIdentity(r.split)
-			if err != nil {
-				return err
-			}
-			if id["workspace_id"] != r.origin["workspace_id"] {
-				return errors.New("Select a pane in this session's workspace")
-			}
+			return r.checkWorkspace(r.split, "Select a pane in this session's workspace")
 		}
 		return nil
 	}
@@ -266,7 +261,7 @@ func (r *request) findCoordinator() error {
 	if err != nil {
 		return err
 	}
-	r.coordinator = core.Str(core.Obj(s["coordinator"])["pane_id"])
+	r.coordinator = core.Str(core.At(s, "coordinator", "pane_id"))
 	if r.coordinator != "" {
 		return nil
 	}
@@ -280,6 +275,7 @@ func (r *request) findCoordinator() error {
 	}
 	return errors.New("Pass the exact coordinator pane ID to --coordinator-pane")
 }
+
 func (r request) route(spec, status object) (object, error) {
 	path := filepath.Join(r.dir, "dispatch-routing.json")
 	old := core.Obj(status["worker"])
@@ -291,7 +287,7 @@ func (r request) route(spec, status object) (object, error) {
 		}
 		saved = v
 	} else if !core.Truth(saved) {
-		saved = core.Obj(core.Obj(spec["trigger"])["worker_routing"])
+		saved = core.Obj(core.At(spec, "trigger", "worker_routing"))
 	}
 	if r.Has("--task-class") && (r.variant != 0 || r.Has("--kind") || r.Has("--model") || r.Has("--effort") || r.settings != "" || r.Has(channelFlag)) {
 		return nil, errors.New("Measured routing conflicts with worker overrides")

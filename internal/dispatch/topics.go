@@ -6,8 +6,8 @@ import (
 	"rkit/internal/agent"
 	"rkit/internal/args"
 	"rkit/internal/config"
+	"rkit/internal/core"
 	"rkit/internal/run"
-	"slices"
 	"strings"
 )
 
@@ -19,12 +19,7 @@ func registryChoices() string {
 		return ""
 	}
 	list := func(entries map[string]json.RawMessage) string {
-		var names []string
-		for name := range entries {
-			names = append(names, name)
-		}
-		slices.Sort(names)
-		return strings.Join(names, ", ")
+		return strings.Join(core.SortedKeys(entries), ", ")
 	}
 	return "Roles: " + list(reg.Roles) + "\nProfiles: " + list(reg.Profiles) + "\nAgent kinds: " + strings.Join(agent.BuiltIn(), ", ")
 }
