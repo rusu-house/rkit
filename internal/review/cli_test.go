@@ -271,6 +271,15 @@ func TestReviewCLI(t *testing.T) {
 	if stats := core.Obj(decode(t, s.review(t, 0, "stats"))); core.Int(core.Obj(stats["must_fix"])["fixed_confirmed"], 0) != 1 || core.Int(core.Obj(stats["rounds"])["2"], 0) != 1 {
 		t.Fatal(stats)
 	}
+	empty := core.Obj(decode(t, s.review(t, 0, "stats", "--since", "9999-01-01")))
+	if empty["since"] != "9999-01-01" || empty["ledger"] != filepath.Dir(parent) || core.Compact(empty["unverified"]) != "[]" {
+		t.Fatal(empty)
+	}
+	for _, key := range []string{"by_team_size", "reviews", "first_verdicts", "rounds", "findings", "must_fix"} {
+		if core.Compact(empty[key]) != "{}" {
+			t.Fatalf("empty %s: %v", key, empty)
+		}
+	}
 	log, _ := os.ReadFile(filepath.Join(s.root, "calls"))
 	if bytes.Count(log, []byte("agent start\n")) != 1 || bytes.Count(log, []byte("agent prompt\n")) != 2 {
 		t.Fatalf("%s", log)
