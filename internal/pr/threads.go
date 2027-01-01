@@ -7,9 +7,9 @@ import (
 	"unicode/utf8"
 )
 
-var htmlComment = regexp.MustCompile("(?s)<!--.*?-->")
-var titlePattern = regexp.MustCompile("\\*\\*(.+?)\\*\\*")
-var devinMarker = regexp.MustCompile("(?s)<!--\\s*devin-review-comment\\s+(\\{.*?\\})\\s*-->")
+var htmlComment = regexp.MustCompile(`(?s)<!--.*?-->`)
+var titlePattern = regexp.MustCompile(`\*\*(.+?)\*\*`)
+var devinMarker = regexp.MustCompile(`(?s)<!--\s*devin-review-comment\s+(\{.*?\})\s*-->`)
 var severity = map[rune]string{'🔴': "red", '🟠': "orange", '🟡': "yellow", '🟢': "green", '🔵': "blue", '⚪': "white"}
 
 const devin = "devin-ai-integration"
@@ -24,7 +24,8 @@ func metadata(body string) object {
 		return meta
 	}
 	raw, err := core.DecodeJSON([]byte(matched[1]))
-	if err != nil || core.Obj(raw) == nil {
+	fields := core.Obj(raw)
+	if err != nil || fields == nil {
 		return meta
 	}
 	clean := strings.TrimSpace(htmlComment.ReplaceAllString(body, ""))
@@ -38,7 +39,7 @@ func metadata(body string) object {
 		meta["title"] = strings.TrimSpace(title[1])
 	}
 	for _, k := range []string{"id", "kind", "file_path", "start_line", "end_line"} {
-		meta[k] = core.Obj(raw)[k]
+		meta[k] = fields[k]
 	}
 	return meta
 }
@@ -57,10 +58,11 @@ func thread(raw object, viewer string) object {
 	comments := []object{}
 	var last object
 	for _, node := range core.Array(core.At(raw, "comments", "nodes")) {
-		if core.Obj(node) == nil {
+		entry := core.Obj(node)
+		if entry == nil {
 			continue
 		}
-		last = comment(core.Obj(node))
+		last = comment(entry)
 		comments = append(comments, last)
 	}
 	for _, node := range core.Array(core.At(raw, "lastComment", "nodes")) {
@@ -102,13 +104,12 @@ type discussion struct {
 	unresolved []any
 }
 
-func summarizeThreads(pr object, reported [][2]any) discussion {
+func summarizeThreads(threads []object, reported [][2]any) discussion {
 	d := discussion{unread: []object{}, unresolved: []any{}}
 	seen := map[string]bool{}
 	for _, pair := range reported {
 		seen[core.Compact(pair)] = true
 	}
-	threads, _ := pr["threads"].([]object)
 	for _, row := range threads {
 		if row["unreplied"] == true {
 			d.unread = append(d.unread, threadSummary(row))

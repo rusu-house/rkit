@@ -15,8 +15,13 @@ import (
 	"rkit/internal/core"
 )
 
-var pullURL = regexp.MustCompile("^https://github\\.com/([^\\s/]+)/([^\\s/]+)/pull/([0-9]+)/?$")
-var shaPattern = regexp.MustCompile("^[a-fA-F0-9]{40}$")
+const pullPattern = `https://github\.com/([^\s/]+)/([^\s/]+)/pull/([0-9]+)`
+
+var (
+	pullURL      = regexp.MustCompile("^" + pullPattern + "/?$")
+	pullInOutput = regexp.MustCompile(pullPattern)
+	shaPattern   = regexp.MustCompile(`^[a-fA-F0-9]{40}$`)
+)
 
 type pull struct{ url, owner, repo, number string }
 
@@ -66,27 +71,82 @@ func (p pull) query(query, cursor string, fields ...string) (object, error) {
 	return core.Obj(core.Obj(v)["data"]), nil
 }
 
-func (p pull) reviews() (object, error) {
-	var pr object
-	var viewer, cursor string
-	seen := map[string]bool{}
+// Keep optional GitHub fields in their original form for JSON consumers.
+// A missing isDraft or reviewDecision must never imply permission to merge.
+type pullSnapshot struct {
+	viewer, state, head                       string
+	headName, baseName                        string
+	base, author, mergeable                   any
+	mergeState, decision, requests            any
+	reviews                                   []any
+	threads                                   []object
+	completeReviews, readyForReview, canProbe bool
+}
+
+func snapshot(raw object, viewer string, threads []object) *pullSnapshot {
+	decision, hasDecision := raw["reviewDecision"]
+	pr := &pullSnapshot{
+		viewer:          viewer,
+		state:           core.Str(raw["state"]),
+		head:            core.Str(raw["headRefOid"]),
+		headName:        core.Str(raw["headRefName"]),
+		baseName:        core.Str(raw["baseRefName"]),
+		base:            raw["baseRefOid"],
+		author:          core.At(raw, "author", "login"),
+		mergeable:       raw["mergeable"],
+		mergeState:      raw["mergeStateStatus"],
+		decision:        decision,
+		requests:        core.At(raw, "reviewRequests", "totalCount"),
+		reviews:         core.Array(core.At(raw, "reviews", "nodes")),
+		threads:         threads,
+		completeReviews: core.At(raw, "reviews", "pageInfo", "hasPreviousPage") == false,
+		readyForReview:  raw["isDraft"] == false,
+	}
+	pr.canProbe = raw["isCrossRepository"] == false && pr.mergeable == "MERGEABLE" && pr.mergeState == "CLEAN" &&
+		pr.reviews != nil && core.Int(pr.requests, -1) == 0 && hasDecision && (decision == nil || decision == "APPROVED")
+	return pr
+}
+
+type pageCursor struct {
+	after string
+	seen  map[string]bool
+}
+
+func (c *pageCursor) advance(page object) bool {
+	next := core.Str(core.At(page, "pageInfo", "endCursor"))
+	if next == "" || c.seen[next] {
+		return false
+	}
+	if c.seen == nil {
+		c.seen = map[string]bool{}
+	}
+	c.after = next
+	c.seen[next] = true
+	return true
+}
+
+func (p pull) reviews() (*pullSnapshot, error) {
+	const maxReviewPages = 40
+	var first object
+	var cursor pageCursor
 	threads := []object{}
-	for {
-		data, err := p.query(prQuery, cursor, "-F", "number="+p.number)
+	missing := errors.New("unexpected GraphQL response: missing viewer or reviewThreads")
+	for n := 1; ; n++ {
+		data, err := p.query(prQuery, cursor.after, "-F", "number="+p.number)
 		if err != nil {
 			return nil, err
 		}
-		viewer = core.Str(core.At(data, "viewer", "login"))
-		next := core.Obj(core.At(data, "repository", "pullRequest"))
-		if pr != nil && (!reflect.DeepEqual(pr["headRefOid"], next["headRefOid"]) || !reflect.DeepEqual(pr["baseRefOid"], next["baseRefOid"])) {
+		viewer := core.Str(core.At(data, "viewer", "login"))
+		raw := core.Obj(core.At(data, "repository", "pullRequest"))
+		if first == nil {
+			first = raw
+		} else if !reflect.DeepEqual(first["headRefOid"], raw["headRefOid"]) || !reflect.DeepEqual(first["baseRefOid"], raw["baseRefOid"]) {
 			return nil, errors.New("PR head changed. Reload review threads.")
 		}
-		pr = next
-		page := core.Obj(pr["reviewThreads"])
+		page := core.Obj(raw["reviewThreads"])
 		nodes := core.Array(page["nodes"])
 		more, ok := core.At(page, "pageInfo", "hasNextPage").(bool)
-		missing := errors.New("unexpected GraphQL response: missing viewer or reviewThreads")
-		if viewer == "" || core.Str(pr["headRefOid"]) == "" || !slices.Contains([]string{"OPEN", "CLOSED", "MERGED"}, core.Str(pr["state"])) || nodes == nil || !ok {
+		if viewer == "" || core.Str(raw["headRefOid"]) == "" || !slices.Contains([]string{"OPEN", "CLOSED", "MERGED"}, core.Str(raw["state"])) || nodes == nil || !ok {
 			return nil, missing
 		}
 		for _, node := range nodes {
@@ -97,155 +157,15 @@ func (p pull) reviews() (object, error) {
 			threads = append(threads, thread(row, viewer))
 		}
 		if !more {
-			break
+			return snapshot(raw, viewer, threads), nil
 		}
-		cursor = core.Str(core.At(page, "pageInfo", "endCursor"))
-		if cursor == "" || seen[cursor] || len(seen) >= 39 {
+		if n >= maxReviewPages || !cursor.advance(page) {
 			return nil, errors.New("incomplete review pagination")
 		}
-		seen[cursor] = true
 	}
-	requests := core.At(pr, "reviewRequests", "totalCount")
-	reviews := core.Array(core.At(pr, "reviews", "nodes"))
-	decision, hasDecision := pr["reviewDecision"]
-	canProbe := pr["isCrossRepository"] == false && pr["mergeable"] == "MERGEABLE" && pr["mergeStateStatus"] == "CLEAN" && reviews != nil && core.Int(requests, -1) == 0 && hasDecision && (decision == nil || decision == "APPROVED")
-	return object{
-		"complete_reviews": core.At(pr, "reviews", "pageInfo", "hasPreviousPage") == false,
-		"head_name":        pr["headRefName"], "base_name": pr["baseRefName"], "draft": pr["isDraft"],
-		"viewer": viewer, "state": pr["state"], "head": pr["headRefOid"], "mergeable": pr["mergeable"],
-		"author": core.At(pr, "author", "login"), "reviews": reviews, "threads": threads, "base": pr["baseRefOid"],
-		"merge_state": pr["mergeStateStatus"], "review_decision": decision, "review_requests": requests, "can_probe": canProbe,
-	}, nil
 }
 
-type checkKey [5]string
-type job struct {
-	started        string
-	dated, undated object
-}
-
-func worst(a, b object) object {
-	priority := func(v object) int {
-		switch v["bucket"] {
-		case "fail", "cancel":
-			return 4
-		case "pending":
-			return 3
-		case "skipping":
-			return 2
-		case "pass":
-			return 1
-		}
-		return 0
-	}
-	if priority(a) >= priority(b) {
-		return a
-	}
-	return b
-}
-func (j *job) add(started string, check object) {
-	// Undated reruns remain pending even if the most recent dated job passed.
-	switch {
-	case started == "":
-		j.undated = worst(j.undated, check)
-	case started > j.started:
-		j.started = started
-		j.dated = check
-	case started == j.started:
-		j.dated = worst(j.dated, check)
-	}
-}
-func classify(state any) string {
-	switch state {
-	case "SUCCESS":
-		return "pass"
-	case "SKIPPED", "NEUTRAL":
-		return "skipping"
-	case "ERROR", "FAILURE", "TIMED_OUT", "ACTION_REQUIRED":
-		return "fail"
-	case "CANCELLED":
-		return "cancel"
-	default:
-		return "pending"
-	}
-}
-func recordCheck(jobs map[checkKey]*job, node object) error {
-	kind := core.Str(node["__typename"])
-	run := core.Obj(core.At(node, "checkSuite", "workflowRun"))
-	workflow := core.Str(core.At(run, "workflow", "name"))
-	var name, state, link, started any
-	switch kind {
-	case "StatusContext":
-		name, state, link, started = node["context"], node["state"], node["targetUrl"], node["createdAt"]
-	case "CheckRun":
-		name, state, link, started = node["name"], node["status"], node["detailsUrl"], node["startedAt"]
-		if state == "COMPLETED" {
-			state = node["conclusion"]
-		}
-	default:
-		return errors.New("unknown check context type")
-	}
-	key := checkKey{kind, core.Str(name), workflow, core.Str(run["event"]), core.Str(core.At(node, "checkSuite", "app", "id"))}
-	if jobs[key] == nil {
-		jobs[key] = &job{}
-	}
-	jobs[key].add(core.Str(started), object{"name": name, "state": state, "link": link, "workflow": workflow, "bucket": classify(state)})
-	return nil
-}
-func (p pull) checks(head string) ([]object, error) {
-	seen := map[string]bool{}
-	jobs := map[checkKey]*job{}
-	cursor := ""
-	for {
-		data, err := p.query(checkQuery, cursor, "-f", "sha="+head)
-		if err != nil {
-			return nil, err
-		}
-		commit := core.Obj(core.At(data, "repository", "object"))
-		if head == "" || commit["oid"] != head {
-			return nil, errors.New("could not verify commit for CI checks")
-		}
-		if rollup, present := commit["statusCheckRollup"]; present && rollup == nil && cursor == "" {
-			break
-		}
-		page := core.Obj(core.At(commit, "statusCheckRollup", "contexts"))
-		nodes := core.Array(page["nodes"])
-		if nodes == nil {
-			return nil, errors.New("missing check contexts")
-		}
-		for _, node := range nodes {
-			if err := recordCheck(jobs, core.Obj(node)); err != nil {
-				return nil, err
-			}
-		}
-		more, ok := core.At(page, "pageInfo", "hasNextPage").(bool)
-		if !ok {
-			return nil, errors.New("missing check pagination")
-		}
-		if !more {
-			break
-		}
-		cursor = core.Str(core.At(page, "pageInfo", "endCursor"))
-		if cursor == "" || seen[cursor] {
-			return nil, errors.New("invalid check pagination cursor")
-		}
-		seen[cursor] = true
-	}
-	keys := make([]checkKey, 0, len(jobs))
-	for k := range jobs {
-		keys = append(keys, k)
-	}
-	slices.SortFunc(keys, func(a, b checkKey) int { return slices.Compare(a[:], b[:]) })
-	out := make([]object, 0, len(jobs))
-	for _, k := range keys {
-		j := jobs[k]
-		out = append(out, worst(j.dated, j.undated))
-	}
-	return out, nil
-}
-
-func (p pull) manualTree(pr object) string {
-	base, head := core.Str(pr["base"]), core.Str(pr["head"])
+func (p pull) manualTree(base, head string) string {
 	if !shaPattern.MatchString(base) || !shaPattern.MatchString(head) {
 		return ""
 	}

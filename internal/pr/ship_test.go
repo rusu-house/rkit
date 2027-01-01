@@ -132,41 +132,60 @@ func TestShipRefusesMovedMain(t *testing.T) {
 }
 
 func TestShipReadiness(t *testing.T) {
-	s := shipment{landing: landing{head: "abc", branch: "feat"}, base: "base"}
-	data := func() object {
-		return object{"state": "OPEN", "reviews": []any{}, "complete_reviews": true, "head": "abc", "head_name": "feat", "base_name": "main", "base": "base", "draft": false, "threads": []object{}, "can_probe": true}
-	}
+	s := shipment{landing: landing{head: "abc", branch: "feature"}, base: "base"}
 	pass := []object{{"workflow": "CI", "bucket": "pass"}}
-	for k, v := range (object{"state": "CLOSED", "complete_reviews": false, "head": "other", "head_name": "other", "base_name": "other", "base": "new", "draft": true, "threads": []object{{"is_resolved": false}}, "can_probe": false, "review_decision": "CHANGES_REQUESTED"}) {
-		pr := data()
-		pr[k] = v
-		if ok, _ := s.ready(pr, pass, true); ok {
-			t.Fatal(k)
-		}
+	for _, tc := range []struct {
+		field string
+		value any
+	}{
+		{"state", "CLOSED"}, {"headRefOid", "other"}, {"headRefName", "other"},
+		{"baseRefName", "other"}, {"baseRefOid", "new"}, {"isDraft", true},
+		{"reviewThreads", connection([]any{object{"id": "missing", "isResolved": false}}, "")},
+		{"reviews", object{"nodes": []any{}, "pageInfo": object{"hasPreviousPage": true}}},
+		{"reviewDecision", "CHANGES_REQUESTED"}, {"reviewRequests", object{"totalCount": 1}},
+		{"mergeStateStatus", "BLOCKED"}, {"mergeable", "CONFLICTING"}, {"isCrossRepository", true},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			raw := openPull()
+			raw[tc.field] = tc.value
+			if ok, _ := s.ready(readPull(t, raw), pass, true); ok {
+				t.Fatalf("accepted %s=%v", tc.field, tc.value)
+			}
+		})
 	}
+	for _, field := range []string{"isDraft", "reviewDecision", "reviews", "reviewRequests", "isCrossRepository"} {
+		t.Run("missing "+field, func(t *testing.T) {
+			raw := openPull()
+			delete(raw, field)
+			if ok, _ := s.ready(readPull(t, raw), pass, true); ok {
+				t.Fatalf("accepted missing %s", field)
+			}
+		})
+	}
+	pr := readPull(t, openPull())
 	for _, bucket := range []string{"pending", "fail", "cancel", "skipping", ""} {
-		if ok, _ := s.ready(data(), []object{{"bucket": bucket}}, true); ok {
+		if ok, _ := s.ready(pr, []object{{"bucket": bucket}}, true); ok {
 			t.Fatal(bucket)
 		}
 	}
-	if ok, _ := s.ready(data(), nil, false); ok {
+	if ok, _ := s.ready(pr, nil, false); ok {
 		t.Fatal("no checks")
 	}
-	if ok, err := s.ready(data(), nil, true); !ok || err != nil {
+	if ok, err := s.ready(pr, nil, true); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
-	if ok, err := s.ready(data(), pass, false); !ok || err != nil {
+	if ok, err := s.ready(pr, pass, false); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
 	s.human = true
-	if ok, _ := s.ready(data(), pass, false); ok {
+	if ok, _ := s.ready(pr, pass, false); ok {
 		t.Fatal("no approval")
 	}
 }
 
 func TestShipReviews(t *testing.T) {
 	s := shipment{landing: landing{head: "abc", branch: "feature"}, base: "base"}
-	pr := object{"state": "OPEN", "head": "abc", "head_name": "feature", "base_name": "main", "base": "base", "draft": false, "threads": []object{}, "can_probe": true, "reviews": []any{}, "complete_reviews": true}
+	pr := readPull(t, openPull())
 	for _, check := range []object{{"name": "Devin Review", "workflow": "ci", "bucket": "pass"}, {"name": "CodeRabbit", "bucket": "pass"}, {"name": "ci", "workflow": "other", "bucket": "pass"}} {
 		if yes, _ := s.ready(pr, []object{check}, false); yes {
 			t.Fatal("unverified CI", check)
@@ -182,25 +201,43 @@ func TestShipReviews(t *testing.T) {
 	}
 	reject := row("User", "abc", "CHANGES_REQUESTED")
 	accept := row("User", "abc", "APPROVED")
-	for i, tc := range []struct {
+	fakeUser := row("User", "abc", "APPROVED")
+	core.Obj(fakeUser["author"])["login"] = "helper[bot]"
+	for _, tc := range []struct {
+		name        string
 		human, want bool
 		rows        []any
 	}{
-		{false, false, []any{reject}},
-		{false, false, []any{reject, object{"state": "COMMENTED"}}},
-		{true, false, []any{row("User", "old", "APPROVED")}},
-		{true, false, []any{row("Bot", "abc", "APPROVED")}},
-		{true, true, []any{accept}},
-		{true, true, []any{reject, accept}},
-		{true, false, []any{accept, reject}},
+		{"change requested", false, false, []any{reject}},
+		{"comment after rejection", false, false, []any{reject, object{"state": "COMMENTED"}}},
+		{"old commit", true, false, []any{row("User", "old", "APPROVED")}},
+		{"bot account", true, false, []any{row("Bot", "abc", "APPROVED")}},
+		{"bot login", true, false, []any{fakeUser}},
+		{"current approval", true, true, []any{accept}},
+		{"approval after rejection", true, true, []any{reject, accept}},
+		{"rejection after approval", true, false, []any{accept, reject}},
 	} {
-		s.human = tc.human
-		pr["reviews"] = tc.rows
-		got, err := s.ready(pr, []object{{"name": "build", "workflow": "ci", "bucket": "pass"}}, false)
-		if got != tc.want {
-			t.Fatalf("case %d: got %v, %v", i, got, err)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			raw := openPull()
+			core.Obj(raw["reviews"])["nodes"] = tc.rows
+			candidate := s
+			candidate.human = tc.human
+			got, err := candidate.ready(readPull(t, raw), []object{{"name": "build", "workflow": "ci", "bucket": "pass"}}, false)
+			if got != tc.want {
+				t.Fatalf("got %v, %v", got, err)
+			}
+		})
 	}
+	t.Run("approval from the author", func(t *testing.T) {
+		raw := openPull()
+		raw["author"] = object{"login": "READER"}
+		core.Obj(raw["reviews"])["nodes"] = []any{accept}
+		candidate := s
+		candidate.human = true
+		if ok, err := candidate.ready(readPull(t, raw), nil, true); ok || err == nil || !strings.Contains(err.Error(), "human approval") {
+			t.Fatalf("self-approval: %v, %v", ok, err)
+		}
+	})
 }
 
 func TestSubjectOfSignedCommit(t *testing.T) {

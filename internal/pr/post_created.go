@@ -19,8 +19,7 @@ type options = map[string][]string
 
 const claimed = "dispatch already claimed"
 
-var pullInOutput = regexp.MustCompile("https://github\\.com/([^\\s/]+)/([^\\s/]+)/pull/([0-9]+)")
-var updated = regexp.MustCompile("(?m)^\\s*[+*]?\\s*(?:\\[new branch\\]|[0-9a-f]+\\.\\.\\.?[0-9a-f]+)\\s+\\S+\\s+->\\s+\\S+")
+var updated = regexp.MustCompile(`(?m)^\s*[+*]?\s*(?:\[new branch\]|[0-9a-f]+\.\.\.?[0-9a-f]+)\s+\S+\s+->\s+\S+`)
 
 func self(name string) string {
 	exe, _ := os.Executable()

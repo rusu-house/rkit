@@ -255,13 +255,12 @@ func (s shipment) publish(a args.Args) (pull, error) {
 
 // GitHub may omit the aggregate decision when the branch does not require
 // approvals. Comments do not supersede a requested change or approval.
-func (s shipment) reviewDecisions(pr object) error {
-	reviews := core.Array(pr["reviews"])
-	if reviews == nil || pr["complete_reviews"] != true {
+func (s shipment) reviewDecisions(pr *pullSnapshot) error {
+	if pr.reviews == nil || !pr.completeReviews {
 		return errors.New("Review history is incomplete")
 	}
 	latest := map[string]object{}
-	for _, raw := range reviews {
+	for _, raw := range pr.reviews {
 		row := core.Obj(raw)
 		switch row["state"] {
 		case "COMMENTED", "PENDING", "DISMISSED":
@@ -281,7 +280,7 @@ func (s shipment) reviewDecisions(pr object) error {
 		if row["state"] == "CHANGES_REQUESTED" {
 			return fmt.Errorf("Resolve changes requested by %s", who)
 		}
-		if core.At(row, "author", "__typename") == "User" && !strings.HasSuffix(who, "[bot]") && core.At(row, "commit", "oid") == s.head && !strings.EqualFold(who, core.Str(pr["author"])) {
+		if core.At(row, "author", "__typename") == "User" && !strings.HasSuffix(who, "[bot]") && core.At(row, "commit", "oid") == s.head && !strings.EqualFold(who, core.Str(pr.author)) {
 			approved = true
 		}
 	}
@@ -291,18 +290,17 @@ func (s shipment) reviewDecisions(pr object) error {
 	return nil
 }
 
-func (s shipment) ready(pr object, checks []object, allowEmpty bool) (bool, error) {
-	if pr["state"] != "OPEN" || pr["head"] != s.head || pr["base"] != s.base || pr["head_name"] != s.branch || pr["base_name"] != "main" || pr["draft"] != false {
+func (s shipment) ready(pr *pullSnapshot, checks []object, allowEmpty bool) (bool, error) {
+	if pr.state != "OPEN" || pr.head != s.head || pr.base != s.base || pr.headName != s.branch || pr.baseName != "main" || !pr.readyForReview {
 		return false, errors.New("PR is a draft, closed, or no longer matches the reviewed branch and base")
 	}
-	if pr["mergeable"] == "CONFLICTING" || pr["review_decision"] == "CHANGES_REQUESTED" {
+	if pr.mergeable == "CONFLICTING" || pr.decision == "CHANGES_REQUESTED" {
 		return false, errors.New("Resolve conflicts or requested changes before retrying")
 	}
-	threads, ok := pr["threads"].([]object)
-	if !ok {
+	if pr.threads == nil {
 		return false, errors.New("Missing review threads")
 	}
-	for _, t := range threads {
+	for _, t := range pr.threads {
 		if t["is_resolved"] != true {
 			return false, errors.New("Resolve outstanding PR threads before retrying")
 		}
@@ -321,7 +319,7 @@ func (s shipment) ready(pr object, checks []object, allowEmpty bool) (bool, erro
 			return false, fmt.Errorf("Check %s did not pass: %v", c["name"], c["state"])
 		}
 	}
-	return (ci || allowEmpty) && !pending && pr["can_probe"] == true, nil
+	return (ci || allowEmpty) && !pending && pr.canProbe, nil
 }
 
 func (s shipment) merge(p pull, until time.Time, allowEmpty bool) error {
@@ -386,7 +384,7 @@ func (s shipment) mergeNow(p pull) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if final["state"] != "MERGED" || final["head"] != s.head || final["base_name"] != "main" {
+	if final.state != "MERGED" || final.head != s.head || final.baseName != "main" {
 		return false, errors.New("Merge not confirmed. Inspect " + p.url)
 	}
 	fmt.Println("Merged", s.head)
