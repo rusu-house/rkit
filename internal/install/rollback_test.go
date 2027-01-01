@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"rkit/internal/core"
+	"rkit/internal/testkit"
 )
 
 type fileStamp struct {
@@ -63,23 +64,10 @@ func unchanged(t *testing.T, before map[string]fileStamp) {
 	}
 }
 
-func buildCLI(t *testing.T, flags ...string) string {
-	t.Helper()
-	bin := filepath.Join(t.TempDir(), "rkit")
-	args := append([]string{"build", "-o", bin}, flags...)
-	cmd := exec.Command("go", append(args, "./cmd/rkit")...)
-	cmd.Dir = filepath.Join("..", "..")
-	cmd.Env = append(os.Environ(), "GOPROXY=off")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("build: %v\n%s", err, out)
-	}
-	return bin
-}
-
 func TestRollbackFromBackup(t *testing.T) {
 	// Make the two builds distinct without editing the source or publishing.
-	previous := buildCLI(t, "-ldflags=-X rkit.ReleaseRepo=example/previous")
-	bin := buildCLI(t)
+	previous := testkit.BuildCLI(t, t.TempDir(), "-ldflags=-X rkit.ReleaseRepo=example/previous")
+	bin := testkit.BuildCLI(t, t.TempDir())
 	home := isolatedHome(t)
 	config := filepath.Join(home, "agent settings.json")
 	dir := filepath.Join(home, ".local/state/rkit/runs/repo/id")
@@ -159,7 +147,7 @@ func TestRollbackFromBackup(t *testing.T) {
 }
 
 func TestShellEntryPoints(t *testing.T) {
-	bin := buildCLI(t)
+	bin := testkit.BuildCLI(t, t.TempDir())
 	home := isolatedHome(t)
 	checkout := filepath.Join(home, "checkout with spaces")
 	if err := os.Mkdir(checkout, 0700); err != nil {

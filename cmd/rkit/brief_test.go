@@ -12,8 +12,8 @@ import (
 
 func TestSessionBrief(t *testing.T) {
 	t.Parallel()
-	root, _ := sessionRepo(t)
-	call := sessionIn(t, root)
+	cli := sessionRepo(t)
+	root, call := cli.dir, cli.session
 	dir := call(0, "new", "round", "--why", "match invoice", "--constraint", "法人のみ", "--constraint", "offline",
 		"--background", "100.5", "--suggestion", "touch unexpected", "--acceptance", "101", "--check", "true")
 	before := call(0, "show", dir)
@@ -66,8 +66,7 @@ func TestSessionBrief(t *testing.T) {
 
 func TestBriefWithoutChecks(t *testing.T) {
 	t.Parallel()
-	root, _ := sessionRepo(t)
-	call := sessionIn(t, root)
+	call := sessionRepo(t).session
 	plain := call(0, "new", "simple")
 	brief := call(0, "brief", plain)
 	if strings.Contains(brief, "why") || !strings.Contains(brief, "simple") {
@@ -80,8 +79,9 @@ func TestBriefWithoutChecks(t *testing.T) {
 
 func TestBriefNeverRunsChecks(t *testing.T) {
 	t.Parallel()
-	root, _ := sessionRepo(t)
-	call := sessionIn(t, root)
+	cli := sessionRepo(t)
+	root := cli.dir
+	call := cli.session
 	probe := call(0, "new", "read only", "--check", "touch unexpected")
 	call(0, "brief", probe, "--current")
 	call(2, "brief", probe, "--current", "--", "touch", "unexpected")
@@ -98,8 +98,9 @@ func TestBriefNeverRunsChecks(t *testing.T) {
 
 func TestBriefDistinguishesMissingAndEmptyID(t *testing.T) {
 	t.Parallel()
-	root, state := sessionRepo(t)
-	call := sessionIn(t, root)
+	cli := sessionRepo(t)
+	root, state := cli.dir, cli.env["RKIT_STATE_DIR"]
+	call := cli.session
 	// session init accepts an explicitly empty ID. It is distinct from a missing ID.
 	legacy := filepath.Join(state, "empty-id")
 	call(0, "init", legacy, "--run-id", "", "--kind", "manual", "--objective", "manual", "--cwd", root, "--check", "true")
@@ -116,8 +117,7 @@ func TestBriefDistinguishesMissingAndEmptyID(t *testing.T) {
 
 func TestSessionRejectsInvalidNotes(t *testing.T) {
 	t.Parallel()
-	root, _ := sessionRepo(t)
-	call := sessionIn(t, root)
+	call := sessionRepo(t).session
 	call(1, "new", "invalid", "--why", "one", "--why", "two")
 	call(1, "new", "invalid", "--constraint", " ")
 	call(1, "new", "invalid", "--background", "password=sample")
@@ -126,8 +126,9 @@ func TestSessionRejectsInvalidNotes(t *testing.T) {
 
 func TestSessionInitPreservesActiveWork(t *testing.T) {
 	t.Parallel()
-	root, state := sessionRepo(t)
-	call := sessionIn(t, root)
+	cli := sessionRepo(t)
+	root, state := cli.dir, cli.env["RKIT_STATE_DIR"]
+	call := cli.session
 	id := filepath.Join(state, "manual")
 	base := []string{"init", id, "--run-id", "task", "--kind", "task", "--objective", "goal", "--cwd", root, "--why", "reason"}
 	args := slices.Concat(base, []string{"--constraint", "offline"})
