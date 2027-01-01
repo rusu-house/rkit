@@ -52,17 +52,6 @@ def skill(name):
     return {"type": "tool_use", "name": "Skill", "input": {"skill": name}}
 
 
-@contextlib.contextmanager
-def environ(**values):
-    saved = dict(os.environ)
-    try:
-        os.environ.update(values)
-        yield
-    finally:
-        os.environ.clear()
-        os.environ.update(saved)
-
-
 class SummarizeTest(unittest.TestCase):
     def test_subagent_models_and_skills_are_kept_apart(self):
         s = claude.summarize([assistant([skill("rkit:pr")], parent="t1", model="claude-haiku-5-5", mid="m2"),
@@ -122,9 +111,9 @@ class CommandTest(unittest.TestCase):
             (plugin / "claude/hooks").mkdir(parents=True)
             hooks = {"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": '"$EVAL_TEST_BIN" pre-bash-guard'}]}]}}
             (plugin / "claude/hooks/hooks.json").write_text(json.dumps(hooks))
-            with environ(EVAL_TEST_BIN=str(binary)):
+            with mock.patch.dict(os.environ, EVAL_TEST_BIN=str(binary)):
                 self.assertEqual(claude.hook_binary_sha(plugin), hashlib.sha256(b"x").hexdigest())
-            with environ(EVAL_TEST_BIN=str(plugin / "missing")):
+            with mock.patch.dict(os.environ, EVAL_TEST_BIN=str(plugin / "missing")):
                 self.assertIsNone(claude.hook_binary_sha(plugin))
 
     def test_stop_all_kills_running_children(self):
@@ -360,7 +349,7 @@ class SandboxTest(unittest.TestCase):
         keep = {"CLAUDE_CODE_OAUTH_TOKEN": "x", "CLAUDE_CODE_USE_BEDROCK": "1", "ANTHROPIC_API_KEY": "x"}
         drop = {"CLAUDE_CODE_ENTRYPOINT": "cli", "CLAUDECODE": "1", "HERDR_ENV": "1", "GIT_DIR": "/elsewhere",
                 "GH_TOKEN": "x", "GITHUB_TOKEN": "x", "RKIT_RUN_DIR": "/r"}
-        with environ(**keep, **drop), tempfile.TemporaryDirectory() as tmp:
+        with mock.patch.dict(os.environ, **keep, **drop), tempfile.TemporaryDirectory() as tmp:
             env = sandbox.child_env(Path(tmp))
         for k in keep:
             self.assertIn(k, env)
@@ -387,7 +376,7 @@ class SandboxTest(unittest.TestCase):
             (hooks / "pre-commit").write_text(f"#!/bin/sh\ntouch {marker}\n")
             (hooks / "pre-commit").chmod(0o755)
             (home / ".gitconfig").write_text(f"[core]\n\thooksPath = {hooks}\n")
-            with environ(HOME=str(home)):
+            with mock.patch.dict(os.environ, HOME=str(home)):
                 os.environ.pop("GIT_CONFIG_GLOBAL", None)
                 tree = repo.build({"commits": [("初版", {"a.txt": "a"})]}, Path(tmp) / "fx")
                 self.assertFalse(marker.exists())
@@ -404,7 +393,7 @@ class RepoTest(unittest.TestCase):
             outer = Path(tmp) / "outer"
             outer.mkdir()
             subprocess.run(["git", "init", "-q"], cwd=outer, check=True)
-            with environ(GIT_DIR=str(outer / ".git"), GIT_WORK_TREE=str(outer)):
+            with mock.patch.dict(os.environ, GIT_DIR=str(outer / ".git"), GIT_WORK_TREE=str(outer)):
                 repo.build({"commits": [("初版", {"a.txt": "a"})], "worktree": {"a.txt": "b"}}, Path(tmp) / "run")
             log = subprocess.run(["git", "log", "--oneline"], cwd=outer, capture_output=True, text=True)
             self.assertNotEqual(log.returncode, 0, log.stdout)
@@ -415,9 +404,13 @@ class RepoTest(unittest.TestCase):
                 "staged": {"b.txt": "b2"}, "worktree": {"a.txt": "a3"}, "untracked": {"c.txt": "c"}}
         with tempfile.TemporaryDirectory() as tmp:
             tree = repo.build(spec, tmp)
-            git = lambda *a: subprocess.run(["git", *a], cwd=tree, capture_output=True, text=True, check=True).stdout.rstrip()
+
+            def git(*args):
+                result = subprocess.run(["git", *args], cwd=tree, capture_output=True, text=True, check=True)
+                return result.stdout.rstrip()
+
             self.assertEqual(git("rev-parse", "--abbrev-ref", "@{u}"), "origin/feature/x")
-            status = dict((line[3:], line[:2]) for line in git("status", "--porcelain").splitlines())
+            status = {line[3:]: line[:2] for line in git("status", "--porcelain").splitlines()}
             self.assertEqual(status, {"a.txt": " M", "b.txt": "M ", "c.txt": "??"})
 
 
@@ -479,7 +472,10 @@ class ExecuteTest(unittest.TestCase):
         (evals / "run.py").write_text("")
         (evals / "fake").mkdir()
         (evals / "fake" / "eval.py").write_text(FAKE_EVAL)
-        answers = lambda before, after: {"before": before, "after": after}
+
+        def answers(before, after):
+            return {"before": before, "after": after}
+
         (evals / "fake" / "cases.json").write_text(json.dumps([
             {"id": "fixed", "want": "ok", "answers": answers("ng", "ok"), "tags": ["t"]},
             {"id": "kept", "want": "ok", "answers": answers("ok", "ok")},

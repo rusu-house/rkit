@@ -9,6 +9,8 @@ import threading
 import time
 from pathlib import Path
 
+from . import files_sha
+
 RUNNING = set()
 STOPPED = threading.Event()
 _running = threading.Lock()
@@ -74,6 +76,23 @@ def _write_prompt(proc, prompt, cancelled):
             raise
 
 
+def _events(output, raw, cancelled):
+    # Keep each complete line even if cancellation truncates the next character.
+    for data in output:
+        try:
+            line = data.decode("utf-8")
+        except UnicodeDecodeError as err:
+            if cancelled() and err.reason == "unexpected end of data" and err.end == len(data):
+                return
+            raise
+        raw.write(line)
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        yield event
+
+
 def launch(cmd, prompt, cwd, env, work, timeout, stop=None):
     """claude を動かし、(イベント列, stop で打ち切った時刻, 所要秒, 制限時間で止めたか) を返す。"""
     events, stopped_at = [], None
@@ -100,22 +119,9 @@ def launch(cmd, prompt, cwd, env, work, timeout, stop=None):
             try:
                 killer.start()
                 _write_prompt(proc, prompt, cancelled)
-                # Decode one line at a time so a truncated last character cannot
-                # hide a complete event earlier in the same read.
-                for data in proc.stdout.buffer:
-                    try:
-                        line = data.decode("utf-8")
-                    except UnicodeDecodeError as err_decode:
-                        if cancelled() and err_decode.reason == "unexpected end of data" and err_decode.end == len(data):
-                            break
-                        raise
-                    raw.write(line)
-                    try:
-                        ev = json.loads(line)
-                    except ValueError:
-                        continue
-                    events.append(ev)
-                    if stop and not cancelled() and stop(ev):
+                for event in _events(proc.stdout.buffer, raw, cancelled):
+                    events.append(event)
+                    if stop and not cancelled() and stop(event):
                         with _running:
                             if cancelled():
                                 continue
@@ -142,51 +148,72 @@ def stop_all():
             _signal_group(proc, signal.SIGKILL)
 
 
-def summarize(events):
-    """使ったツール、呼ばれたスキル、モデル、使用量、トランスクリプトをまとめる。
+class _Transcript:
+    """ツールの呼び出しと応答を出現順に保持する。スキルの判定は親の呼び出しに限る。"""
 
-    スキルとモデルはメインのエージェントの分だけを数え、サブエージェントのモデルは sub_models に分ける。
-    """
-    skills, agents, tools, models, sub_models, seen = [], [], 0, set(), set(), {}
-    turns, result = [], None
-    for ev in events:
-        kind = ev.get("type")
+    def __init__(self):
+        self.turns = []
+        self.skills = []
+        self.agents = []
+        self.tool_calls = 0
+
+    def add_assistant(self, content, subagent):
+        for block in content or []:
+            kind = block.get("type")
+            if kind == "text" and block.get("text", "").strip():
+                self.turns.append({"role": "assistant", "content": block["text"]})
+            elif kind == "thinking" and block.get("thinking"):
+                self.turns.append({"role": "assistant", "content": "", "thinking": block["thinking"]})
+            elif kind == "tool_use":
+                self._add_call(block["name"], block.get("input", {}), subagent)
+
+    def _add_call(self, name, args, subagent):
+        self.tool_calls += 1
+        if name == "Skill" and not subagent:
+            self.skills.append(args.get("skill"))
+        if name in ("Agent", "Task"):
+            self.agents.append(args.get("subagent_type"))
+        self.turns.append({"role": "tool_call", "name": name, "content": json.dumps(args, ensure_ascii=False, indent=2)})
+
+    def add_tool_results(self, content):
+        if not isinstance(content, list):
+            return
+        for block in content:
+            if block.get("type") != "tool_result":
+                continue
+            text = block.get("content")
+            if not isinstance(text, str):
+                text = "\n".join(part.get("text", "") for part in text or [] if isinstance(part, dict))
+            self.turns.append({"role": "tool_result", "content": text[:4000]})
+
+
+def summarize(events):
+    """最終結果に使用量がないときは、メッセージごとの最後の使用量を合計する。"""
+    models, sub_models = set(), set()
+    transcript = _Transcript()
+    snapshots, result = {}, None
+    for event in events:
+        kind = event.get("type")
         if kind == "result":
-            result = ev
-        if kind == "assistant":
-            msg = ev.get("message", {})
-            sub = bool(ev.get("parent_tool_use_id"))
-            if msg.get("model"):
-                (sub_models if sub else models).add(msg["model"])
-            if msg.get("usage"):
-                seen[msg.get("id")] = msg["usage"]
-            for b in msg.get("content") or []:
-                if b.get("type") == "text" and b.get("text", "").strip():
-                    turns.append({"role": "assistant", "content": b["text"]})
-                elif b.get("type") == "thinking" and b.get("thinking"):
-                    turns.append({"role": "assistant", "content": "", "thinking": b["thinking"]})
-                elif b.get("type") == "tool_use":
-                    tools += 1
-                    inp = b.get("input", {})
-                    if b["name"] == "Skill" and not sub:
-                        skills.append(inp.get("skill"))
-                    if b["name"] in ("Agent", "Task"):
-                        agents.append(inp.get("subagent_type"))
-                    turns.append({"role": "tool_call", "name": b["name"],
-                                  "content": json.dumps(inp, ensure_ascii=False, indent=2)})
-        if kind == "user":
-            content = ev.get("message", {}).get("content")
-            for b in content if isinstance(content, list) else []:
-                if b.get("type") == "tool_result":
-                    c = b.get("content")
-                    text = c if isinstance(c, str) else "\n".join(x.get("text", "") for x in c or [] if isinstance(x, dict))
-                    turns.append({"role": "tool_result", "content": text[:4000]})
+            result = event
+        elif kind == "user":
+            transcript.add_tool_results(event.get("message", {}).get("content"))
+        elif kind == "assistant":
+            message = event.get("message", {})
+            subagent = bool(event.get("parent_tool_use_id"))
+            if message.get("model"):
+                (sub_models if subagent else models).add(message["model"])
+            if message.get("usage"):
+                snapshots[message.get("id")] = message["usage"]
+            transcript.add_assistant(message.get("content"), subagent)
+
     keys = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
-    source = [result["usage"]] if result and result.get("usage") else list(seen.values())
-    usage = {k: sum(u.get(k) or 0 for u in source) for k in keys}
-    return {"skills": skills, "agents": agents, "tool_calls": tools, "models": sorted(models),
-            "sub_models": sorted(sub_models), "usage": usage, "usage_partial": not (result and result.get("usage")),
-            "cost_usd": (result or {}).get("total_cost_usd"), "turns": turns, "result": result}
+    final = (result or {}).get("usage")
+    source = [final] if final else snapshots.values()
+    usage = {key: sum(row.get(key) or 0 for row in source) for key in keys}
+    return {"skills": transcript.skills, "agents": transcript.agents, "tool_calls": transcript.tool_calls,
+            "models": sorted(models), "sub_models": sorted(sub_models), "usage": usage, "usage_partial": not final,
+            "cost_usd": (result or {}).get("total_cost_usd"), "turns": transcript.turns, "result": result}
 
 
 def plugin_sha(plugin):
@@ -195,10 +222,7 @@ def plugin_sha(plugin):
     paths = sorted(tree) + [plugin / "shared/AGENTS.md", plugin / "shared/modes/interactive.md",
                             plugin / "claude/settings.json", plugin / "claude/hooks/hooks.json",
                             plugin / ".claude-plugin/plugin.json"]
-    h = hashlib.sha256()
-    for p in paths:
-        h.update(str(p.relative_to(plugin)).encode() + b"\0" + p.read_bytes() + b"\0")
-    return h.hexdigest()
+    return files_sha(plugin, paths)
 
 
 def hook_binary_sha(plugin):

@@ -1,6 +1,6 @@
 """eval を条件ごとに流し、結果を 1 回の実行のディレクトリにまとめる。"""
+import ast
 import datetime
-import hashlib
 import json
 import random
 import sys
@@ -11,9 +11,7 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-import ast
-
-from runner import EVALS, ROOT, claude, load, report, rows
+from runner import EVALS, ROOT, claude, files_sha, load, report, rows
 from runner.trial import Plumbing, Trial
 
 FLOW_ROOT = ROOT / ".claude" / "hillclimb"
@@ -61,10 +59,7 @@ def _harness_files(name):
 
 
 def harness_sha(name):
-    h = hashlib.sha256()
-    for p in _harness_files(name):
-        h.update(str(p.relative_to(EVALS)).encode() + b"\0" + p.read_bytes() + b"\0")
-    return h.hexdigest()
+    return files_sha(EVALS, _harness_files(name))
 
 
 def approve(evals):
