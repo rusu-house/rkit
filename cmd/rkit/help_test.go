@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"rkit/internal/args"
-	"rkit/internal/testkit"
 	"slices"
 	"strings"
 	"testing"
@@ -14,15 +13,16 @@ import (
 func TestPublicHelp(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	testkit.Setenv(t, "PATH", root)
-	testkit.Setenv(t, "RKIT_ROOT", filepath.Join(root, "missing"))
-	testkit.Setenv(t, "RKIT_CONFIG", filepath.Join(root, "missing.json"))
-	testkit.Setenv(t, "RKIT_STATE_DIR", filepath.Join(root, "state"))
+	cli := newCLI(t, root)
+	cli.env["PATH"] = root
+	cli.env["RKIT_ROOT"] = filepath.Join(root, "missing")
+	cli.env["RKIT_CONFIG"] = filepath.Join(root, "missing.json")
+	cli.env["RKIT_STATE_DIR"] = filepath.Join(root, "state")
 	read := func(path string) string {
 		t.Helper()
 		argv := strings.Fields(path)
-		long := invoke(t, root, rkitBinary, "", append(argv, "--help")...)
-		short := invoke(t, root, rkitBinary, "", append(argv, "-h")...)
+		long := cli.invoke(append(argv, "--help")...)
+		short := cli.invoke(append(argv, "-h")...)
 		if long != short || long.code != 0 || long.stderr != "" || !strings.Contains(long.stdout, "Usage: rkit ") {
 			t.Fatalf("%s: long=%+v short=%+v", path, long, short)
 		}
@@ -76,6 +76,7 @@ func TestPublicHelp(t *testing.T) {
 func TestHelpPaths(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
+	cli := newCLI(t, root)
 	for _, tc := range []struct{ path, contains string }{
 		{"worker start", "DIR --role ROLE"},
 		{"worker start", "investigator"},
@@ -91,13 +92,13 @@ func TestHelpPaths(t *testing.T) {
 		{"launch", "[options] [-- AGENT_ARGS...]"},
 		{"--dry-run", "rkit worker --help"},
 	} {
-		got := invoke(t, root, rkitBinary, "", strings.Fields(tc.path+" --help")...)
+		got := cli.invoke(strings.Fields(tc.path + " --help")...)
 		if got.code != 0 || !strings.Contains(got.stdout, tc.contains) {
 			t.Errorf("%s: want %q in %+v", tc.path, tc.contains, got)
 		}
 	}
 	for _, path := range []string{"launch --dry-run -- --help", "--dry-run -- -h", "resume chat-id --dry-run -- --help"} {
-		got := invoke(t, root, rkitBinary, "", strings.Fields(path)...)
+		got := cli.invoke(strings.Fields(path)...)
 		if got.code != 0 || strings.Contains(got.stdout, "Usage:") || !strings.Contains(got.stdout, "-h") {
 			t.Errorf("%s: agent help was not forwarded: %+v", path, got)
 		}

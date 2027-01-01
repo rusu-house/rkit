@@ -41,7 +41,7 @@ esac
 }
 
 func TestUpdateVerifiesRelease(t *testing.T) {
-	bin := buildCLI(t)
+	bin := testkit.BuildCLI(t, t.TempDir())
 	home, tmp := isolatedHome(t), t.TempDir()
 	write := func(path, body string) {
 		t.Helper()
@@ -98,7 +98,7 @@ esac
 	if err := core.AtomicJSON(overlay, object{"Replace": object{src: old}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Rename(buildCLI(t, "-overlay="+overlay), installed); err != nil {
+	if err := os.Rename(testkit.BuildCLI(t, t.TempDir(), "-overlay="+overlay), installed); err != nil {
 		t.Fatal(err)
 	}
 	before := map[string]fileStamp{installed: inspect(t, installed), profile: inspect(t, profile)}

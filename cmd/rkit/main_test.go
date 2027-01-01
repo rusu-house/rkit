@@ -22,34 +22,44 @@ type result struct {
 	code           int
 }
 
-var rkitBinary string
-
 func TestMain(m *testing.M) {
-	testkit.Isolate()
-	dir, err := os.MkdirTemp("", "rkit-test-")
-	if err != nil {
-		panic(err)
-	}
-	rkitBinary = filepath.Join(dir, "rkit")
-	cmd := exec.Command("go", "build", "-o", rkitBinary, ".")
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	code := 1
-	if cmd.Run() == nil {
-		os.Setenv("HOME", dir)
-		_ = exec.Command(rkitBinary, "--version").Run()
-		code = m.Run()
-	}
-	os.RemoveAll(dir)
-	os.Exit(code)
+	os.Exit(testkit.RunWithCLI(m))
 }
 
-func invoke(t *testing.T, dir, bin, stdin string, args ...string) result {
+type testCLI struct {
+	t   *testing.T
+	dir string
+	bin string
+	env map[string]string
+}
+
+func newCLI(t *testing.T, dir string) testCLI {
+	return testCLI{t: t, dir: dir, bin: testkit.CLI, env: map[string]string{}}
+}
+
+// at changes only the working directory for this invocation.
+func (c testCLI) at(dir string) testCLI {
+	c.dir = dir
+	return c
+}
+
+func (c testCLI) invoke(args ...string) result {
+	c.t.Helper()
+	return c.withInput("", args...)
+}
+
+func (c testCLI) withInput(stdin string, args ...string) result {
+	t := c.t
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.Env = append(testkit.Environ(t), "HOME="+t.TempDir())
-	cmd.Dir = dir
+	cmd := exec.CommandContext(ctx, c.bin, args...)
+	cmd.Env = os.Environ()
+	for key, value := range c.env {
+		cmd.Env = append(cmd.Env, key+"="+value)
+	}
+	cmd.Env = append(cmd.Env, "HOME="+t.TempDir())
+	cmd.Dir = c.dir
 	cmd.Stdin = strings.NewReader(stdin)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -62,12 +72,27 @@ func invoke(t *testing.T, dir, bin, stdin string, args ...string) result {
 	return result{stdout.String(), stderr.String(), cmd.ProcessState.ExitCode()}
 }
 
-func sessionRepo(t *testing.T) (root, state string) {
+func (c testCLI) expect(want int, args ...string) result {
+	c.t.Helper()
+	got := c.invoke(args...)
+	if got.code != want {
+		c.t.Fatalf("%v: want exit %d, got %+v", args, want, got)
+	}
+	return got
+}
+
+func (c testCLI) session(want int, args ...string) string {
+	c.t.Helper()
+	got := c.expect(want, append([]string{"session"}, args...)...)
+	return strings.TrimSpace(got.stdout)
+}
+
+func sessionRepo(t *testing.T) testCLI {
 	t.Helper()
-	root, state = repo(t), t.TempDir()
-	testkit.Setenv(t, "RKIT_STATE_DIR", state)
-	testkit.Setenv(t, "HERDR_ENV", "0")
-	return root, state
+	cli := newCLI(t, repo(t))
+	cli.env["RKIT_STATE_DIR"] = t.TempDir()
+	cli.env["HERDR_ENV"] = "0"
+	return cli
 }
 
 func repoWriter(t *testing.T, root string, mode os.FileMode) func(string, string) {
@@ -77,18 +102,6 @@ func repoWriter(t *testing.T, root string, mode os.FileMode) func(string, string
 		if err := os.WriteFile(filepath.Join(root, name), []byte(body), mode); err != nil {
 			t.Fatal(err)
 		}
-	}
-}
-
-func sessionIn(t *testing.T, dir string) func(int, ...string) string {
-	t.Helper()
-	return func(want int, args ...string) string {
-		t.Helper()
-		got := invoke(t, dir, rkitBinary, "", append([]string{"session"}, args...)...)
-		if got.code != want {
-			t.Fatalf("session %v: want exit %d, got %+v", args, want, got)
-		}
-		return strings.TrimSpace(got.stdout)
 	}
 }
 
@@ -109,9 +122,10 @@ func repo(t *testing.T) string {
 func TestStatusline(t *testing.T) {
 	t.Parallel()
 	dir := repo(t)
+	cli := newCLI(t, dir)
 	show := func(input string) {
 		t.Helper()
-		if got := invoke(t, dir, rkitBinary, input, "statusline"); got.code != 0 || got.stderr != "" {
+		if got := cli.withInput(input, "statusline"); got.code != 0 || got.stderr != "" {
 			t.Errorf("%q: %+v", input, got)
 		}
 	}
@@ -149,9 +163,10 @@ func TestResetTime(t *testing.T) {
 func TestFingerprint(t *testing.T) {
 	t.Parallel()
 	dir := repo(t)
+	cli := newCLI(t, dir)
 	check := func() string {
 		t.Helper()
-		got := invoke(t, dir, rkitBinary, "", "review", "fingerprint", "--cwd="+dir)
+		got := cli.invoke("review", "fingerprint", "--cwd="+dir)
 		digest := strings.TrimSuffix(got.stdout, "\n")
 		if _, err := hex.DecodeString(digest); got.code != 0 || err != nil || len(digest) != 64 || got.stdout != digest+"\n" {
 			t.Fatalf("expected a single fingerprint, got %+v", got)
@@ -196,7 +211,7 @@ func TestFingerprint(t *testing.T) {
 		{1, []string{"--expect=" + clean}}, {1, []string{"--expect="}}, {1, []string{"--cwd", "/nonexistent"}}, {1, []string{"extra"}},
 		{2, []string{"--unknown"}}, {2, []string{"--cwd"}},
 	} {
-		if got := invoke(t, dir, rkitBinary, "", append([]string{"review", "fingerprint"}, tc.args...)...); got.code != tc.code {
+		if got := cli.invoke(append([]string{"review", "fingerprint"}, tc.args...)...); got.code != tc.code {
 			t.Errorf("%v: %+v", tc.args, got)
 		}
 	}
@@ -205,12 +220,13 @@ func TestFingerprint(t *testing.T) {
 func TestRegistry(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	help := invoke(t, dir, rkitBinary, "", "--help")
+	cli := newCLI(t, dir)
+	help := cli.invoke("--help")
 	if help.code != 0 || help.stderr != "" || !strings.Contains(help.stdout, "session new") || strings.Contains(help.stdout, "review-gate") || strings.Contains(help.stdout, "pre-bash-guard") {
 		t.Fatal(help)
 	}
 	for _, args := range [][]string{{"--version"}, {"unknown-command"}} {
-		got := invoke(t, dir, rkitBinary, "", args...)
+		got := cli.invoke(args...)
 		want := 0
 		if args[0] == "unknown-command" {
 			want = 2
@@ -220,7 +236,7 @@ func TestRegistry(t *testing.T) {
 		}
 	}
 	seen := map[string]bool{}
-	testkit.Setenv(t, "RKIT_ADVISOR", "")
+	cli.env["RKIT_ADVISOR"] = ""
 	for _, c := range commands {
 		if c.run == nil {
 			t.Fatalf("missing handler for %s", c.name)
@@ -230,7 +246,7 @@ func TestRegistry(t *testing.T) {
 		}
 		seen[c.name] = true
 		if c.policy&skipAdvisor != 0 {
-			if got := invoke(t, dir, rkitBinary, "{}", c.name); got != (result{}) {
+			if got := cli.withInput("{}", c.name); got != (result{}) {
 				t.Fatalf("%s: %v", c.name, got)
 			}
 		}
@@ -248,7 +264,7 @@ codex-hook codex-ready claude-channel
 advisor advisor-hook mcp-read-gate worker-write-gate worker-tools
 land post-pr-created resume-runs pr-monitor
 resume config session inbox worker review pr layout doctor memory`
-	got := invoke(t, t.TempDir(), rkitBinary, "", "--list-commands")
+	got := newCLI(t, t.TempDir()).invoke("--list-commands")
 	if got.code != 0 || got.stderr != "" || got.stdout != strings.Join(strings.Fields(want), "\n")+"\n" {
 		t.Fatalf("unexpected command surface: %+v", got)
 	}
@@ -270,7 +286,7 @@ func TestImplicitLaunch(t *testing.T) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, rkitBinary)
+		cmd := exec.CommandContext(ctx, testkit.CLI)
 		cmd.Dir = home
 		cmd.Env = []string{"HOME=" + home, "PATH=" + home, "RKIT_ROOT=" + home, "RKIT_CALLER_SESSION=caller", "CLAUDE_CODE_SESSION_ID=old"}
 		var stdout, stderr bytes.Buffer
@@ -291,7 +307,8 @@ func TestImplicitLaunch(t *testing.T) {
 func TestCLIDiagnostics(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	testkit.Setenv(t, "LANG", "ja_JP.UTF-8")
+	cli := newCLI(t, dir)
+	cli.env["LANG"] = "ja_JP.UTF-8"
 	for _, tc := range []struct{ args, want string }{
 		{"unknown-command", "Unknown command: unknown-command"},
 		{"install --mode invalid", "--mode must be interactive or autonomous"},
@@ -310,7 +327,7 @@ func TestCLIDiagnostics(t *testing.T) {
 		{"review fingerprint --bad", "Unknown option: --bad"},
 		{"signals-reclassify --days nope", "--days requires an integer, got nope"},
 	} {
-		got := invoke(t, dir, rkitBinary, "", strings.Fields(tc.args)...)
+		got := cli.invoke(strings.Fields(tc.args)...)
 		if got.code != 2 || got.stdout != "" || got.stderr != tc.want+"\n" {
 			t.Errorf("%s: %+v", tc.args, got)
 		}
@@ -322,11 +339,12 @@ func TestCLIDiagnostics(t *testing.T) {
 func TestUnknownOptions(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
+	cli := newCLI(t, dir)
 	var check func(path []string, topic args.Topic)
 	check = func(path []string, topic args.Topic) {
 		path = append(slices.Clone(path), topic.Name)
 		if len(topic.Children) == 0 {
-			got := invoke(t, dir, rkitBinary, "", append(path, "-x")...)
+			got := cli.invoke(append(path, "-x")...)
 			if got.code != 2 || !strings.Contains(got.stdout+got.stderr, "Unknown option: -x") {
 				t.Errorf("%v: %+v", path, got)
 			}
@@ -348,13 +366,14 @@ func TestUnknownOptions(t *testing.T) {
 func TestDashDirectory(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
+	cli := newCLI(t, dir)
 	for _, name := range []string{"-x", "-h", "--help"} {
 		for _, input := range []string{
 			"session show -- DIR", "session verify -- DIR", "session verify -- DIR -- true",
 			"session baseline -- DIR -- true", "inbox -- DIR list", "worker guide -- DIR",
 			"worker plan -- DIR", "land --dry-run -- DIR",
 		} {
-			got := invoke(t, dir, rkitBinary, "", strings.Fields(strings.ReplaceAll(input, "DIR", name))...)
+			got := cli.invoke(strings.Fields(strings.ReplaceAll(input, "DIR", name))...)
 			if got.code == 0 || strings.Contains(got.stdout, "Usage:") || strings.Contains(got.stderr, "Unknown option") || !strings.Contains(got.stderr, name) {
 				t.Errorf("%s %s: %+v", input, name, got)
 			}
@@ -365,12 +384,13 @@ func TestDashDirectory(t *testing.T) {
 func TestWorkSession(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
+	cli := newCLI(t, root)
 	state := filepath.Join(root, "state with spaces")
-	testkit.Setenv(t, "RKIT_STATE_DIR", state)
-	testkit.Setenv(t, "RKIT_CALLER_SESSION", "chat-id")
+	cli.env["RKIT_STATE_DIR"] = state
+	cli.env["RKIT_CALLER_SESSION"] = "chat-id"
 	call := func(code int, args ...string) string {
 		t.Helper()
-		got := invoke(t, root, rkitBinary, "", args...)
+		got := cli.invoke(args...)
 		if got.code != code || (code == 0 && got.stderr != "") {
 			t.Fatalf("%v: %+v", args, got)
 		}
@@ -409,9 +429,9 @@ func TestWorkSession(t *testing.T) {
 	if got := call(0, "session", "show", dir); got != before {
 		t.Fatal("listing changed the session")
 	}
-	testkit.Setenv(t, "RKIT_RUN_DIR", dir)
+	cli.env["RKIT_RUN_DIR"] = dir
 	call(2, "session", "done", dir, "self approval")
-	testkit.Setenv(t, "RKIT_RUN_DIR", "")
+	cli.env["RKIT_RUN_DIR"] = ""
 	call(2, "session", "done", dir, " ")
 	call(2, "session", "done", dir, "result", "--actor", "hook")
 	call(1, "session", "done", dir, "stale", "--expected-revision", "1")
@@ -427,7 +447,7 @@ func TestWorkSession(t *testing.T) {
 	if got := call(0, "session", "show", dir); !strings.Contains(got, "completed") {
 		t.Fatal(got)
 	}
-	testkit.Setenv(t, "RKIT_ADVISOR", "1")
+	cli.env["RKIT_ADVISOR"] = "1"
 	if got := call(0, "session"); got != "" {
 		t.Fatalf("advisor listed sessions: %s", got)
 	}
@@ -436,10 +456,12 @@ func TestWorkSession(t *testing.T) {
 func TestCloneLauncher(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
+	cli := newCLI(t, dir)
 	recorder := filepath.Join(dir, "record args")
 	testkit.Command(t, recorder, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n")
-	testkit.Setenv(t, "RKIT_BIN", recorder)
-	launcher, err := filepath.Abs("../../rkit.sh")
+	cli.env["RKIT_BIN"] = recorder
+	var err error
+	cli.bin, err = filepath.Abs("../../rkit.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -457,7 +479,7 @@ func TestCloneLauncher(t *testing.T) {
 		{[]string{"--", "update"}, true},
 		{[]string{"--agent", "codex", "install"}, true},
 	} {
-		got := invoke(t, dir, launcher, "", tc.args...)
+		got := cli.invoke(tc.args...)
 		want := tc.args
 		if tc.launch {
 			want = append([]string{"launch"}, want...)
@@ -471,18 +493,19 @@ func TestCloneLauncher(t *testing.T) {
 func TestShortCommands(t *testing.T) {
 	t.Parallel()
 	dir := repo(t)
+	cli := newCLI(t, dir)
 	for _, tc := range [][2]string{
 		{"resume chat-id --agent codex --dry-run", "launch --resume chat-id --agent codex --dry-run"},
 		{"resume chat-id --agent claude --dry-run", "launch --resume chat-id --agent claude --dry-run"},
 	} {
-		got := invoke(t, dir, rkitBinary, "", strings.Fields(tc[0])...)
-		want := invoke(t, dir, rkitBinary, "", strings.Fields(tc[1])...)
+		got := cli.invoke(strings.Fields(tc[0])...)
+		want := cli.invoke(strings.Fields(tc[1])...)
 		if got.code != 0 || got != want {
 			t.Errorf("%v: %+v, want %+v", tc, got, want)
 		}
 	}
 	for _, name := range []string{"worker", "review", "pr", "inbox", "layout"} {
-		got := invoke(t, dir, rkitBinary, "{}", name)
+		got := cli.withInput("{}", name)
 		if got.code != 0 || !strings.Contains(got.stdout, "rkit "+name) {
 			t.Errorf("%s should display help: %+v", name, got)
 		}

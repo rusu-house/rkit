@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"rkit/internal/core"
 	"rkit/internal/testkit"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -51,24 +52,8 @@ type sandbox struct {
 	env                    []string
 }
 
-var builtRkit string
-
 func TestMain(m *testing.M) {
-	testkit.Isolate()
-	dir, err := os.MkdirTemp("", "rkit-review-test-")
-	if err != nil {
-		panic(err)
-	}
-	builtRkit = filepath.Join(dir, "rkit")
-	cmd := exec.Command("go", "build", "-o", builtRkit, "../../cmd/rkit")
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	code := 1
-	if cmd.Run() == nil {
-		_ = exec.Command(builtRkit, "--version").Run()
-		code = m.Run()
-	}
-	os.RemoveAll(dir)
-	os.Exit(code)
+	os.Exit(testkit.RunWithCLI(m))
 }
 
 func newSandbox(t *testing.T) sandbox {
@@ -83,7 +68,7 @@ func newSandbox(t *testing.T) sandbox {
 			t.Fatal(err)
 		}
 	}
-	if err := os.Link(builtRkit, filepath.Join(bin, "rkit")); err != nil {
+	if err := os.Link(testkit.CLI, filepath.Join(bin, "rkit")); err != nil {
 		t.Fatal(err)
 	}
 	tools := testkit.GitDir
@@ -110,7 +95,7 @@ func (s sandbox) invoke(t *testing.T, code int, input string, extra []string, ar
 		name = filepath.Join(s.tools, argv[0])
 	}
 	cmd := exec.CommandContext(ctx, name, argv[1:]...)
-	cmd.Env = append(s.env, extra...)
+	cmd.Env = slices.Concat(s.env, extra)
 	cmd.Dir = s.repo
 	cmd.Stdin = strings.NewReader(input)
 	var out, stderr bytes.Buffer

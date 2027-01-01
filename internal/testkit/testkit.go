@@ -6,7 +6,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 )
 
@@ -74,37 +73,6 @@ func Isolate() {
 		GitDir = strings.TrimSpace(string(out))
 	}
 	os.Setenv("PATH", GitDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-}
-
-var children sync.Map
-
-// Setenv sets a variable for the commands this test starts with Environ. The
-// test process keeps its own environment, so the test can run in parallel.
-func Setenv(t testing.TB, key, value string) {
-	t.Helper()
-	env, loaded := children.LoadOrStore(t.Name(), map[string]string{})
-	if !loaded {
-		t.Cleanup(func() { children.Delete(t.Name()) })
-	}
-	env.(map[string]string)[key] = value
-}
-
-// Environ returns the environment for a command started by this test. A
-// subtest inherits from its parent.
-func Environ(t testing.TB) []string {
-	env := os.Environ()
-	name := t.Name()
-	for i := 0; i <= len(name); i++ {
-		if i < len(name) && name[i] != '/' {
-			continue
-		}
-		if own, ok := children.Load(name[:i]); ok {
-			for key, value := range own.(map[string]string) {
-				env = append(env, key+"="+value)
-			}
-		}
-	}
-	return env
 }
 
 // SignCommits makes Git sign commits in root with a fake program and print the

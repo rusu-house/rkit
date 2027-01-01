@@ -74,7 +74,7 @@ func installed(t *testing.T) string {
 	if err := os.MkdirAll(bin, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Link(rkitBinary, filepath.Join(bin, "rkit")); err != nil {
+	if err := os.Link(testkit.CLI, filepath.Join(bin, "rkit")); err != nil {
 		t.Fatal(err)
 	}
 	return home
@@ -248,8 +248,9 @@ func TestCoordinatorStopChecks(t *testing.T) {
 				t.Fatal(err)
 			}
 			state := t.TempDir()
-			testkit.Setenv(t, "RKIT_STATE_DIR", state)
-			testkit.Setenv(t, "COUNTER", filepath.Join(state, "counter"))
+			cli := newCLI(t, dir)
+			cli.env["RKIT_STATE_DIR"] = state
+			cli.env["COUNTER"] = filepath.Join(state, "counter")
 			if err := os.Mkdir(filepath.Join(dir, ".rkit"), 0700); err != nil {
 				t.Fatal(err)
 			}
@@ -268,7 +269,7 @@ func TestCoordinatorStopChecks(t *testing.T) {
 			}
 			stop := func(code int) string {
 				t.Helper()
-				got := invoke(t, dir, rkitBinary, string(event), handler)
+				got := cli.withInput(string(event), handler)
 				if got.code != code {
 					t.Fatalf("expected %d, got %+v", code, got)
 				}
@@ -277,10 +278,10 @@ func TestCoordinatorStopChecks(t *testing.T) {
 			write("source", "broken")
 			write("diagnostic", "password:\nvalue-only\n"+strings.Repeat("line\n", 57))
 			stop(0) // shadow by default
-			testkit.Setenv(t, "RKIT_STOP_CHECKS", "on")
-			testkit.Setenv(t, "RKIT_ROLE", "implementer")
+			cli.env["RKIT_STOP_CHECKS"] = "on"
+			cli.env["RKIT_ROLE"] = "implementer"
 			stop(0) // a native worker has no run directory
-			testkit.Setenv(t, "RKIT_ROLE", "")
+			cli.env["RKIT_ROLE"] = ""
 			// None of the original command arguments, stdout or stderr may
 			// appear in the hook response, including across chunk boundaries.
 			failure := func() {

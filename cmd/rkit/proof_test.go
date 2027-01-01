@@ -12,15 +12,16 @@ import (
 func TestTaskProof(t *testing.T) {
 	t.Parallel()
 	root := repo(t)
-	testkit.Setenv(t, "RKIT_STATE_DIR", t.TempDir())
-	testkit.Setenv(t, "RKIT_ROLE", "")
-	testkit.Setenv(t, "RKIT_RUN_DIR", "")
+	cli := newCLI(t, root)
+	cli.env["RKIT_STATE_DIR"] = t.TempDir()
+	cli.env["RKIT_ROLE"] = ""
+	cli.env["RKIT_RUN_DIR"] = ""
 	counter := filepath.Join(t.TempDir(), "counter")
-	testkit.Setenv(t, "COUNTER", counter)
+	cli.env["COUNTER"] = counter
 	write := repoWriter(t, root, 0700)
 	write("probe", "#!/bin/sh\necho attempt >> \"$COUNTER\"\ntest -f repaired\n")
 	write("behavior", "sensitive-example")
-	call := sessionIn(t, root)
+	call := cli.session
 	dir := call(0, "new", "repair", "--regression", "./probe", "--equivalent", "cat behavior", "--prove", "test -f repaired")
 	call(1, "verify", dir, "--", "./probe")
 	call(1, "baseline", dir, "--", "test", "-f", "repaired")
@@ -80,27 +81,28 @@ func TestTaskProof(t *testing.T) {
 func TestContinueAfterFailure(t *testing.T) {
 	t.Parallel()
 	root := repo(t)
+	cli := newCLI(t, root)
 	state := t.TempDir()
-	testkit.Setenv(t, "RKIT_STATE_DIR", state)
+	cli.env["RKIT_STATE_DIR"] = state
 	counter := filepath.Join(state, "calls")
-	testkit.Setenv(t, "COUNTER", counter)
-	testkit.Setenv(t, "RESULT", "7")
+	cli.env["COUNTER"] = counter
+	cli.env["RESULT"] = "7"
 	testkit.Command(t, filepath.Join(root, "check"), "#!/bin/sh\necho \"$1\" >> \"$COUNTER\"\nif test \"$1\" = second; then exit \"$RESULT\"; fi\n")
 	checks := []string{"--check", "./check first", "--check", "./check second", "--check", "./check last"}
-	created := invoke(t, root, rkitBinary, "", append([]string{"session", "new", "resume"}, checks...)...)
+	created := cli.invoke(append([]string{"session", "new", "resume"}, checks...)...)
 	if created.code != 0 {
 		t.Fatal(created)
 	}
 	dir := strings.TrimSpace(created.stdout)
 	resume := func(code int, message string, args ...string) {
 		t.Helper()
-		got := invoke(t, root, rkitBinary, "", append([]string{"session", "continue", dir}, args...)...)
+		got := cli.invoke(append([]string{"session", "continue", dir}, args...)...)
 		if got.code != code || !strings.Contains(got.stderr, message) {
 			t.Fatalf("want %d and %q, got %+v", code, message, got)
 		}
 	}
 	resume(7, "exit 7): ./check second", checks...)
-	testkit.Setenv(t, "RESULT", "0")
+	cli.env["RESULT"] = "0"
 	resume(10, "./check last", checks[:4]...)
 	resume(0, "Skipped 2", checks...)
 	resume(0, "Skipped 3", checks...)
@@ -116,13 +118,14 @@ func TestContinueAfterFailure(t *testing.T) {
 func TestRejectInvalidBaseline(t *testing.T) {
 	t.Parallel()
 	root := repo(t)
-	testkit.Setenv(t, "RKIT_STATE_DIR", t.TempDir())
+	cli := newCLI(t, root)
+	cli.env["RKIT_STATE_DIR"] = t.TempDir()
 	for _, pair := range [][2]string{{"--regression", "true"}, {"--regression", "no-such-program-rkit"}, {"--equivalent", "true"}, {"--equivalent", "false"}} {
-		got := invoke(t, root, rkitBinary, "", "session", "new", "repro", pair[0], pair[1])
+		got := cli.invoke("session", "new", "repro", pair[0], pair[1])
 		if got.code != 0 {
 			t.Fatal(got)
 		}
-		if b := invoke(t, root, rkitBinary, "", "session", "baseline", strings.TrimSpace(got.stdout), "--", pair[1]); b.code == 0 {
+		if b := cli.invoke("session", "baseline", strings.TrimSpace(got.stdout), "--", pair[1]); b.code == 0 {
 			t.Fatal(pair)
 		}
 	}
@@ -131,19 +134,20 @@ func TestRejectInvalidBaseline(t *testing.T) {
 func TestAuditChangedPath(t *testing.T) {
 	t.Parallel()
 	root := repo(t)
-	testkit.Setenv(t, "RKIT_STATE_DIR", t.TempDir())
-	testkit.Setenv(t, "RKIT_ROLE", "")
-	testkit.Setenv(t, "RKIT_RUN_DIR", "")
+	cli := newCLI(t, root)
+	cli.env["RKIT_STATE_DIR"] = t.TempDir()
+	cli.env["RKIT_ROLE"] = ""
+	cli.env["RKIT_RUN_DIR"] = ""
 	bin := t.TempDir()
 	probe := filepath.Join(bin, "check-fix")
 	testkit.Command(t, probe, "#!/bin/sh\nexit 0\n")
 	original := os.Getenv("PATH")
-	testkit.Setenv(t, "PATH", bin+":"+original)
-	call := sessionIn(t, root)
+	cli.env["PATH"] = bin + ":" + original
+	call := cli.session
 	dir := call(0, "new", "Verify 0123456789012345678901234567890123456789", "--prove", "check-fix")
 	call(0, "verify", dir, "--", "check-fix")
 	call(0, "done", dir, "checked")
-	testkit.Setenv(t, "PATH", original)
+	cli.env["PATH"] = original
 	call(2, "audit", dir, "--", probe)
 	call(0, "audit", dir, "--", "true")
 }

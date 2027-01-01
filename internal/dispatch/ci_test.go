@@ -19,10 +19,7 @@ func TestCIDiagnosisHandoff(t *testing.T) {
 		t.Fatal(err)
 	}
 	bin := filepath.Join(root, "bin")
-	exe := filepath.Join(bin, "rkit")
-	if data, err := exec.Command("go", "build", "-o", exe, "../../cmd/rkit").CombinedOutput(); err != nil {
-		t.Fatalf("build CLI: %v\n%s", err, data)
-	}
+	exe := testkit.BuildCLI(t, bin)
 	testkit.Command(t, filepath.Join(bin, "herdr"), fakeHerdr)
 	dir := filepath.Join(root, "runs", "ledger", "ci")
 	env := []string{"PATH=" + bin, "HOME=" + root, "RKIT_ROOT=" + root, "RKIT_STATE_DIR=" + root, "RKIT_RECEIPT_SECONDS=0", "RKIT_WORKER_REAP=off", "BIND=yes", "ACTIVITY=working"}

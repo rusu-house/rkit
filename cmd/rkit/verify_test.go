@@ -6,7 +6,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"rkit/internal/testkit"
 	"slices"
 	"strings"
 	"testing"
@@ -14,8 +13,9 @@ import (
 
 func TestSessionVerification(t *testing.T) {
 	t.Parallel()
-	root, _ := sessionRepo(t)
-	testkit.Setenv(t, "CHECK_RESULT", "0")
+	cli := sessionRepo(t)
+	root := cli.dir
+	cli.env["CHECK_RESULT"] = "0"
 	write := repoWriter(t, root, 0700)
 	write("check", `#!/bin/sh
 [ "$1" = "two words" ] || exit 8
@@ -25,7 +25,7 @@ exit "$CHECK_RESULT"
 	write("changes", "#!/bin/sh\necho changed >> generated\nexit \"$CHECK_RESULT\"\n")
 	gitOK(t, root, "add", ".")
 	gitOK(t, root, "-c", "user.name=Test", "-c", "user.email=test@example.org", "-c", "commit.gpgsign=false", "commit", "-qm", "initial")
-	call := sessionIn(t, root)
+	call := cli.session
 	const check = `./check "two words"`
 	call(1, "init", filepath.Join(root, "local", "task"), "--run-id", "task", "--kind", "manual", "--objective", "test", "--cwd", root, "--check", check)
 	call(1, "new", "invalid", "--check", "   ")
@@ -46,22 +46,22 @@ exit "$CHECK_RESULT"
 		t.Fatal("executed undeclared command")
 	}
 	test := func(code int) { t.Helper(); call(code, "verify", dir, "--", "./check", "two words") }
-	testkit.Setenv(t, "RKIT_RUN_DIR", dir)
+	cli.env["RKIT_RUN_DIR"] = dir
 	test(1)
-	testkit.Setenv(t, "RKIT_RUN_DIR", "")
+	cli.env["RKIT_RUN_DIR"] = ""
 	test(0)
 	call(1, "done", dir, "missing second")
 	call(0, "verify", dir, "--", "git", "diff", "--check")
 	if out := call(0, "verify", dir); !strings.Contains(out, `"ready": true`) {
 		t.Fatal(out)
 	}
-	testkit.Setenv(t, "CHECK_RESULT", "7")
+	cli.env["CHECK_RESULT"] = "7"
 	test(7)
 	if out := call(0, "brief", dir, "--current"); !strings.Contains(out, `"failed"`) || !strings.Contains(out, `"ready":false`) {
 		t.Fatal(out)
 	}
 	call(1, "done", dir, "failed rerun")
-	testkit.Setenv(t, "CHECK_RESULT", "0")
+	cli.env["CHECK_RESULT"] = "0"
 	test(0)
 	write("new-file", "new")
 	if out := call(10, "verify", dir); !strings.Contains(out, "stale") {
@@ -85,7 +85,7 @@ exit "$CHECK_RESULT"
 	dirty := call(0, "new", "mutating command", "--check", "./changes")
 	call(1, "verify", dirty, "--", "./changes")
 	call(1, "done", dirty, "worktree changed during check")
-	testkit.Setenv(t, "CHECK_RESULT", "7")
+	cli.env["CHECK_RESULT"] = "7"
 	call(7, "verify", dirty, "--", "./changes")
 	call(0, "cancel", dirty, "stop")
 }
@@ -109,11 +109,12 @@ func cloneRepo(t *testing.T, root string) string {
 func TestVerificationScope(t *testing.T) {
 	t.Parallel()
 	root := repo(t)
-	testkit.Setenv(t, "RKIT_STATE_DIR", t.TempDir())
+	cli := newCLI(t, root)
+	cli.env["RKIT_STATE_DIR"] = t.TempDir()
 	dir := filepath.Join(t.TempDir(), "scope")
 	call := func(cwd string, want int, args ...string) string {
 		t.Helper()
-		got := invoke(t, cwd, rkitBinary, "", append([]string{"session"}, args...)...)
+		got := cli.at(cwd).invoke(append([]string{"session"}, args...)...)
 		if got.code != want {
 			t.Errorf("%v: want %d, got %+v", args, want, got)
 		}
@@ -159,9 +160,10 @@ func TestVerificationThroughSymlink(t *testing.T) {
 	if err := os.Symlink(root, link); err != nil {
 		t.Fatal(err)
 	}
-	testkit.Setenv(t, "RKIT_STATE_DIR", t.TempDir())
-	testkit.Setenv(t, "PWD", link)
-	call := sessionIn(t, link)
+	cli := newCLI(t, link)
+	cli.env["RKIT_STATE_DIR"] = t.TempDir()
+	cli.env["PWD"] = link
+	call := cli.session
 	dir := call(0, "new", "test", "--check", "git diff --check")
 	call(0, "verify", dir, "--", "git", "diff", "--check")
 	call(0, "done", dir, "ok")
@@ -186,7 +188,8 @@ func TestVerificationUsesActualFiles(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			root := repo(t)
-			testkit.Setenv(t, "RKIT_STATE_DIR", t.TempDir())
+			cli := newCLI(t, root)
+			cli.env["RKIT_STATE_DIR"] = t.TempDir()
 			write := repoWriter(t, root, 0700)
 			file := "input"
 			after := "pass\r\n"
@@ -204,7 +207,7 @@ func TestVerificationUsesActualFiles(t *testing.T) {
 			gitOK(t, root, "add", ".")
 			gitOK(t, root, "-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "setup")
 			write(file, "pass\n")
-			call := sessionIn(t, root)
+			call := cli.session
 			dir := call(0, "new", "verify source", "--check", "grep ^pass$ "+file)
 			call(0, "verify", dir, "--", "grep", "^pass$", file)
 			write(file, after)
@@ -226,7 +229,8 @@ func TestVerificationUnstagedReplacement(t *testing.T) {
 	for _, paths := range [][2]string{{"config", "config/default"}, {"module/main", "module"}} {
 		t.Run(paths[0], func(t *testing.T) {
 			root := repo(t)
-			testkit.Setenv(t, "RKIT_STATE_DIR", t.TempDir())
+			cli := newCLI(t, root)
+			cli.env["RKIT_STATE_DIR"] = t.TempDir()
 			write := func(path, content string) {
 				t.Helper()
 				p := filepath.Join(root, path)
@@ -249,7 +253,7 @@ func TestVerificationUnstagedReplacement(t *testing.T) {
 				}
 			}
 			write(paths[1], "pass")
-			call := sessionIn(t, root)
+			call := cli.session
 			dir := call(0, "new", "verify refactor", "--check", "grep pass "+paths[1])
 			call(0, "verify", dir, "--", "grep", "pass", paths[1])
 			write(paths[1], "broken")
@@ -276,9 +280,10 @@ const projectVerificationFile = ".rkit/verification.json"
 const enforcedCheck = `{"mode":"enforce","checks":["sh check"],"inputs":["check"]}`
 const verificationScript = "grep pass source\n"
 
-func policyRepo(t *testing.T) string {
+func policyRepo(t *testing.T) testCLI {
 	t.Helper()
-	root, _ := sessionRepo(t)
+	cli := sessionRepo(t)
+	root := cli.dir
 	if err := os.Mkdir(filepath.Join(root, ".rkit"), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -287,7 +292,7 @@ func policyRepo(t *testing.T) string {
 	write := repoWriter(t, root, 0600)
 	write("check", verificationScript)
 	write("source", "pass")
-	return root
+	return cli
 }
 
 func publishPolicy(t *testing.T, root, policy string) {
@@ -301,9 +306,10 @@ func publishPolicy(t *testing.T, root, policy string) {
 
 func TestProjectVerification(t *testing.T) {
 	t.Parallel()
-	root := policyRepo(t)
+	cli := policyRepo(t)
+	root := cli.dir
 	publishPolicy(t, root, enforcedCheck)
-	call := sessionIn(t, root)
+	call := cli.session
 	write := repoWriter(t, root, 0600)
 	initDir := filepath.Join(t.TempDir(), "task")
 	call(1, "init", initDir, "--run-id", "task", "--kind", "task", "--cwd", "", "--objective", "test")
@@ -355,8 +361,9 @@ func TestProjectVerification(t *testing.T) {
 
 func TestAdvisoryChecksReportWithoutBlocking(t *testing.T) {
 	t.Parallel()
-	root := policyRepo(t)
-	call := sessionIn(t, root)
+	cli := policyRepo(t)
+	root := cli.dir
+	call := cli.session
 	write := repoWriter(t, root, 0600)
 	publishPolicy(t, root, `{"mode":"observe","checks":["false","true"],"inputs":["check"]}`)
 	write("check", "different")
@@ -407,7 +414,7 @@ func TestAdvisoryChecksReportWithoutBlocking(t *testing.T) {
 	call(0, "done", dir, "advisory")
 	dir = call(0, "new", "unavailable")
 	// Missing checkout context must not block an advisory-only session.
-	if got := invoke(t, t.TempDir(), rkitBinary, "", "session", "done", dir, "outside project"); got.code != 0 {
+	if got := cli.at(t.TempDir()).invoke("session", "done", dir, "outside project"); got.code != 0 {
 		t.Fatal(got)
 	}
 	var stats struct{ Observe map[string]int }
@@ -423,8 +430,9 @@ func TestAdvisoryChecksReportWithoutBlocking(t *testing.T) {
 
 func TestRemotePolicyRejectsDuplicateModesAndCanDisableChecks(t *testing.T) {
 	t.Parallel()
-	root := policyRepo(t)
-	call := sessionIn(t, root)
+	cli := policyRepo(t)
+	root := cli.dir
+	call := cli.session
 	publishPolicy(t, root, `{"mode":"enforce","mode":"off"}`)
 	call(1, "new", "invalid")
 	publishPolicy(t, root, `{"mode":"off"}`)
@@ -437,11 +445,12 @@ func TestRemotePolicyRejectsDuplicateModesAndCanDisableChecks(t *testing.T) {
 func TestReportFields(t *testing.T) {
 	t.Parallel()
 	state := t.TempDir()
-	testkit.Setenv(t, "RKIT_STATE_DIR", state)
-	testkit.Setenv(t, "HERDR_ENV", "0")
+	cli := newCLI(t, state)
+	cli.env["RKIT_STATE_DIR"] = state
+	cli.env["HERDR_ENV"] = "0"
 	call := func(args ...string) string {
 		t.Helper()
-		got := invoke(t, state, rkitBinary, "", args...)
+		got := cli.invoke(args...)
 		if got.code != 0 {
 			t.Fatal(args, got)
 		}
@@ -460,13 +469,13 @@ func TestReportFields(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		testkit.Setenv(t, "RKIT_RUN_DIR", dir)
-		testkit.Setenv(t, "RKIT_ROLE", "implementer")
-		if got := invoke(t, state, rkitBinary, string(data), "stop-run-guard"); got.code != code {
+		cli.env["RKIT_RUN_DIR"] = dir
+		cli.env["RKIT_ROLE"] = "implementer"
+		if got := cli.withInput(string(data), "stop-run-guard"); got.code != code {
 			t.Fatal(event, got)
 		}
-		testkit.Setenv(t, "RKIT_RUN_DIR", "")
-		testkit.Setenv(t, "RKIT_ROLE", "")
+		cli.env["RKIT_RUN_DIR"] = ""
+		cli.env["RKIT_ROLE"] = ""
 	}
 	stop := func(name, report string) string {
 		t.Helper()

@@ -12,19 +12,18 @@ import (
 
 // Only the launcher has an ancestor in a pane. After exec the fake agent
 // simulates a daemon, with the hook and tools detached from that shell.
-func terminalFixture(t *testing.T) string {
+func terminalFixture(t *testing.T) testCLI {
 	t.Helper()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	for k, v := range map[string]string{
-		"HOME": dir, "PATH": dir, "CODEX_HOME": dir, "RKIT_STATE_DIR": dir,
+	cli := newCLI(t, dir)
+	cli.env = map[string]string{
+		"PATH": dir, "CODEX_HOME": dir, "RKIT_STATE_DIR": dir,
 		"HERDR_ENV": "1", "HERDR_PANE_ID": "retired", "HERDR_WORKSPACE_ID": "old",
-		"RKIT_POLL_SCALE": "0.001", "CLI": rkitBinary, "OWNER": "new",
+		"RKIT_POLL_SCALE": "0.001", "CLI": testkit.CLI, "OWNER": "new",
 		"CODEX_THREAD_ID": "", "CLAUDE_CODE_SESSION_ID": "", "OLD": "", "TERM_ID": "", "LAUNCH_ONLY": "", "RKIT_PROBE_DIR": "",
-	} {
-		testkit.Setenv(t, k, v)
 	}
 	for name, script := range map[string]string{
 		"ps": `echo "$PPID 1"`,
@@ -74,8 +73,8 @@ exec "$CLI" inbox "$CODEX_HOME/job" list`,
 		path := filepath.Join(dir, name)
 		testkit.Command(t, path, "#!/bin/sh\nset -e\n"+script+"\n")
 	}
-	writeHookFixture(t, dir, rkitBinary+" codex-hook")
-	return dir
+	writeHookFixture(t, dir, testkit.CLI+" codex-hook")
+	return cli
 }
 
 func writeHookFixture(t *testing.T, dir, command string) string {
@@ -103,80 +102,70 @@ func writeHookFixture(t *testing.T, dir, command string) string {
 
 func TestResumeHerdr(t *testing.T) {
 	t.Parallel()
-	dir := terminalFixture(t)
+	cli := terminalFixture(t)
+	dir := cli.dir
 	job := filepath.Join(dir, "job")
-	call := func(code int, args ...string) result {
-		t.Helper()
-		got := invoke(t, dir, rkitBinary, "", args...)
-		if got.code != code {
-			t.Fatalf("%v: %+v", args, got)
-		}
-		return got
-	}
+	call := cli.expect
 	call(0, "session", "init", job, "--run-id", "job", "--kind", "review", "--objective", "check", "--cwd", dir, "--session-id", "chat", "--coordinator-pane", "old")
-	testkit.Setenv(t, "OWNER", "old")
-	testkit.Setenv(t, "OLD", "old")
+	cli.env["OWNER"] = "old"
+	cli.env["OLD"] = "old"
 	call(0, "layout", "session", "bind", "chat")
-	testkit.Setenv(t, "OWNER", "new")
-	testkit.Setenv(t, "OLD", "moved")
+	cli.env["OWNER"] = "new"
+	cli.env["OLD"] = "moved"
 	resume := []string{"resume", "alias", "--agent", "codex"}
 	call(2, resume...)
 	// The owner moved to another pane and remains reachable.
-	testkit.Setenv(t, "CODEX_THREAD_ID", "chat")
-	testkit.Setenv(t, "OWNER", "detached")
+	cli.env["CODEX_THREAD_ID"] = "chat"
+	cli.env["OWNER"] = "detached"
 	call(0, "inbox", job, "list")
-	testkit.Setenv(t, "OWNER", "new")
-	testkit.Setenv(t, "HERDR_PANE_ID", "new")
-	testkit.Setenv(t, "OLD", "offline")
+	cli.env["OWNER"] = "new"
+	cli.env["HERDR_PANE_ID"] = "new"
+	cli.env["OLD"] = "offline"
 	call(2, resume...)
 	for _, state := range []string{"broken", "duplicate"} {
-		testkit.Setenv(t, "OLD", state)
+		cli.env["OLD"] = state
 		call(2, resume...)
 	}
-	testkit.Setenv(t, "OLD", "")
+	cli.env["OLD"] = ""
 	if got := call(0, resume...); strings.TrimSpace(got.stdout) != "[]" {
 		t.Fatalf("resume: %+v", got)
 	}
 	// A tool invoked by the daemon can use the verified receipt alone.
-	testkit.Setenv(t, "OWNER", "detached")
+	cli.env["OWNER"] = "detached"
 	call(0, "inbox", job, "list")
-	testkit.Setenv(t, "CODEX_THREAD_ID", "alias")
+	cli.env["CODEX_THREAD_ID"] = "alias"
 	call(2, "inbox", job, "--session-id", "chat", "list")
-	testkit.Setenv(t, "CODEX_THREAD_ID", "chat")
-	testkit.Setenv(t, "TERM_ID", "reused")
+	cli.env["CODEX_THREAD_ID"] = "chat"
+	cli.env["TERM_ID"] = "reused"
 	call(2, "inbox", job, "list")
 }
 
 func TestResumeHerdrLazy(t *testing.T) {
 	t.Parallel()
-	dir := terminalFixture(t)
+	cli := terminalFixture(t)
+	dir := cli.dir
 	job := filepath.Join(dir, "job")
-	check := func(code int, args ...string) {
-		t.Helper()
-		if got := invoke(t, dir, rkitBinary, "", args...); got.code != code {
-			t.Fatalf("%v: %+v", args, got)
-		}
-	}
+	check := cli.expect
 	check(0, "session", "init", job, "--run-id", "job", "--kind", "review", "--objective", "check", "--cwd", dir, "--session-id", "chat", "--coordinator-pane", "new")
-	testkit.Setenv(t, "OWNER", "old")
-	testkit.Setenv(t, "OLD", "old")
+	cli.env["OWNER"] = "old"
+	cli.env["OLD"] = "old"
 	check(0, "layout", "session", "bind", "chat")
-	testkit.Setenv(t, "CODEX_THREAD_ID", "chat")
-	testkit.Setenv(t, "RKIT_LAZY_TERMINAL", "1")
-	testkit.Setenv(t, "OWNER", "new")
+	cli.env["CODEX_THREAD_ID"] = "chat"
+	cli.env["RKIT_LAZY_TERMINAL"] = "1"
+	cli.env["OWNER"] = "new"
 	check(2, "inbox", job, "list")
-	testkit.Setenv(t, "OLD", "")
-	testkit.Setenv(t, "OWNER", "detached")
+	cli.env["OLD"] = ""
+	cli.env["OWNER"] = "detached"
 	check(2, "inbox", job, "list")
-	testkit.Setenv(t, "OWNER", "new")
+	cli.env["OWNER"] = "new"
 	check(0, "inbox", job, "list")
-	testkit.Setenv(t, "CODEX_THREAD_ID", "another")
+	cli.env["CODEX_THREAD_ID"] = "another"
 	check(2, "inbox", job, "--session-id", "chat", "list")
 }
 
 func TestLaunchTerminalScope(t *testing.T) {
 	t.Parallel()
-	dir := terminalFixture(t)
+	cli := terminalFixture(t)
 	for _, tc := range []struct {
 		args []string
 		want string
@@ -185,13 +174,13 @@ func TestLaunchTerminalScope(t *testing.T) {
 		{[]string{"--resume", "chat", "--remote", "server"}, "none none"},
 		{[]string{"--resume", "chat"}, `none {"`},
 	} {
-		got := invoke(t, dir, rkitBinary, "", append([]string{"launch", "--agent", "claude"}, tc.args...)...)
+		got := cli.invoke(append([]string{"launch", "--agent", "claude"}, tc.args...)...)
 		if got.code != 0 || !strings.HasPrefix(got.stdout, tc.want) {
 			t.Errorf("%q: %+v", tc.args, got)
 		}
 	}
-	testkit.Setenv(t, "RKIT_ROLE", "reviewer")
-	got := invoke(t, dir, rkitBinary, "", "launch", "--agent", "claude", "--resume", "chat")
+	cli.env["RKIT_ROLE"] = "reviewer"
+	got := cli.invoke("launch", "--agent", "claude", "--resume", "chat")
 	if got.code != 0 || got.stdout != "1 none" {
 		t.Fatal(got)
 	}
@@ -199,12 +188,13 @@ func TestLaunchTerminalScope(t *testing.T) {
 
 func TestLaunchChecksLocalHooksOnly(t *testing.T) {
 	t.Parallel()
-	dir := terminalFixture(t)
-	testkit.Setenv(t, "LAUNCH_ONLY", "1")
-	testkit.Setenv(t, "FAIL_PROBE", "1")
+	cli := terminalFixture(t)
+	dir := cli.dir
+	cli.env["LAUNCH_ONLY"] = "1"
+	cli.env["FAIL_PROBE"] = "1"
 	check := func(code int, calls string, args ...string) {
 		t.Helper()
-		got := invoke(t, dir, rkitBinary, "", args...)
+		got := cli.invoke(args...)
 		b, err := os.ReadFile(filepath.Join(dir, "calls"))
 		if got.code != code || err != nil || string(b) != calls {
 			t.Fatalf("%v: %+v, calls=%q err=%v", args, got, b, err)
@@ -214,7 +204,7 @@ func TestLaunchChecksLocalHooksOnly(t *testing.T) {
 	check(0, "launch\n", launch...)
 	check(2, "launch\nprobe\n", "doctor")
 	check(0, "launch\nprobe\nlaunch\n", launch...)
-	testkit.Setenv(t, "FAIL_PROBE", "")
+	cli.env["FAIL_PROBE"] = ""
 	const calls = "launch\nprobe\nlaunch\nprobe\n"
 	check(0, calls, "doctor", "--model", "test")
 	if _, err := os.Stat(filepath.Join(dir, "rkit/hooks-verified.json")); !os.IsNotExist(err) {
@@ -245,8 +235,9 @@ func TestLaunchChecksLocalHooksOnly(t *testing.T) {
 
 func TestLaunchWithConfigOverrideAndCommentedApproval(t *testing.T) {
 	t.Parallel()
-	dir := terminalFixture(t)
-	testkit.Setenv(t, "LAUNCH_ONLY", "1")
+	cli := terminalFixture(t)
+	dir := cli.dir
+	cli.env["LAUNCH_ONLY"] = "1"
 	write := func(name, value string) string {
 		t.Helper()
 		path := filepath.Join(dir, name)
@@ -257,15 +248,15 @@ func TestLaunchWithConfigOverrideAndCommentedApproval(t *testing.T) {
 	}
 	active := write("active.json", `{"orchestrator":"codex"}`)
 	fallback := write("fallback.json", `{"orchestrator":"codex"}`)
-	trust := writeHookFixture(t, dir, rkitBinary+" codex-hook "+fallback)
+	trust := writeHookFixture(t, dir, testkit.CLI+" codex-hook "+fallback)
 	trust = strings.ReplaceAll(trust, `"sha256:`, "'sha256:")
 	trust = strings.ReplaceAll(trust, "\"\n", "' # approved\n")
 	write("config.toml", trust+"enabled = true # active\n")
-	if got := invoke(t, dir, rkitBinary, "", "--config", active); got.code != 0 {
+	if got := cli.invoke("--config", active); got.code != 0 {
 		t.Fatal(got)
 	}
 	write("config.toml", trust+"enabled = false # disabled\n")
-	if got := invoke(t, dir, rkitBinary, "", "--config", active); got.code != 2 {
+	if got := cli.invoke("--config", active); got.code != 2 {
 		t.Fatal(got)
 	}
 }

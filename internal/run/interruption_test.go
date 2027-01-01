@@ -20,10 +20,7 @@ func TestMain(m *testing.M) {
 // A retry with the same message key must not launch a second notification.
 func TestInterruptedSend(t *testing.T) {
 	home := t.TempDir()
-	bin := filepath.Join(home, "rkit")
-	if out, err := exec.Command("go", "build", "-o", bin, "../../cmd/rkit").CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
-	}
+	bin := testkit.BuildCLI(t, home)
 	dir := filepath.Join(home, "runs", "test", "first")
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
