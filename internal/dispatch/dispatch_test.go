@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"rkit/internal/core"
+	"rkit/internal/origin"
 	"rkit/internal/run"
 	"rkit/internal/shell"
 	"rkit/internal/testkit"
@@ -57,7 +58,10 @@ case "$1 $2" in
       case "$arg" in RKIT_ASSIGNMENT_ID=*|RKIT_RUN_DIR=*|RKIT_ROLE=*|RKIT_WORKER_ID=*) printf '%s\n' "$arg" >> "$HOME/binding";; esac
     done
     echo '{"result":{"pane":{"pane_id":"p"}}}' ;;
-  "pane get") printf '{"result":{"pane":{"pane_id":"p","terminal_id":"%s"}}}\n' "${TERMINAL:-term}" ;;
+  "pane get")
+    space=here
+    if [ "$3" = "$MOVED_PANE" ]; then space=elsewhere; fi
+    printf '{"result":{"pane":{"pane_id":"%s","tab_id":"tab","workspace_id":"%s","terminal_id":"%s"}}}\n' "$3" "$space" "${TERMINAL:-term}" ;;
   "pane process-info") echo '{"result":{"process_info":{"shell_pid":1,"foreground_process_group_id":1}}}' ;;
   "agent get") printf '{"result":{"agent":{"name":"%s","pane_id":"p","terminal_id":"term","agent_status":"%s"}}}\n' "$3" "$ACTIVITY" ;;
   "agent prompt")
@@ -92,7 +96,7 @@ func dispatchFixture(t *testing.T) string {
 		"HOME": root, "PATH": root, "HERDR_ENV": "0", "CODEX_HOME": filepath.Join(root, ".codex"),
 		"RKIT_ROOT": root, "RKIT_CONFIG": "", "XDG_CONFIG_HOME": root, "RKIT_STATE_DIR": root,
 		"RKIT_RECEIPT_SECONDS": "0", "RKIT_CALLER_SESSION": "", "RKIT_LAZY_TERMINAL": "",
-		"CLAUDE_CODE_SESSION_ID": "", "CODEX_THREAD_ID": "", "TERMINAL": "term", "ACTIVITY": "working", "BIND": "",
+		"CLAUDE_CODE_SESSION_ID": "", "CODEX_THREAD_ID": "", "TERMINAL": "term", "MOVED_PANE": "", "ACTIVITY": "working", "BIND": "",
 	} {
 		t.Setenv(k, v)
 	}
@@ -155,6 +159,57 @@ func TestDispatchRecoversAfterLateReceiptWithoutSendingTwice(t *testing.T) {
 		if strings.Count(calls, call) != 1 {
 			t.Fatalf("expected one %s:\n%s", call, calls)
 		}
+	}
+}
+
+func TestPlacementStaysInSessionWorkspace(t *testing.T) {
+	dir := dispatchFixture(t)
+	root := os.Getenv("HOME")
+	t.Setenv("RKIT_CALLER_SESSION", "caller")
+	if err := origin.RegisterLaunch("caller", `{"pane_id":"owner","terminal_id":"term"}`); err != nil {
+		t.Fatal(err)
+	}
+	argv := []string{dir, "--role", "planner", "--split-pane", "anchor"}
+	reject := func(code int, reason string) {
+		t.Helper()
+		_, got, err := Execute("start", argv)
+		if got != code || err == nil || err.Error() != reason {
+			t.Fatalf("got %d, %v; want %d, %s", got, err, code, reason)
+		}
+	}
+	t.Setenv("MOVED_PANE", "anchor")
+	reject(2, "Select a pane in this session's workspace")
+
+	// The panes can move after the request is validated but before placement.
+	t.Setenv("MOVED_PANE", "")
+	r := request{dir: dir, split: "anchor"}
+	if err := r.findCoordinator(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TERMINAL", "replacement")
+	if err := r.place(root, object{"cwd": root}, nil); err == nil || err.Error() != "Session terminal changed before worker placement" {
+		t.Fatalf("replaced coordinator: %v", err)
+	}
+	t.Setenv("TERMINAL", "term")
+	t.Setenv("MOVED_PANE", "anchor")
+	if err := r.place(root, object{"cwd": root}, nil); err == nil || err.Error() != "Split target moved to another workspace" {
+		t.Fatalf("moved target: %v", err)
+	}
+	if calls := readFile(t, filepath.Join(root, "calls")); strings.Contains(calls, "pane split") {
+		t.Fatalf("split before verification:\n%s", calls)
+	}
+
+	// Keep the new pane on record so retries cannot start a second worker.
+	t.Setenv("MOVED_PANE", "p")
+	reject(1, "Worker must start in the session's original workspace")
+	status, err := run.Status(dir)
+	if err != nil || status["state"] != "blocked" || core.Obj(status["worker"])["pane_id"] != "p" {
+		t.Fatalf("missing placement: %v, %v", status, err)
+	}
+	reject(1, "Saved worker belongs to another workspace")
+	calls := readFile(t, filepath.Join(root, "calls"))
+	if strings.Count(calls, "pane split") != 1 || strings.Contains(calls, "agent start") || strings.Contains(calls, "agent prompt") {
+		t.Fatalf("started or duplicated a worker outside the session:\n%s", calls)
 	}
 }
 
