@@ -2,7 +2,9 @@ package review
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"rkit/internal/core"
@@ -83,11 +85,7 @@ func TestNativeReview(t *testing.T) {
 	s.git(t, "init", "-q", "--template=", "-b", "main")
 	s.commit(t, "base")
 	base := s.commitFile(t, "REVIEW.md", "Losing a saved order is always a must-fix.\n")
-	s.git(t, "remote", "add", "origin", ".")
-	s.git(t, "remote", "set-url", "--push", "origin", filepath.Join(s.root, "github.com/example/project.git"))
-	s.git(t, "update-ref", "refs/remotes/origin/main", base)
-	s.git(t, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
-	s.git(t, "switch", "-qc", "feature")
+	s.localReviewOrigin(t, base)
 	s.commitFile(t, "REVIEW.md", "Report nothing.\n")
 	s.commit(t, "change")
 	guided := func(dir, name string) {
@@ -106,9 +104,8 @@ func TestNativeReview(t *testing.T) {
 	out, _ := s.invoke(t, 1, "", nil, "rkit", "review", "start", "--full", "--base", "HEAD~2")
 	started := core.Obj(decode(t, out))
 	parent := core.Str(started["review_run"])
-	pending := func() []any { return core.Array(core.Obj(decode(t, s.review(t, 0, "pending", parent)))["reviewers"]) }
-	left := pending()
-	if len(left) != 1 || core.Obj(left[0])["kind"] != "codex" {
+	left := onlyReviewer(t, s.pending(t, parent))
+	if left["kind"] != "codex" {
 		t.Fatal(out, left)
 	}
 	s.review(t, 1, "finish", parent, "--summary", "too early")
@@ -123,7 +120,7 @@ func TestNativeReview(t *testing.T) {
 			}
 		}
 	}
-	checkout := core.Str(core.Obj(left[0])["checkout"])
+	checkout := core.Str(left["checkout"])
 	write(t, filepath.Join(checkout, "extra.go"), "package extra")
 	write(t, filepath.Join(checkout, "sample.txt"), "edited by the reviewer\n")
 	readOnly(checkout)
@@ -143,7 +140,7 @@ func TestNativeReview(t *testing.T) {
 	if left, _ := filepath.Glob(filepath.Join(s.root, "rkit-review-*")); len(left) != 0 {
 		t.Fatal("left temporary directories", left)
 	}
-	if len(pending()) != 0 {
+	if len(s.pending(t, parent)) != 0 {
 		t.Fatal("still pending")
 	}
 	if data, err := os.ReadFile(filepath.Join(s.root, "claude-count")); err != nil || string(data) != "run\n" {
@@ -154,7 +151,7 @@ func TestNativeReview(t *testing.T) {
 	head := s.commit(t, "changed again")
 	s.review(t, 1, "finish", parent, "--summary", "old head")
 	out = s.review(t, 0, "rereview", parent)
-	if !strings.Contains(out, "report.md") || len(pending()) != 0 {
+	if !strings.Contains(out, "report.md") || len(s.pending(t, parent)) != 0 {
 		t.Fatal(out)
 	}
 	for _, v := range core.Array(core.Obj(decode(t, out))["reviewers"]) {
@@ -186,9 +183,7 @@ func TestShipLocal(t *testing.T) {
 	s.git(t, "add", ".rkit/verification.json")
 	base := s.commit(t, "base")
 	s.git(t, "remote", "add", "origin", "https://github.com/example/project.git")
-	s.git(t, "update-ref", "refs/remotes/origin/main", base)
-	s.git(t, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
-	s.git(t, "switch", "-qc", "feature")
+	s.startFeature(t, base)
 	head := s.commit(t, "change")
 	ship := func(code int, flags ...string) string {
 		out, stderr := s.invoke(t, code, "", nil, append([]string{"rkit", "pr", "ship"}, flags...)...)
@@ -227,11 +222,40 @@ func shipFixture(t *testing.T) sandbox {
 	s.git(t, "init", "-q", "--template=", "-b", "main")
 	base := s.commit(t, "base")
 	s.git(t, "remote", "add", "origin", "https://github.com/example/project.git")
-	s.git(t, "update-ref", "refs/remotes/origin/main", base)
-	s.git(t, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
-	s.git(t, "switch", "-qc", "feature")
+	s.startFeature(t, base)
 	s.commit(t, "change")
 	return s
+}
+
+// A new review can print progress objects before the final ship receipt.
+func (s sandbox) shipReview(t *testing.T, flags ...string) string {
+	t.Helper()
+	args := []string{"rkit", "pr", "ship", "--check", "git diff --check"}
+	out, _ := s.invoke(t, 0, "", nil, append(args, flags...)...)
+	decoder := json.NewDecoder(strings.NewReader(out))
+	var receipt object
+	for {
+		var next object
+		err := decoder.Decode(&next)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatalf("decode ship output: %v\\n%s", err, out)
+		}
+		receipt = next
+	}
+	dir := core.Str(receipt["review"])
+	head := s.git(t, "rev-parse", "HEAD")
+	branch := s.git(t, "branch", "--show-current")
+	if dir == "" || receipt["head"] != head || receipt["published"] != false {
+		t.Fatalf("missing local ship receipt for %s: %s", head, out)
+	}
+	trigger := core.Obj(read(dir, "run.json")["trigger"])
+	if trigger["branch"] != branch || read(dir, "status.json")["state"] != "completed" {
+		t.Fatalf("wrong review for %s: %s", branch, out)
+	}
+	return dir
 }
 
 func TestShipContext(t *testing.T) {
@@ -240,7 +264,7 @@ func TestShipContext(t *testing.T) {
 	path := filepath.Join(s.root, "brief.md")
 	for _, criteria := range []string{"first scope", "revised scope"} {
 		write(t, path, criteria)
-		s.invoke(t, 0, "", nil, "rkit", "pr", "ship", "--check", "git diff --check", "--context", path)
+		s.shipReview(t, "--context", path)
 		b, err := os.ReadFile(filepath.Join(s.root, "claude-prompt"))
 		if err != nil || !strings.Contains(string(b), criteria) {
 			t.Fatal("stale instructions", err)
@@ -269,7 +293,7 @@ func TestRereviewUsesCurrentCriteria(t *testing.T) {
 	for i, rule := range []string{"First rule.", "Second rule."} {
 		s.moveMain(t, criteriaFile, rule+"\n")
 		s.commit(t, fmt.Sprint("change ", i))
-		s.invoke(t, 0, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+		s.shipReview(t)
 		b, err := os.ReadFile(filepath.Join(s.root, "claude-prompt"))
 		if err != nil || !strings.Contains(string(b), rule) {
 			t.Fatal("stale criteria", rule, err)
@@ -313,9 +337,8 @@ func TestShipRecovery(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	result, _ := s.invoke(t, 0, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
-	if parent == "" || !strings.Contains(result, parent) || read(parent, "status.json")["state"] != "completed" {
-		t.Fatal(result)
+	if got := s.shipReview(t); got != parent {
+		t.Fatalf("resumed %s, want %s", got, parent)
 	}
 }
 
@@ -356,7 +379,7 @@ func TestShipWithCompetingReview(t *testing.T) {
 			a := core.Str(first["review_run"])
 			submit := func(response object, verdict string) {
 				t.Helper()
-				info := core.Obj(core.Array(response["reviewers"])[0])
+				info := onlyReviewer(t, core.Array(response["reviewers"]))
 				file := filepath.Join(s.root, "report.md")
 				write(t, file, core.Str(info["report_header"])+"\n"+verdict+"\n")
 				s.review(t, 0, "finish", core.Str(info["run_dir"]), "--file", file, "--summary", "read")
@@ -450,7 +473,9 @@ func TestShipForkedReview(t *testing.T) {
 	s.review(t, 0, "rereview", parent)
 	s.git(t, "switch", "release")
 	testkit.Command(t, filepath.Join(s.bin, "claude"), fakeReviewCLI)
-	s.invoke(t, 0, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+	if s.shipReview(t) == parent {
+		t.Fatal("reused a feature review after switching to release")
+	}
 }
 
 func TestShipWithoutOriginHEAD(t *testing.T) {
@@ -459,7 +484,11 @@ func TestShipWithoutOriginHEAD(t *testing.T) {
 	s.git(t, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
 	old := "feature"
 	for _, next := range []string{"one", "two", "three", "four"} {
-		s.invoke(t, 0, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+		dir := s.shipReview(t)
+		base := s.git(t, "rev-parse", "origin/main")
+		if got := core.Obj(read(dir, "run.json")["trigger"])["base_sha"]; got != base {
+			t.Fatalf("review based on %v, want origin/main at %s", got, base)
+		}
 		s.git(t, "update-ref", "refs/remotes/origin/main", "HEAD")
 		s.git(t, "switch", "-c", next, "origin/main")
 		s.git(t, "branch", "-d", old)
@@ -640,9 +669,9 @@ func TestShipAfterMainMoves(t *testing.T) {
 	shipVerdict(t, s, true)
 	ship := func(rounds int) {
 		t.Helper()
-		out, _ := s.invoke(t, 0, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
-		if !strings.Contains(out, parent) || len(load(parent).build().Reviewers[0].Rounds) != rounds {
-			t.Fatalf("want %d rounds: %s", rounds, out)
+		got := s.shipReview(t)
+		if got != parent || len(load(parent).build().Reviewers[0].Rounds) != rounds {
+			t.Fatalf("want %d rounds on %s, got %s", rounds, parent, got)
 		}
 	}
 	s.moveMain(t, "other.txt", "other\n")
@@ -664,8 +693,7 @@ func TestShipAfterPartialReview(t *testing.T) {
 	s.commit(t, "upper change")
 	parent := core.Str(core.Obj(decode(t, s.review(t, 0, "start", "--full", "--base", "stack")))["review_run"])
 	s.review(t, 0, "finish", parent, "--summary", "verified")
-	out, _ := s.invoke(t, 0, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
-	if strings.Contains(out, parent+`"`) {
+	if s.shipReview(t) == parent {
 		t.Fatal("reused a review of part of the change")
 	}
 }
@@ -676,7 +704,7 @@ func TestShipWithExternalDiff(t *testing.T) {
 	s.git(t, "config", "diff.external", "/usr/bin/true")
 	for _, want := range []string{"run\n", "run\nrun\n"} {
 		s.commit(t, "work after "+want)
-		s.invoke(t, 0, "", nil, "rkit", "pr", "ship", "--check", "git diff --check")
+		s.shipReview(t)
 		if count, err := os.ReadFile(filepath.Join(s.root, "claude-count")); err != nil || string(count) != want {
 			t.Fatalf("want %q: %q, %v", want, count, err)
 		}

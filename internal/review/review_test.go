@@ -2,6 +2,7 @@ package review
 
 import (
 	"encoding/json"
+	"maps"
 	"path/filepath"
 	"reflect"
 	"rkit/internal/core"
@@ -90,10 +91,10 @@ func TestLedger(t *testing.T) {
 	}
 	root := filepath.Dir(r.dir)
 	stats := collect(root, "2026-10-12")
-	if !reflect.DeepEqual(stats["rounds"], map[int]int{3: 1}) || !reflect.DeepEqual(stats["must_fix"], map[string]int{"fixed_confirmed": 1, "fixed_unconfirmed": 1}) {
+	if !maps.Equal(stats.Rounds, map[int]int{3: 1}) || !maps.Equal(stats.MustFix, map[string]int{"fixed_confirmed": 1, "fixed_unconfirmed": 1}) {
 		t.Fatal(stats)
 	}
-	if len(collect(root, "2026-10-13")["rounds"].(map[int]int)) != 0 {
+	if len(collect(root, "2026-10-13").Rounds) != 0 {
 		t.Fatal("included earlier review")
 	}
 }

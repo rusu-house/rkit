@@ -74,7 +74,7 @@ func (r reviewRun) acceptReport(w object, text string) error {
 	if report.Verdict == "" || len(report.Target) < 7 || !strings.HasPrefix(head, report.Target) || !core.IsFullObjectID(head) {
 		return refuse("Include a verdict and the target commit, e.g. 判定: 合格 — 対象 %s", core.Clip(head, 12))
 	}
-	if report.Verdict == "要修正" && !r.actionable(report) {
+	if report.Verdict == needsFix && !r.actionable(report) {
 		return refuse("Include the findings in the requested format before importing a change request")
 	}
 	if gitValue(core.Str(w["cwd"]), "rev-parse", "HEAD") != head {

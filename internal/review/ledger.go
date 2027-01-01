@@ -180,9 +180,9 @@ func (r reviewRun) project(raw *ledger, head string) *ledger {
 	for i, f := range raw.Findings {
 		entry := core.Obj(f.Disposition)
 		if entry["kind"] == "fixed" && !r.follows(core.Str(entry["value"]), head) {
-			copy := *f
-			copy.Disposition = nil
-			view.Findings[i] = &copy
+			unfixed := *f
+			unfixed.Disposition = nil
+			view.Findings[i] = &unfixed
 		}
 	}
 	return &view

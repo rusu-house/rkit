@@ -27,74 +27,102 @@ func stats(a args.Args) error {
 	core.PrintJSON(collect(root, since), true)
 	return nil
 }
-func collect(root, since string) object {
-	include := func(v any) bool { at := core.Str(v); return since == "" || len(at) >= 10 && at[:10] >= since }
-	reviews, findings, fixes := map[string]int{}, map[string]int{}, map[string]int{}
-	verdicts := map[string]map[string]int{}
-	unverified := []object{}
-	rounds := map[int]int{}
-	teams := map[int]*teamStats{}
+
+type reviewStats struct {
+	ByTeamSize    map[int]*teamStats        `json:"by_team_size"`
+	Findings      map[string]int            `json:"findings"`
+	FirstVerdicts map[string]map[string]int `json:"first_verdicts"`
+	Ledger        string                    `json:"ledger"`
+	MustFix       map[string]int            `json:"must_fix"`
+	Reviews       map[string]int            `json:"reviews"`
+	Rounds        map[int]int               `json:"rounds"`
+	Since         string                    `json:"since"`
+	Unverified    []unverifiedReview        `json:"unverified"`
+}
+
+type unverifiedReview struct {
+	Reason string `json:"reason"`
+	Run    string `json:"run"`
+}
+
+func collect(root, since string) reviewStats {
+	stats := reviewStats{
+		Ledger: root, Since: since, Reviews: map[string]int{}, Rounds: map[int]int{},
+		ByTeamSize: map[int]*teamStats{}, FirstVerdicts: map[string]map[string]int{},
+		Findings: map[string]int{}, MustFix: map[string]int{}, Unverified: []unverifiedReview{},
+	}
 	entries, _ := os.ReadDir(root)
 	for _, entry := range entries {
 		r := load(filepath.Join(root, entry.Name()))
-		if r.trigger["type"] != "local.review" || r.spec["mode"] != "coordination" || !include(r.spec["created_at"]) {
+		if r.trigger["type"] != "local.review" || r.spec["mode"] != "coordination" {
 			continue
 		}
-		reviews["total"]++
+		created := core.Str(r.spec["created_at"])
+		if since != "" && (len(created) < 10 || created[:10] < since) {
+			continue
+		}
 		state := core.Str(read(r.dir, "status.json")["state"])
-		switch state {
-		case "completed":
-			reviews["closed"]++
-		case "failed", "cancelled":
-			reviews[state]++
-		default:
-			reviews["open"]++
+		stats.add(entry.Name(), state, r.recorded())
+	}
+	return stats
+}
+
+func (s *reviewStats) add(id, state string, l *ledger) {
+	s.Reviews["total"]++
+	switch state {
+	case "completed":
+		s.Reviews["closed"]++
+	case "failed", "cancelled":
+		s.Reviews[state]++
+	default:
+		s.Reviews["open"]++
+	}
+	if size := len(l.Reviewers); size > 0 {
+		if s.ByTeamSize[size] == nil {
+			s.ByTeamSize[size] = &teamStats{Slots: make([]slotStats, size)}
 		}
-		l := r.recorded()
-		if size := len(l.Reviewers); size > 0 {
-			if teams[size] == nil {
-				teams[size] = &teamStats{Slots: make([]slotStats, size)}
-			}
-			teams[size].add(l)
+		s.ByTeamSize[size].add(l)
+	}
+	most := 0
+	for _, rv := range l.Reviewers {
+		most = max(most, len(rv.Rounds))
+		kind := strings.TrimRight(rv.ID, "0123456789")
+		if s.FirstVerdicts[kind] == nil {
+			s.FirstVerdicts[kind] = map[string]int{}
 		}
-		most := 0
-		for _, rv := range l.Reviewers {
-			most = max(most, len(rv.Rounds))
-			kind := strings.TrimRight(rv.ID, "0123456789")
-			if verdicts[kind] == nil {
-				verdicts[kind] = map[string]int{}
-			}
-			first := "判定なし"
-			if len(rv.Rounds) > 0 && rv.Rounds[0].Verdict != "" {
-				first = rv.Rounds[0].Verdict
-			}
-			verdicts[kind][first]++
+		first := "判定なし"
+		if len(rv.Rounds) > 0 && rv.Rounds[0].Verdict != "" {
+			first = rv.Rounds[0].Verdict
 		}
-		if most > 0 {
-			rounds[most]++
-		}
-		for _, f := range l.Findings {
-			findings[f.Severity]++
-			if f.Severity != must {
-				continue
-			}
-			kind := core.Str(core.Obj(f.Disposition)["kind"])
-			switch kind {
-			case "":
-				kind = "undecided"
-			case "fixed":
-				kind = "fixed_unconfirmed"
-				if l.confirmed(f) {
-					kind = "fixed_confirmed"
-				}
-			}
-			fixes[kind]++
-		}
-		if reason := core.Str(core.Obj(l.Finish)["unverified"]); reason != "" {
-			unverified = append(unverified, object{"run": entry.Name(), "reason": reason})
+		s.FirstVerdicts[kind][first]++
+	}
+	if most > 0 {
+		s.Rounds[most]++
+	}
+	for _, f := range l.Findings {
+		s.Findings[f.Severity]++
+		if f.Severity == must {
+			s.MustFix[l.fixStatus(f)]++
 		}
 	}
-	return object{"ledger": root, "since": since, "reviews": reviews, "rounds": rounds, "first_verdicts": verdicts, "findings": findings, "must_fix": fixes, "unverified": unverified, "by_team_size": teams}
+	if reason := core.Str(core.Obj(l.Finish)["unverified"]); reason != "" {
+		s.Unverified = append(s.Unverified, unverifiedReview{Run: id, Reason: reason})
+	}
+}
+
+func (l *ledger) fixStatus(f *finding) string {
+	kind := core.Str(core.Obj(f.Disposition)["kind"])
+	switch kind {
+	case "":
+		return "undecided"
+	case "fixed":
+		if l.confirmed(f) {
+			return "fixed_confirmed"
+		}
+		return "fixed_unconfirmed"
+	default:
+		return kind
+	}
 }
 
 // Compare first reports on the same commit, in configured order. A shared
@@ -122,8 +150,8 @@ type observed[T int64 | float64] struct {
 	Sum   *T  `json:"sum"`
 }
 
-func (m *observed[T]) add(v any) {
-	if n, ok := v.(T); ok {
+func (m *observed[T]) add(n T, ok bool) {
+	if ok {
 		if m.Sum == nil {
 			m.Sum = new(T)
 		}
@@ -141,63 +169,85 @@ func (t *teamStats) add(l *ledger) {
 			continue
 		}
 		usage := run.ExecUsage(rv.dir)
-		calls, _ := usage["native_calls"].(int)
-		seat.Calls += calls
-		seat.Duration.add(usage["native_duration_ms"])
-		seat.Tokens.add(usage["native_tokens"])
-		seat.Cost.add(usage["native_cost_usd"])
+		seat.Calls += usage.Calls
+		seat.Duration.add(usage.DurationMS())
+		seat.Tokens.add(usage.Tokens())
+		seat.Cost.add(usage.CostUSD())
 	}
-	head := core.Str(l.Head)
-	if !core.IsFullObjectID(head) {
+
+	sites := l.firstRoundLocations()
+	if sites == nil {
 		return
 	}
-	sites := map[string]map[string]bool{}
-	counts := map[string]int{}
-	for _, rv := range l.Reviewers {
-		if len(rv.Rounds) == 0 || sites[rv.ID] != nil {
-			return
+	t.Comparable++
+	for _, reviewers := range sites {
+		first := len(t.Slots)
+		for i := range reviewers {
+			t.Slots[i].Locations++
+			first = min(first, i)
+			if len(reviewers) == 1 {
+				t.Slots[i].Exclusive++
+			}
+		}
+		t.Slots[first].Added++
+	}
+}
+
+type sourceLine struct {
+	path string
+	line int
+}
+
+func firstLine(location string) (sourceLine, bool) {
+	_, span, _ := strings.Cut(location, ":")
+	start, _, _ := strings.Cut(span, "-")
+	line, err := strconv.Atoi(start)
+	path := fileOf(location)
+	return sourceLine{path, line}, path != "" && err == nil && line > 0
+}
+
+// Each location maps to the slots that reported it. A nil result means
+// the reports cannot be compared. An empty map means all reviewers passed.
+func (l *ledger) firstRoundLocations() map[sourceLine]map[int]bool {
+	head := core.Str(l.Head)
+	if !core.IsFullObjectID(head) {
+		return nil
+	}
+	slots := map[string]int{}
+	for i, rv := range l.Reviewers {
+		if _, duplicate := slots[rv.ID]; duplicate || len(rv.Rounds) == 0 {
+			return nil
 		}
 		first := rv.Rounds[0]
-		if first.Number != 1 || len(first.Target) < 7 || !strings.HasPrefix(head, strings.ToLower(first.Target)) || first.Verdict != pass && first.Verdict != "要修正" {
-			return
+		if first.Number != 1 || len(first.Target) < 7 || !strings.HasPrefix(head, strings.ToLower(first.Target)) {
+			return nil
 		}
-		sites[rv.ID] = map[string]bool{}
+		if first.Verdict != pass && first.Verdict != needsFix {
+			return nil
+		}
+		slots[rv.ID] = i
 	}
+	sites := map[sourceLine]map[int]bool{}
+	hasFinding := make([]bool, len(l.Reviewers))
 	for _, f := range l.Findings {
 		if f.Round != 1 || f.Severity != must {
 			continue
 		}
-		_, span, _ := strings.Cut(f.Location, ":")
-		start, _, _ := strings.Cut(span, "-")
-		line, err := strconv.Atoi(start)
-		path := fileOf(f.Location)
-		if path == "" || err != nil || line <= 0 || sites[f.Reviewer] == nil {
-			return
+		i, known := slots[f.Reviewer]
+		key, valid := firstLine(f.Location)
+		if !known || !valid {
+			return nil
 		}
-		key := path + ":" + strconv.Itoa(line)
-		if !sites[f.Reviewer][key] {
-			sites[f.Reviewer][key] = true
-			counts[key]++
+		if sites[key] == nil {
+			sites[key] = map[int]bool{}
 		}
+		sites[key][i] = true
+		hasFinding[i] = true
 	}
-	for _, rv := range l.Reviewers {
-		if (rv.Rounds[0].Verdict == pass) != (len(sites[rv.ID]) == 0) {
-			return
-		}
-	}
-	t.Comparable++
-	seen := map[string]bool{}
 	for i, rv := range l.Reviewers {
-		seat := &t.Slots[i]
-		for key := range sites[rv.ID] {
-			seat.Locations++
-			if !seen[key] {
-				seat.Added++
-				seen[key] = true
-			}
-			if counts[key] == 1 {
-				seat.Exclusive++
-			}
+		if (rv.Rounds[0].Verdict == needsFix) != hasFinding[i] {
+			return nil
 		}
 	}
+	return sites
 }
