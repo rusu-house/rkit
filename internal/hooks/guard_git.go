@@ -12,7 +12,6 @@ import (
 
 var otherTree = regexp.MustCompile(`\bGIT_(?:DIR|WORK_TREE|COMMON_DIR|INDEX_FILE)=`)
 var shells = strings.Fields("sh bash zsh dash ksh")
-var valuedGlobals = strings.Fields("-C -c --git-dir --work-tree --namespace --exec-path --attr-source --super-prefix --config-env")
 
 // gitCall is one git command. Paths are the operands after a "--". An empty
 // dir means that its files cannot be checked.
@@ -94,12 +93,7 @@ func enter(dir string, args ...string) string {
 
 func readGit(words []string, dir string) gitCall {
 	g := gitCall{dir: dir}
-	for len(words) > 0 && strings.HasPrefix(words[0], "-") {
-		flag, value, joined := strings.Cut(words[0], "=")
-		words = words[1:]
-		if !joined && slices.Contains(valuedGlobals, flag) && len(words) > 0 {
-			value, words = words[0], words[1:]
-		}
+	words = shell.GitCommand(words, func(flag, value string) {
 		switch flag {
 		case "-C":
 			g.dir = enter(g.dir, value)
@@ -110,7 +104,7 @@ func readGit(words []string, dir string) gitCall {
 				g.dir = ""
 			}
 		}
-	}
+	})
 	if len(words) == 0 {
 		return g
 	}

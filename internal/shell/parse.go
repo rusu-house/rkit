@@ -13,6 +13,15 @@ type Command struct {
 	Bodies [][]Command // here-documents
 }
 
+// argv skips environment assignments that precede the command name.
+func (c Command) argv() []string {
+	words := c.Words
+	for len(words) > 0 && Assignment(words[0]) {
+		words = words[1:]
+	}
+	return words
+}
+
 var hereDoc = regexp.MustCompile(`^<<(-?)[ \t]*(?:'([\w.-]+)'|"([\w.-]+)"|\\?([\w.-]+))`)
 var redirection = regexp.MustCompile(`^(?:&>>?|<<<|[<>][<>&|]?)`)
 

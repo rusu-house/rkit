@@ -1,5 +1,3 @@
-// Package shell reads commands that an agent is about to run and quotes words
-// for commands shown to one.
 package shell
 
 import (
@@ -34,6 +32,21 @@ func PushOf(args []string) Push {
 
 var gitValued = strings.Fields("-C -c --git-dir --work-tree --namespace --exec-path --attr-source --super-prefix --config-env")
 
+// GitCommand consumes global options in order and returns the subcommand
+// and its arguments. Pass the words after git. The caller decides how
+// options such as -C and --work-tree affect its view of the directory.
+func GitCommand(words []string, visit func(flag, value string)) []string {
+	for len(words) > 0 && strings.HasPrefix(words[0], "-") {
+		flag, value, joined := strings.Cut(words[0], "=")
+		words = words[1:]
+		if !joined && slices.Contains(gitValued, flag) && len(words) > 0 {
+			value, words = words[0], words[1:]
+		}
+		visit(flag, value)
+	}
+	return words
+}
+
 func into(dir, to string) string {
 	if filepath.IsAbs(to) || strings.HasPrefix(to, "~") {
 		return to
@@ -45,13 +58,10 @@ func into(dir, to string) string {
 // any cd. It returns nil when there is none, more than one, or its tree cannot
 // be told.
 func ReadPush(command string) *Push {
-	var found []Push
+	var found *Push
 	dir := ""
 	for _, c := range Parse(command) {
-		words := c.Words
-		for len(words) > 0 && Assignment(words[0]) {
-			words = words[1:]
-		}
+		words := c.argv()
 		if len(words) == 2 && words[0] == "cd" {
 			dir = into(dir, words[1])
 			continue
@@ -59,38 +69,35 @@ func ReadPush(command string) *Push {
 		if len(words) == 0 || filepath.Base(words[0]) != "git" {
 			continue
 		}
-		p := Push{Chdir: dir}
-		words = words[1:]
-		for len(words) > 0 && strings.HasPrefix(words[0], "-") {
-			flag, value, joined := strings.Cut(words[0], "=")
-			words = words[1:]
-			if !joined && slices.Contains(gitValued, flag) && len(words) > 0 {
-				value, words = words[0], words[1:]
-			}
+		tree := dir
+		args := GitCommand(words[1:], func(flag, value string) {
 			if flag == "-C" {
-				p.Chdir = into(p.Chdir, value)
+				tree = into(tree, value)
 			}
-		}
-		if len(words) == 0 || words[0] != "push" {
+		})
+		if len(args) == 0 || args[0] != "push" {
 			continue
 		}
-		p.parse(words[1:])
-		found = append(found, p)
+		if found != nil || strings.ContainsAny(tree, "$`*?") || strings.HasPrefix(tree, "~") && tree != "~" && !strings.HasPrefix(tree, "~/") {
+			return nil
+		}
+		found = &Push{Chdir: tree}
+		found.parse(args[1:])
 	}
-	if len(found) != 1 {
-		return nil
-	}
-	tree := found[0].Chdir
-	if strings.ContainsAny(tree, "$`*?") || strings.HasPrefix(tree, "~") && tree != "~" && !strings.HasPrefix(tree, "~/") {
-		return nil
-	}
-	return &found[0]
+	return found
 }
 
 var longOptions = strings.Fields("verbose quiet repo all branches mirror delete tags dry-run porcelain force force-with-lease force-if-includes recurse-submodules thin receive-pack exec set-upstream progress prune no-verify follow-tags signed atomic push-option ipv4 ipv6")
 
-func option(word string) (string, bool) {
+// A shortened long option must identify a single option. An exact match
+// takes priority over prefixes such as force in force-with-lease.
+func pushOption(word string) (string, bool) {
 	name, _, _ := strings.Cut(word, "=")
+	// Prefixes of "no-" can negate multiple options.
+	switch name {
+	case "", "n", "no", "no-":
+		return "", false
+	}
 	positive, neg := strings.CutPrefix(name, "no-")
 	candidate, enabled, count := "", false, 0
 	for _, long := range longOptions {
@@ -99,17 +106,16 @@ func option(word string) (string, bool) {
 			long = "verify"
 			on = false
 		}
-		if long == name {
+		switch {
+		case long == name:
 			return long, on
-		}
-		if neg && positive == long {
+		case neg && positive == long:
 			return long, !on
-		}
-		if strings.HasPrefix(long, name) {
+		case strings.HasPrefix(long, name):
 			candidate, enabled = long, on
-		} else if strings.HasPrefix("no-", name) || neg && strings.HasPrefix(long, positive) {
+		case neg && strings.HasPrefix(long, positive):
 			candidate, enabled = long, !on
-		} else {
+		default:
 			continue
 		}
 		count++
@@ -131,7 +137,7 @@ func (p *Push) parse(words []string) {
 		}
 		consume := false
 		if long, ok := strings.CutPrefix(w, "--"); ok {
-			name, on := option(long)
+			name, on := pushOption(long)
 			switch name {
 			case "all", "branches":
 				p.Bulk = on
@@ -151,20 +157,7 @@ func (p *Push) parse(words []string) {
 				consume = on && !strings.Contains(w, "=")
 			}
 		} else if strings.HasPrefix(w, "-") && len(w) > 1 {
-			for i, c := range w {
-				if c == 'o' {
-					consume = i+1 == len(w)
-					break
-				}
-				switch c {
-				case 'f':
-					p.Force = true
-				case 'd':
-					p.Delete = true
-				case 'n':
-					p.DryRun = true
-				}
-			}
+			consume = p.shortOptions(w)
 		} else {
 			p.Operands = append(p.Operands, w)
 		}
@@ -179,4 +172,21 @@ func (p *Push) parse(words []string) {
 			p.Bulk = p.Bulk || s == ":" || s == "+:"
 		}
 	}
+}
+
+// -o takes the rest of the group as its value, or consumes the next word.
+func (p *Push) shortOptions(word string) (consumeNext bool) {
+	for i, c := range word {
+		switch c {
+		case 'o':
+			return i+1 == len(word)
+		case 'f':
+			p.Force = true
+		case 'd':
+			p.Delete = true
+		case 'n':
+			p.DryRun = true
+		}
+	}
+	return false
 }
