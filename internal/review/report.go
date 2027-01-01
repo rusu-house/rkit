@@ -15,6 +15,7 @@ const (
 	should    = "直したほうがよい"
 	optional  = "任意"
 	pass      = "合格"
+	needsFix  = "要修正"
 	undecided = "判定不能"
 	closed    = "閉じた"
 	open      = "まだ開いている"
@@ -25,6 +26,7 @@ var (
 	verdictLine    = regexp.MustCompile(`^[\s\p{Z}>*#-]*(?:(?:DONE|PARTIAL|BLOCKED)[\s\p{Z}]*[—–:：-]+[\s\p{Z}]*)?\**判定[\s\p{Z}*_]*[:：][\s\p{Z}*_]*(合格|要修正|判定不能)\**(?:$|[\s\p{Z}—–（(。、-])`)
 	targetLine     = regexp.MustCompile("対象[\\s\\p{Z}]*[:：]?[\\s\\p{Z}]*`?([0-9a-fA-F]{4,})")
 	separator      = regexp.MustCompile(`[\s\p{Z}]+[/—–][\s\p{Z}]+|[\s\p{Z}]*·[\s\p{Z}]*|／|｜|\|`)
+	closureID      = regexp.MustCompile(`^[a-zA-Z0-9-]+`)
 	label          = regexp.MustCompile(`^[A-Z]{1,3}(?:\d{1,4}|\d{0,4}-[A-Z]{0,2}\d{1,3})$`)
 	location       = regexp.MustCompile(`[A-Za-z0-9_./-]+\.[A-Za-z0-9]+:\d+(?:-\d+)?`)
 	quotedLocation = regexp.MustCompile("`([A-Za-z0-9_./-]*[A-Za-z][A-Za-z0-9_./-]*:\\d+(?:-\\d+)?)`")
@@ -62,13 +64,11 @@ func plain(line string) string { return bare(markup.Replace(line)) }
 
 func closure(line string) mark {
 	start := strings.TrimLeftFunc(line, trim("|-*+>`"))
-	end := strings.IndexFunc(start, func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-')
-	})
-	if end <= 0 {
+	id := closureID.FindString(start)
+	if id == "" || len(id) == len(start) {
 		return mark{}
 	}
-	cells := strings.Split(start[end:], "|")
+	cells := strings.Split(start[len(id):], "|")
 	if len(cells) > 1 {
 		cells = cells[1:]
 		if strings.TrimSpace(cells[len(cells)-1]) == "" {
@@ -85,7 +85,7 @@ func closure(line string) mark {
 	}
 	for _, status := range []string{closed, open, "確かめられない"} {
 		if strings.HasPrefix(column, status) {
-			return mark{start[:end], status}
+			return mark{id, status}
 		}
 	}
 	return mark{}
@@ -291,7 +291,7 @@ func (r *report) validate(who string, round int) {
 	if r.Verdict == pass && required > 0 {
 		add("verdict-mismatch", "", fmt.Sprintf("Pass verdict conflicts with %d must-fix findings", required))
 	}
-	if r.Verdict == "要修正" && required == 0 && round == 1 {
+	if r.Verdict == needsFix && required == 0 && round == 1 {
 		add("verdict-mismatch", "", "Changes requested without a readable must-fix finding")
 	}
 	if extras > 5 {

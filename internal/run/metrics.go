@@ -90,12 +90,6 @@ func metrics(dir string, o options) (object, error) {
 	return m, nil
 }
 
-// ExecUsage returns numeric observations only, never CLI output.
-func ExecUsage(dir string) map[string]any {
-	m := measure(nil, nil, events(dir))
-	return object{"native_duration_ms": m["native_duration_ms"], "native_calls": m["native_calls"], "native_tokens": m["native_tokens"], "native_cost_usd": m["native_cost_usd"]}
-}
-
 func measure(r, s object, log []object) object {
 	m := object{"state": s["state"], "outcome": nil, "interventions": nil, "human_seconds": nil, "review_rounds": nil, "tokens": nil, "cost_usd": nil, "elapsed_seconds": nil}
 	if Terminal(s["state"]) {
@@ -104,10 +98,11 @@ func measure(r, s object, log []object) object {
 			m["elapsed_seconds"] = end.Sub(start).Seconds()
 		}
 	}
-	var native usageTotal
+	var native NativeUsage
 	checks := checkHistory{first: map[string]object{}, retried: map[string]bool{}}
 	recovery := map[string]int{}
 	for _, e := range log {
+		native.observe(e)
 		switch e["type"] {
 		case "task.audit":
 			m["outcome"] = e["outcome"]
@@ -116,8 +111,6 @@ func measure(r, s object, log []object) object {
 			reportedTotals(m, core.Obj(e["totals"]))
 		case "native.recovery":
 			recovery[core.Str(e["result"])]++
-		case "native.usage":
-			native.add(e)
 		case "session.check":
 			checks.add(core.Str(e["command"]), core.Obj(e["result"]))
 		}
@@ -155,16 +148,28 @@ func reportedTotals(m, totals object) {
 	}
 }
 
-// usageTotal reports a total only when every call supplied a usable value.
-type usageTotal struct {
-	calls                                int
+// NativeUsage reports a total only when every call supplied a usable value.
+type NativeUsage struct {
+	Calls                                int
 	duration, tokens                     int64
 	cost                                 float64
 	partialTime, partialTokens, unpriced bool
 }
 
-func (u *usageTotal) add(e object) {
-	u.calls++
+// ExecUsage reads usage events without computing unrelated task metrics.
+func ExecUsage(dir string) NativeUsage {
+	var usage NativeUsage
+	for _, event := range events(dir) {
+		usage.observe(event)
+	}
+	return usage
+}
+
+func (u *NativeUsage) observe(e object) {
+	if e["type"] != "native.usage" {
+		return
+	}
+	u.Calls++
 	sum := func(total *int64, field string) bool {
 		n := core.Int(e[field], -1)
 		if n < 0 || n > math.MaxInt64-*total {
@@ -186,19 +191,28 @@ func (u *usageTotal) add(e object) {
 	}
 }
 
-func (u usageTotal) report(m object) {
-	m["native_calls"], m["native_duration_ms"], m["native_tokens"], m["native_cost_usd"] = u.calls, nil, nil, nil
-	if u.calls == 0 {
-		return
+func (u NativeUsage) DurationMS() (int64, bool) {
+	return u.duration, u.Calls > 0 && !u.partialTime
+}
+
+func (u NativeUsage) Tokens() (int64, bool) {
+	return u.tokens, u.Calls > 0 && !u.partialTokens
+}
+
+func (u NativeUsage) CostUSD() (float64, bool) {
+	return u.cost, u.Calls > 0 && !u.unpriced
+}
+
+func (u NativeUsage) report(m object) {
+	m["native_calls"], m["native_duration_ms"], m["native_tokens"], m["native_cost_usd"] = u.Calls, nil, nil, nil
+	if n, ok := u.DurationMS(); ok {
+		m["native_duration_ms"] = n
 	}
-	if !u.partialTime {
-		m["native_duration_ms"] = u.duration
+	if n, ok := u.Tokens(); ok {
+		m["native_tokens"] = n
 	}
-	if !u.partialTokens {
-		m["native_tokens"] = u.tokens
-	}
-	if !u.unpriced {
-		m["native_cost_usd"] = u.cost
+	if n, ok := u.CostUSD(); ok {
+		m["native_cost_usd"] = n
 	}
 }
 

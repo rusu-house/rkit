@@ -40,17 +40,22 @@ func (q request) reserve() (string, error) {
 	}
 }
 
-func (q request) trigger() object {
+func (q request) trigger() (object, []string) {
 	kinds := make([]string, len(q.team))
 	for i, route := range q.team {
 		kinds[i] = core.Str(route["kind"])
 	}
-	return object{
+	trigger := object{
 		"type": "local.review", "context_sha256": core.Digest(q.context), "private_checkout": true,
 		"branch": q.branch, "base": q.base, "base_sha": q.fork, "head": q.head, "target": q.target,
 		"reviewers": kinds, "playbook": "first-review", "human_review": q.human, "native": q.native,
 	}
+	if q.external {
+		trigger["external"] = true
+	}
+	return trigger, kinds
 }
+
 func (q request) init(id, parent, objective, acceptance string, trigger object) error {
 	data, err := core.EncodeJSON(trigger, false)
 	if err != nil {
@@ -77,15 +82,12 @@ func (q request) parent() (string, error) {
 	for i, route := range q.team {
 		slots[i] = object{"run_id": childID(id, i), "routing": route, "focus": q.focus[i]}
 	}
-	trigger := q.trigger()
+	trigger, kinds := q.trigger()
 	trigger["reviewer_slots"] = slots
 	trigger["repo_id"] = memory.RepositoryKey(q.cwd)
 	// Parent creation is serialized under the repository review lock.
 	trigger["requested_at"] = time.Now().UTC().Format("2006-01-02T15:04:05.000000000Z")
-	if q.external {
-		trigger["external"] = true
-	}
-	objective := fmt.Sprintf("%s の %s を %s で独立にレビューし、指摘を統合してから push する", q.branch, diffCommand(q.fork, "", q.head), strings.Join(trigger["reviewers"].([]string), " / "))
+	objective := fmt.Sprintf("%s の %s を %s で独立にレビューし、指摘を統合してから push する", q.branch, diffCommand(q.fork, "", q.head), strings.Join(kinds, " / "))
 	err = q.init(id, "", objective, "指定したすべてのレビューエージェントの report.md がそろい、指摘ごとに採否と理由が決まっている", trigger)
 	if err != nil {
 		return "", err
@@ -166,11 +168,8 @@ func (q request) launchChild(parent, id string, i int, scope string) (object, er
 	if err != nil {
 		return nil, err
 	}
-	trigger := q.trigger()
+	trigger, _ := q.trigger()
 	trigger["worker_routing"], trigger["focus"] = q.team[i], q.focus[i]
-	if q.external {
-		trigger["external"] = true
-	}
 	err = q.init(id, filepath.Join(q.root, parent), objective, "報告の先頭（終了ステータスを 1 行目に書く場合はその次の行）に判定（合格・要修正・判定不能）があり、指摘ごとに ID・重大度・path:line・証拠がある報告", trigger)
 	if err != nil {
 		return nil, err

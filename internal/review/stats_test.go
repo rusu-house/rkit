@@ -22,7 +22,7 @@ func TestReviewerImpact(t *testing.T) {
 	write(t, filepath.Join(second, "events.jsonl"), `{"type":"native.usage","duration_ms":11,"tokens":5,"cost_usd":null}
 {"type":"native.usage","duration_ms":2,"tokens":3,"cost_usd":0.2}
 `)
-	teams := collect(root, "2026-01-02")["by_team_size"].(map[int]*teamStats)
+	teams := collect(root, "2026-01-02").ByTeamSize
 	team := teams[2]
 	if team == nil || team.Comparable != 1 || team.Reviews != 1 {
 		t.Fatal(team)
@@ -37,26 +37,30 @@ func TestReviewerImpact(t *testing.T) {
 	if b.Calls != 2 || b.Cost.Sum != nil || b.Cost.Count != 0 || b.Duration.Sum == nil || *b.Duration.Sum != 13 || b.Tokens.Sum == nil || *b.Tokens.Sum != 8 || b.Tokens.Count != 1 {
 		t.Fatalf("partially priced calls: %+v", b)
 	}
-	if len(collect(root, "2026-01-03")["by_team_size"].(map[int]*teamStats)) != 0 {
+	if len(collect(root, "2026-01-03").ByTeamSize) != 0 {
 		t.Fatal("outside observation period")
 	}
 }
 
 func TestFirstRoundComparison(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		edit func(*ledger)
-		want int
+		name                  string
+		edit                  func(*ledger)
+		comparable, locations int
 	}{
-		{"same head", func(*ledger) {}, 1},
-		{"inconclusive", func(l *ledger) { l.Reviewers[1].Rounds[0].Verdict = undecided }, 0},
-		{"different target", func(l *ledger) { l.Reviewers[1].Rounds[0].Target = "bbbbbbb" }, 0},
-		{"missing report", func(l *ledger) { l.Reviewers[1].Rounds = nil }, 0},
-		{"duplicate reviewer", func(l *ledger) { l.Reviewers[1].ID = l.Reviewers[0].ID }, 0},
-		{"unknown reviewer", func(l *ledger) { l.Findings[0].Reviewer = "unknown" }, 0},
-		{"invalid location", func(l *ledger) { l.Findings[0].Location = "a.go:0" }, 0},
-		{"pass with must-fix", func(l *ledger) { l.Reviewers[0].Rounds[0].Verdict = pass }, 0},
-		{"missing must-fix", func(l *ledger) { l.Reviewers[1].Rounds[0].Verdict = "要修正" }, 0},
+		{"same head", func(*ledger) {}, 1, 1},
+		{"all pass", func(l *ledger) {
+			l.Reviewers[0].Rounds[0].Verdict = pass
+			l.Findings = nil
+		}, 1, 0},
+		{"inconclusive", func(l *ledger) { l.Reviewers[1].Rounds[0].Verdict = undecided }, 0, 0},
+		{"different target", func(l *ledger) { l.Reviewers[1].Rounds[0].Target = "bbbbbbb" }, 0, 0},
+		{"missing report", func(l *ledger) { l.Reviewers[1].Rounds = nil }, 0, 0},
+		{"duplicate reviewer", func(l *ledger) { l.Reviewers[1].ID = l.Reviewers[0].ID }, 0, 0},
+		{"unknown reviewer", func(l *ledger) { l.Findings[0].Reviewer = "unknown" }, 0, 0},
+		{"invalid location", func(l *ledger) { l.Findings[0].Location = "a.go:0" }, 0, 0},
+		{"pass with must-fix", func(l *ledger) { l.Reviewers[0].Rounds[0].Verdict = pass }, 0, 0},
+		{"missing must-fix", func(l *ledger) { l.Reviewers[1].Rounds[0].Verdict = "要修正" }, 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := &ledger{
@@ -77,7 +81,7 @@ func TestFirstRoundComparison(t *testing.T) {
 			if team.Reviews != 1 || first.Reports != 2 || second.Reports != len(l.Reviewers[1].Rounds) {
 				t.Fatalf("lost reports: %+v", team)
 			}
-			if team.Comparable != tc.want || first.Added != tc.want || first.Exclusive != tc.want || first.Locations != tc.want || second.Locations != 0 {
+			if team.Comparable != tc.comparable || first.Added != tc.locations || first.Exclusive != tc.locations || first.Locations != tc.locations || second.Locations != 0 {
 				t.Fatalf("first round counted incorrectly: %+v", team)
 			}
 		})
