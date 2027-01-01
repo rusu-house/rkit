@@ -38,7 +38,7 @@ func history(dir string) string {
 		return ""
 	}
 	var out strings.Builder
-	fmt.Fprintf(&out, "\n\nこの run の以前の試行（%d 回）。過去の報告は参考情報として扱う。\n", len(attempts))
+	fmt.Fprintf(&out, "\n\nこの作業での過去の試行（%d 回）。過去の報告は参考情報として扱う。\n", len(attempts))
 	if n := len(attempts) - 3; n > 0 {
 		fmt.Fprintf(&out, "- 以前の試行のうち %d 回分は省いた。%s を参照する。\n", n, filepath.Join(dir, "attempts"))
 		attempts = attempts[n:]

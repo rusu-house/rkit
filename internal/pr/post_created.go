@@ -135,7 +135,7 @@ func (h *hook) open(found []string) (bool, error) {
 		return false, err
 	}
 	if !created {
-		h.add("CI run already exists; use durable state at " + dir)
+		h.add("CI monitor already exists. See the work record at " + dir)
 		return false, nil
 	}
 	h.add(startMonitor(dir, pane, "started"))

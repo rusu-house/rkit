@@ -90,7 +90,7 @@ func (q request) parent() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	fmt.Fprintln(os.Stderr, "review run:", filepath.Join(q.root, id))
+	fmt.Fprintln(os.Stderr, "Review directory:", filepath.Join(q.root, id))
 	return id, nil
 }
 

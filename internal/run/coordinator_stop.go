@@ -49,7 +49,7 @@ func unsettled(sessions []string) []pendingRun {
 	for _, p := range parents {
 		s, err := Status(p)
 		if err == nil && !Terminal(s["state"]) && ChildrenSettled(s) {
-			found = append(found, pendingRun{dir: p, worker: "parent run", state: core.Str(s["state"]), summary: "every child has settled and the parent is not closed", revision: s["revision"], open: true})
+			found = append(found, pendingRun{dir: p, worker: "parent task", state: core.Str(s["state"]), summary: "every child has settled and the parent is not closed", revision: s["revision"], open: true})
 		}
 	}
 	return found

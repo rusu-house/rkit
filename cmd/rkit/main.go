@@ -139,6 +139,7 @@ Examples:
   rkit
   rkit tui --dir ./project
   rkit --dry-run
+  rkit resume "$session_id"
   rkit session new "Trace a login failure"
   rkit worker --help
   rkit worker exec --help

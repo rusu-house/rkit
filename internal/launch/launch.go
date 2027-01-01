@@ -35,11 +35,11 @@ var Launch = args.Topic{Name: "launch", Summary: "Start the configured agent dir
 	Notes:    "Agents: " + agents + ". Use --dry-run to preview the command.\n--bind-terminal requires a local Herdr pane. Arguments after -- go to the agent.",
 	Example:  `rkit launch --dry-run -- "Explain this repository"`,
 }
-var Resume = args.Topic{Name: "resume", Summary: "Resume an agent conversation by ID", Pos: "ID", Forward: true,
+var Resume = args.Topic{Name: "resume", Summary: "Resume a conversation by its agent session ID", Pos: "ID", Forward: true,
 	Values:   agentFlag + " " + configFlag,
 	Switches: Launch.Switches,
-	Notes:    "Use the conversation ID from your agent. For a work directory use rkit session show DIR.\nAgents: " + agents + ". Pass agent arguments after --.",
-	Example:  `rkit resume "$session_id" --dry-run`,
+	Notes:    "Use the session ID from the agent that started the conversation. Select it with --agent if needed.\nTo inspect a saved work record, use rkit session show DIR.\nAgents: " + agents + ". Pass agent arguments after --.",
+	Example:  `rkit resume "$session_id"`,
 }
 var Config = args.Topic{Name: "config", Summary: "Print active settings as JSON", Pos: "[orchestrator]",
 	Notes:   "Use orchestrator to show only the main agent settings.",

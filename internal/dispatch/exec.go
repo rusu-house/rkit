@@ -106,7 +106,7 @@ func execBase(o args.Args) (base execJob, parallel int, err error) {
 	}
 	role := o.Get("--role")
 	if !has(role, "investigator", "implementer") || len(o.Pos) == 0 {
-		return base, 0, errors.New("Specify session directories and --role investigator or implementer")
+		return base, 0, errors.New("Specify work record directories and --role investigator or implementer")
 	}
 	parallel, e := strconv.Atoi(o.Default("--parallel", "1"))
 	seconds, err := strconv.Atoi(o.Default("--timeout", "900"))

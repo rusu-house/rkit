@@ -32,12 +32,14 @@ func registryChoices() string {
 var choices = registryChoices()
 
 var Worker = args.Topic{Name: "worker", Summary: "Run agents directly or in Herdr",
-	Notes:   "Use the directory printed by rkit session new as DIR. Use exec without Herdr, or start from a Herdr pane.",
+	Notes:   "DIR is the work record directory printed by rkit session new. Use exec without Herdr, or start from a Herdr pane.",
 	Example: `rkit worker resolve --role investigator`,
 	Children: []args.Topic{
 		{Name: "plan", Summary: "Estimate whether splitting independent work saves time (no execution)", Pos: "FILE",
 			Notes: `Use - for stdin. JSON fields: startup_seconds (wait before an extra worker starts, while you keep working), merge_seconds (your own time per extra worker: briefing it and taking in its result), limit (1..8, default 3), tasks (id, seconds, after, resources).
-Leave out startup_seconds or merge_seconds to use the median of your implementer, investigator, planner, integrator and migrator runs from the last 30 days: startup runs from the first dispatch until the worker has its assignment; merge is the time from creating the run to that dispatch plus the time from the worker's last finished report until the run is completed. Runs dated in the future and times that run backwards are left out. overhead_source says which values were given, measured or unknown. With fewer than 5 runs a value stays unknown, which keeps every task local.
+Omit startup_seconds or merge_seconds to use the median from the last 30 days of work by implementers, investigators, planners, integrators and migrators.
+Startup covers the first dispatch until the worker receives the assignment. Merge covers the time from creating the work record to that dispatch, plus the time from the worker's last finished report to task completion.
+Future dates and reversed times are excluded. overhead_source shows which values were given, measured or unknown. Fewer than 5 samples leave that value unknown, which keeps every task local.
 Group work that depends on the same unresolved decision, even across different files. Use after for prerequisites and resources for exclusive write paths, servers or test pools. An explicit [] means no exclusive resources. Missing resources or work estimate keeps that task local.
 Each wave ends when all its tasks and handoffs finish. With known durations and overhead, split the plan into stages only where all remaining tasks must wait for all earlier work. For each stage of up to 12 tasks, compare all legal waves and prefer fewer handoffs when estimates tie. Larger stages or plans with missing estimates use a longest-ready-first estimate.
 The estimate cannot judge whether another agent has enough context or whether you can verify its result independently.
@@ -46,7 +48,7 @@ Estimates assume one coordinator can work alongside extra agents. Never grants p
 		{Name: "exec", Summary: "Run agents without Herdr and wait for reports", Pos: "DIR [DIR ...]",
 			Values: "--role --kind --task-class --timeout --parallel --from", Required: "--role",
 			Switches: "--retry",
-			Notes: `Use investigator or implementer from the Git root where you created the sessions.
+			Notes: `Use investigator or implementer from the Git root where you created the work records.
 Each agent gets a separate copy of committed HEAD. Local edits are excluded.
 Agents get their role brief and the task, not the worker guide Herdr workers
 read (report format, PARTIAL handback), so state the report you need in the objective.
@@ -55,14 +57,14 @@ read (report format, PARTIAL handback), so state the report you need in the obje
 Use --kind to select an agent or --task-class for measured routing.
 Monitor with worker wait DIR. Inspect report.md and the returned checkout, apply
 wanted edits and run session verify in the original repository. A report never
-completes a session. Repeat the same command to reuse intact reports for this
+marks a task complete. Repeat the same command to reuse intact reports for this
 HEAD and retry unfinished investigations. Only temporary investigator failures
 are retried automatically (once). Inspect unfinished implementation copies
 before adding --retry to authorize a new attempt in a fresh copy. Old edits
-are retained separately. Use a new session to request new work.`,
+are retained separately. Create a new work record for a different task.`,
 			Example: `dir=$(rkit session new "Trace a login failure")
 rkit worker exec "$dir" --role investigator`},
-		{Name: "start", Summary: "Start an agent in Herdr for an existing session", Pos: "DIR",
+		{Name: "start", Summary: "Start an agent in Herdr for a saved task", Pos: "DIR",
 			Values:   dispatchOptions,
 			Switches: channelFlag + " --run-coordinator",
 			Required: "--role",
@@ -79,7 +81,7 @@ Agent selection:
 Workspace:
   --cwd sets the working directory. --worktree uses a separate Git checkout.
   --split-direction and --split-ratio (between 0 and 1) require --split-pane.
-  --expected-revision prevents starting from stale session state.`,
+  --expected-revision prevents starting from a stale work record.`,
 			Example: `dir=$(rkit session new "Trace a login failure")
 rkit worker start "$dir" --role investigator
 rkit worker wait "$dir"`},
@@ -156,7 +158,7 @@ var Layout = args.Topic{Name: "layout", Summary: "Manage Herdr tasks and pane bi
 			Example: `rkit layout session bind "$session_id"`,
 			Children: []args.Topic{
 				{Name: "bind", Summary: "Bind an agent conversation to this Herdr pane", Pos: "ID",
-					Notes:   "Run in the intended pane with the agent conversation ID.",
+					Notes:   "Run in the intended pane with the agent session ID.",
 					Example: `rkit layout session bind "$session_id"`,
 				},
 			}},

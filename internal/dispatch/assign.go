@@ -62,7 +62,7 @@ func (r request) recorded(w object) (string, error) {
 		return "", errors.New("Cannot verify worker status in Herdr")
 	}
 	if existing == "present" && phase == "assigned" {
-		return "", fmt.Errorf("%s owns this run. Wait for it to finish or cancel it before reassignment.", core.Str(w["name"]))
+		return "", fmt.Errorf("%s owns this task. Wait for it to finish or cancel it before reassignment.", core.Str(w["name"]))
 	}
 	return existing, nil
 }

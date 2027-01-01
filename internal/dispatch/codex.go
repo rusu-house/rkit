@@ -35,14 +35,14 @@ func validateRunDir(dir, repo, target string, worktree bool) error {
 		return err
 	}
 	if cwd != dir {
-		return errors.New("Set the Codex CI manager's cwd to the session directory")
+		return errors.New("Set the Codex CI manager's cwd to the work record directory")
 	}
 	repo, err = core.Absolute(repo)
 	if err != nil {
 		return err
 	}
 	if core.Within(repo, dir) {
-		return errors.New("Keep the Codex CI manager's session directory outside the repository")
+		return errors.New("Keep the Codex CI manager's work record directory outside the repository")
 	}
 	return nil
 }
