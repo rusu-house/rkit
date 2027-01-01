@@ -101,12 +101,7 @@ func waitTargets(given []string) ([]string, []string, error) {
 		if meta["mode"] == "coordination" {
 			if s, err := run.Status(dir); err == nil {
 				children := core.Obj(s["children"])
-				var names []string
-				for id := range children {
-					names = append(names, id)
-				}
-				slices.Sort(names)
-				for _, id := range names {
+				for _, id := range core.SortedKeys(children) {
 					add(&runs, core.Str(core.Obj(children[id])["run_dir"]))
 				}
 				add(&parents, dir)

@@ -7,7 +7,6 @@ import (
 	"os"
 	"rkit/internal/core"
 	"rkit/internal/origin"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -115,13 +114,8 @@ func startAgent(name, kind, pane string, argv []string, terminal string) error {
 }
 
 func envArgs(env bindings) []string {
-	keys := make([]string, 0, len(env))
-	for k := range env {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
 	args := []string{"--env", "DISABLE_AUTO_UPDATE=true"}
-	for _, k := range keys {
+	for _, k := range core.SortedKeys(env) {
 		args = append(args, "--env", k+"="+env[k])
 	}
 	return append(args, "--no-focus")

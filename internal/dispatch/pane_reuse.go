@@ -18,7 +18,7 @@ type candidate struct{ stamp, pane, name string }
 func (r request) recycle(s seat, tabs []tab) (string, string) {
 	panes := map[string]object{}
 	for _, tab := range tabs {
-		for _, p := range tab.panes {
+		for _, p := range tab.eligible {
 			if core.Truth(p["agent"]) && p["pane_id"] != r.coordinator {
 				panes[core.Str(p["pane_id"])] = p
 			}
