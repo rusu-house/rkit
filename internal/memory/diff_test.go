@@ -4,41 +4,13 @@ import (
 	"os"
 	"path/filepath"
 	"rkit/internal/core"
-	"rkit/internal/testkit"
+	"strings"
 	"testing"
 )
 
-func TestMain(m *testing.M) {
-	testkit.Isolate()
-	os.Exit(m.Run())
-}
-
-func isolateGitSettings(t *testing.T) {
-	t.Helper()
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "config"))
-}
-
 func TestAdviceDiff(t *testing.T) {
-	isolateGitSettings(t)
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	git := func(argv ...string) {
-		t.Helper()
-		if _, e := localGit(root, argv...); e != nil {
-			t.Fatal(e)
-		}
-	}
-	write := func(path, data string) {
-		t.Helper()
-		if e := os.WriteFile(filepath.Join(root, path), []byte(data), 0600); e != nil {
-			t.Fatal(e)
-		}
-	}
-	git("init", "-q")
+	root := memoryHome(t) + "/repo"
+	emptyRepo(t, root)
 	p := project{root: root}
 	check := func(path string, changed bool) {
 		t.Helper()
@@ -48,61 +20,62 @@ func TestAdviceDiff(t *testing.T) {
 			t.Fatal(path, got, err)
 		}
 	}
-	write("source", "one")
-	write("unrelated", "one")
-	write("windows", "original\n")
-	write("automatic", "original\n")
-	write("sparse", "not present")
-	write(".gitattributes", "windows text eol=crlf\n")
+	write(t, root+"/source", "one")
+	write(t, root+"/unrelated", "one")
+	// Split CR and LF across the read buffer, and retain the final unterminated line.
+	prefix := strings.Repeat("x", 4095)
+	write(t, root+"/windows", prefix+"\noriginal")
+	write(t, root+"/automatic", "original\n")
+	write(t, root+"/sparse", "not present")
+	write(t, root+"/.gitattributes", "windows text eol=crlf\n")
 	check("source", true)
-	git("add", ".")
-	git("-c", "user.name=Test", "-c", "user.email=t@example.org", "commit", "-qm", "base")
+	commitAll(t, root)
 	check("source", false)
-	write("windows", "original\r\n")
+	write(t, root+"/windows", prefix+"\r\noriginal")
 	check("windows", false)
-	write("windows", "changed\r\n")
+	write(t, root+"/windows", prefix+"\r\nchanged")
 	check("windows", true)
-	git("config", "core.autocrlf", "true")
-	write("automatic", "original\r\n")
+	git(t, root, "config", "core.autocrlf", "true")
+	write(t, root+"/automatic", "original\r\n")
 	check("automatic", false)
-	git("config", "core.autocrlf", "false")
+	git(t, root, "config", "core.autocrlf", "false")
 	check("automatic", true)
-	git("update-index", "--skip-worktree", "sparse")
+	git(t, root, "update-index", "--skip-worktree", "sparse")
 	if err := os.Remove(filepath.Join(root, "sparse")); err != nil {
 		t.Fatal(err)
 	}
 	check("sparse", false)
-	git("update-index", "--no-skip-worktree", "sparse")
+	git(t, root, "update-index", "--no-skip-worktree", "sparse")
 	check("sparse", true)
-	write("sparse", "staged")
-	git("add", "sparse")
-	git("update-index", "--skip-worktree", "sparse")
+	write(t, root+"/sparse", "staged")
+	git(t, root, "add", "sparse")
+	git(t, root, "update-index", "--skip-worktree", "sparse")
 	if err := os.Remove(filepath.Join(root, "sparse")); err != nil {
 		t.Fatal(err)
 	}
 	check("sparse", true)
-	write("source", "two")
+	write(t, root+"/source", "two")
 	check("source", true)
-	git("add", "source")
-	write("source", "one")
+	git(t, root, "add", "source")
+	write(t, root+"/source", "one")
 	check("source", true)
-	git("restore", "--staged", "--", "source")
+	git(t, root, "restore", "--staged", "--", "source")
 	check("source", false)
 	if err := os.Chmod(filepath.Join(root, "source"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	check("source", true)
-	git("config", "core.filemode", "false")
+	git(t, root, "config", "core.filemode", "false")
 	check("source", false)
-	write("source", "content change")
+	write(t, root+"/source", "content change")
 	check("source", true)
-	write("source", "one")
+	write(t, root+"/source", "one")
 	if err := os.Chmod(filepath.Join(root, "source"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	git("config", "filter.sentinel.clean", "touch called && cat")
-	write(".gitattributes", "* filter=sentinel\n")
-	write("unrelated", "changed")
+	git(t, root, "config", "filter.sentinel.clean", "touch called && cat")
+	write(t, root+"/.gitattributes", "* filter=sentinel\n")
+	write(t, root+"/unrelated", "changed")
 	check("source", false)
 	check("unrelated", true)
 	if _, err := os.Stat(filepath.Join(root, "called")); !os.IsNotExist(err) {
@@ -113,6 +86,7 @@ func TestAdviceDiff(t *testing.T) {
 	}
 	check("source", true)
 }
+
 func TestAdviceDiffRejectsLinkedParent(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -132,53 +106,38 @@ func TestAdviceDiffRejectsLinkedParent(t *testing.T) {
 }
 
 func TestEffectiveConversions(t *testing.T) {
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	isolateGitSettings(t)
-	git := func(args ...string) {
-		if _, err := localGit(root, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write := func(name, data string) {
-		if err := os.WriteFile(filepath.Join(root, name), []byte(data), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	git("init", "-q")
-	write("source", "one\n")
-	write("binary", "\x01\x02\x03\x04\n")
-	write("raw", "one\n")
-	write(".gitattributes", "binary text=auto\nraw -crlf\n")
-	git("add", ".")
-	git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "initial")
+	root := memoryHome(t) + "/repo"
+	emptyRepo(t, root)
+	write(t, root+"/source", "one\n")
+	write(t, root+"/binary", "\x01\x02\x03\x04\n")
+	write(t, root+"/raw", "one\n")
+	write(t, root+"/.gitattributes", "binary text=auto\nraw -crlf\n")
+	commitAll(t, root)
 	p := project{root: root}
-	git("config", "core.eol", "crlf")
+	git(t, root, "config", "core.eol", "crlf")
 	for _, attr := range []string{"crlf=auto", "text=auto"} {
-		write(".gitattributes", "source "+attr+"\nbinary "+attr+" eol=lf\n")
-		write("binary", "\x01\x02\x03\x04\r\n")
+		write(t, root+"/.gitattributes", "source "+attr+"\nbinary "+attr+" eol=lf\n")
+		write(t, root+"/binary", "\x01\x02\x03\x04\r\n")
 		for _, content := range []string{"one\r\n", "two\r\n"} {
-			write("source", content)
+			write(t, root+"/source", content)
 			got, e := p.changed(map[string][]string{core.Digest("source"): {"a"}, core.Digest("binary"): {"a"}})
 			if e != nil || got[core.Digest("source")] != (content == "two\r\n") || !got[core.Digest("binary")] {
 				t.Fatal(attr, got, e)
 			}
 		}
 	}
-	write(".gitattributes", "binary text=auto\nraw -crlf\n")
+	write(t, root+"/.gitattributes", "binary text=auto\nraw -crlf\n")
 	for _, setting := range []string{"true", "True", "1", "yes"} {
-		git("config", "--global", "core.autocrlf", setting)
-		write("source", "one\r\n")
-		write("binary", "\x01\x02\x03\x04\r\n")
-		write("raw", "one\r\n")
+		git(t, root, "config", "--global", "core.autocrlf", setting)
+		write(t, root+"/source", "one\r\n")
+		write(t, root+"/binary", "\x01\x02\x03\x04\r\n")
+		write(t, root+"/raw", "one\r\n")
 		want := map[string][]string{core.Digest("source"): {"a"}, core.Digest("raw"): {"a"}, core.Digest("binary"): {"a"}}
 		got, e := p.changed(want)
 		if e != nil || got[core.Digest("source")] || !got[core.Digest("raw")] || !got[core.Digest("binary")] {
 			t.Fatal(setting, got, e)
 		}
-		write("source", "two\r\n")
+		write(t, root+"/source", "two\r\n")
 		got, e = p.changed(want)
 		if e != nil || !got[core.Digest("source")] {
 			t.Fatal(e, got)

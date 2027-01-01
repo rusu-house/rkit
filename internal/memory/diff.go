@@ -51,7 +51,7 @@ func (p project) changed(want map[string][]string) (map[string]bool, error) {
 		}
 		fields := strings.Fields(meta)
 		if len(fields) != 3 {
-			return nil, invalid
+			return nil, errInvalid
 		}
 		base[path] = gitEntry{fields[0], fields[2]}
 	}
@@ -66,7 +66,7 @@ func (p project) changed(want map[string][]string) (map[string]bool, error) {
 		}
 		fields := strings.Fields(meta)
 		if len(fields) != 4 {
-			return nil, invalid
+			return nil, errInvalid
 		}
 		// Sparse entries need not exist on disk. Always compare the index.
 		entry := gitEntry{fields[1], fields[2]}
@@ -104,7 +104,7 @@ func (entry gitEntry) matches(root, path string) bool {
 	if err != nil {
 		return false
 	}
-	var h hash.Hash = sha1.New() // Git's default object format.
+	h := sha1.New() // Git's default object format.
 	if len(entry.oid) == sha256.Size*2 {
 		h = sha256.New()
 	}
@@ -115,6 +115,7 @@ func (entry gitEntry) matches(root, path string) bool {
 			return false
 		}
 		fmt.Fprintf(h, "blob %d%c%s", len(link), 0, link)
+		return fmt.Sprintf("%x", h.Sum(nil)) == entry.oid
 	case "100644", "100755":
 		if !st.Mode().IsRegular() {
 			return false
@@ -133,14 +134,11 @@ func (entry gitEntry) matches(root, path string) bool {
 		if n, err := io.Copy(h, f); err != nil || n != st.Size() {
 			return false
 		}
-		if fmt.Sprintf("%x", h.Sum(nil)) != entry.oid {
-			return entry.matchesText(repo, path, f, h, st.Size())
-		}
+		return fmt.Sprintf("%x", h.Sum(nil)) == entry.oid || entry.matchesText(repo, path, f, h, st.Size())
 	default:
 		// Submodule contents are outside the scope of this repository.
 		return true
 	}
-	return fmt.Sprintf("%x", h.Sum(nil)) == entry.oid
 }
 
 // Reproduce Git's built-in CRLF conversion without invoking repository filters.
@@ -201,8 +199,8 @@ func normalizedLength(f *os.File, out io.Writer, auto bool) (int64, error) {
 			}
 			line = line[:len(line)-1]
 		}
-		if auto && bytes.IndexAny(line, "\r\x00") >= 0 {
-			return 0, invalid
+		if auto && bytes.ContainsAny(line, "\r\x00") {
+			return 0, errInvalid
 		}
 		n, e := out.Write(line)
 		if e != nil {

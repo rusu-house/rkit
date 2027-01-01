@@ -149,11 +149,11 @@ func (p project) store(personal, write bool, fn func(*state) error) error {
 	}
 	path := filepath.Join(dir, key+".json")
 	s := state{Rules: map[string]rule{}, Ledger: []incident{}, Exposures: []exposure{}}
-	real, err := filepath.EvalSymlinks(dir)
+	resolved, err := filepath.EvalSymlinks(dir)
 	if os.IsNotExist(err) && !write {
 		return fn(&s)
 	}
-	if err != nil || real != dir {
+	if err != nil || resolved != dir {
 		return errors.New("unsafe memory location")
 	}
 	st, err := os.Stat(dir)

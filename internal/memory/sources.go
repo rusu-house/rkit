@@ -2,6 +2,7 @@ package memory
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io"
@@ -38,23 +39,24 @@ type sourceRecord struct {
 
 func (r sourceRecord) candidate(source, fallback, ts, category string) (Candidate, bool) {
 	at, err := time.Parse(time.RFC3339Nano, ts)
-	task := r.Task
-	if task == "" {
-		task = fallback
-	}
+	task := cmp.Or(r.Task, fallback)
 	if err != nil || strings.TrimSpace(task) == "" {
 		return Candidate{}, false
 	}
 	return Candidate{Source: source, Task: core.Digest(task), At: at.UTC().Format(time.RFC3339Nano), Category: category}, true
 }
 
-// Only inspect ordinary files reached without following symbolic links.
-func sourceFile(path string) *os.File {
+// Reject links in the source path, including parent directories.
+func directPath(path string) bool {
 	if !filepath.IsAbs(path) {
-		return nil
+		return false
 	}
-	real, err := filepath.EvalSymlinks(path)
-	if err != nil || real != path {
+	resolved, err := filepath.EvalSymlinks(path)
+	return err == nil && resolved == path
+}
+
+func sourceFile(path string) *os.File {
+	if !directPath(path) {
 		return nil
 	}
 	info, err := os.Lstat(path)
@@ -105,75 +107,80 @@ func candidates(root string) ([]Candidate, error) {
 		if dir == nil || !filepath.IsAbs(home) {
 			continue
 		}
-		f := sourceFile(filepath.Join(dir(home), "signals.jsonl"))
-		if f == nil {
-			continue
-		}
-		scan := bufio.NewScanner(f)
-		for line := 1; scan.Scan(); line++ {
-			var r sourceRecord
-			if json.Unmarshal(scan.Bytes(), &r) != nil || r.RepoID != p.key {
-				continue
-			}
-			switch r.Category {
-			case "negation", "redo", "revert", "wrong-target", "missing-command", "build", "lint", "test", "typecheck":
-			default:
-				continue
-			}
-			if c, ok := r.candidate(source, r.Session, r.TS, r.Category); ok {
-				c.Index = line
-				c.ID = core.Digest(strings.Join([]string{source, c.Task, c.At, c.Category}, "/"))
-				add(c)
-			}
-		}
-		f.Close()
-		if scan.Err() != nil {
-			return nil, errors.New("Cannot scan local signals")
+		if err := scanSignals(filepath.Join(dir(home), "signals.jsonl"), source, p.key, add); err != nil {
+			return nil, err
 		}
 	}
-
-	runs := filepath.Join(core.StateRoot(), "runs")
-	for _, repo := range sourceDirs(runs) {
+	for _, repo := range sourceDirs(filepath.Join(core.StateRoot(), "runs")) {
 		for _, dir := range sourceDirs(repo) {
-			var r struct {
-				sourceRecord
-				Trigger struct {
-					RepoID string `json:"repo_id"`
-				} `json:"trigger"`
-			}
-			if !sourceJSON(filepath.Join(dir, "run.json"), &r) || r.Trigger.RepoID != p.key || r.Kind != "review" || r.Run != filepath.Base(dir) {
-				continue
-			}
-			c, ok := r.candidate("review", r.Run, r.Created, "review")
-			if !ok {
-				continue
-			}
-			var report struct {
-				Findings []struct {
-					ID string `json:"id"`
-				} `json:"findings"`
-			}
-			if !sourceJSON(filepath.Join(dir, "artifacts", "findings.json"), &report) {
-				continue
-			}
-			for idx, finding := range report.Findings {
-				if strings.TrimSpace(finding.ID) != "" {
-					c.Index = idx + 1
-					c.ID = core.Digest(r.Run + "/" + finding.ID)
-					add(c)
-				}
-			}
+			readFindings(dir, p.key, add)
 		}
 	}
 	return out, nil
 }
 
-func sourceDirs(path string) []string {
-	if !filepath.IsAbs(path) {
+func scanSignals(path, source, repoID string, add func(Candidate)) error {
+	f := sourceFile(path)
+	if f == nil {
 		return nil
 	}
-	real, err := filepath.EvalSymlinks(path)
-	if err != nil || real != path {
+	defer f.Close()
+	scan := bufio.NewScanner(f)
+	for line := 1; scan.Scan(); line++ {
+		var r sourceRecord
+		if json.Unmarshal(scan.Bytes(), &r) != nil || r.RepoID != repoID {
+			continue
+		}
+		switch r.Category {
+		case "negation", "redo", "revert", "wrong-target", "missing-command", "build", "lint", "test", "typecheck":
+		default:
+			continue
+		}
+		if c, ok := r.candidate(source, r.Session, r.TS, r.Category); ok {
+			c.Index = line
+			c.ID = core.Digest(strings.Join([]string{source, c.Task, c.At, c.Category}, "/"))
+			add(c)
+		}
+	}
+	if scan.Err() != nil {
+		return errors.New("Cannot scan local signals")
+	}
+	return nil
+}
+
+func readFindings(dir, repoID string, add func(Candidate)) {
+	var r struct {
+		sourceRecord
+		Trigger struct {
+			RepoID string `json:"repo_id"`
+		} `json:"trigger"`
+	}
+	if !sourceJSON(filepath.Join(dir, "run.json"), &r) || r.Trigger.RepoID != repoID || r.Kind != "review" || r.Run != filepath.Base(dir) {
+		return
+	}
+	c, ok := r.candidate("review", r.Run, r.Created, "review")
+	if !ok {
+		return
+	}
+	var report struct {
+		Findings []struct {
+			ID string `json:"id"`
+		} `json:"findings"`
+	}
+	if !sourceJSON(filepath.Join(dir, "artifacts", "findings.json"), &report) {
+		return
+	}
+	for idx, finding := range report.Findings {
+		if strings.TrimSpace(finding.ID) != "" {
+			c.Index = idx + 1
+			c.ID = core.Digest(r.Run + "/" + finding.ID)
+			add(c)
+		}
+	}
+}
+
+func sourceDirs(path string) []string {
+	if !directPath(path) {
 		return nil
 	}
 	var dirs []string
