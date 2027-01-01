@@ -305,7 +305,7 @@ func startMonitor(dir, pane, verb string) string {
 			opts["--increment-attempt"] = []string{""}
 		}
 		_, _ = run.Update(dir, opts)
-		return "CI monitor launch failed; durable details: " + filepath.Join(dir, "status.json")
+		return "CI monitor launch failed. See the work record at " + filepath.Join(dir, "status.json")
 	}
-	return fmt.Sprintf("CI monitor %s. Durable state: %s. The session that opened the PR owns it until it is ready to merge; when the monitor reports, follow the pr skill.", verb, dir)
+	return fmt.Sprintf("CI monitor %s. Work record: %s. The agent session that opened the PR owns it until it is ready to merge. When the monitor reports, follow the pr skill.", verb, dir)
 }

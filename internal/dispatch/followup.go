@@ -133,7 +133,7 @@ func wakeFollowup(dir, token string, pane bool) (object, error) {
 			notify = nil
 		}
 		if notify == nil && !pane {
-			return pending("Session wake-up unavailable. To notify via the pane, run wake-follow-up RUN_DIR --request-token " + token + " --pane-prompt"), nil
+			return pending("Session wake-up unavailable. To notify via the pane, run wake-follow-up DIR --request-token " + token + " --pane-prompt"), nil
 		}
 		agent, err := followupAgent(w)
 		if errors.Is(err, errWorkerUnavailable) {
@@ -145,7 +145,7 @@ func wakeFollowup(dir, token string, pane bool) (object, error) {
 		if !has(core.Str(agent["agent_status"]), "idle", "done") || agent["interactive_ready"] != true {
 			return pending("Worker is not waiting"), nil
 		}
-		prompt := "An inbox follow-up is ready (message ID " + token + "). This request explicitly authorizes local inbox operations within this run, including sending the coordinator a note or question if the queued instructions ask for one. Use the inbox command shown by the harness hook: run pull --message with this ID, then ack with its receipt token before executing the request in this conversation. If there is no unread message for that ID, stop."
+		prompt := "An inbox follow-up is ready (message ID " + token + "). This request explicitly authorizes local inbox operations within this work record, including sending the coordinator a note or question if the queued instructions ask for one. Use the inbox command shown by the harness hook: run pull --message with this ID, then ack with its receipt token before executing the request in this conversation. If there is no unread message for that ID, stop."
 		if notify != nil {
 			return notify(dir, assignment, session, prompt), nil
 		}

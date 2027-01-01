@@ -41,7 +41,7 @@ func parse(args []string, s argparser.Topic, needDir bool) (string, options, err
 	var dir string
 	if needDir {
 		if len(paths) != 1 {
-			return "", nil, errors.New("Specify one session directory")
+			return "", nil, errors.New("Specify one work record directory")
 		}
 		dir = paths[0]
 	} else if len(paths) > 0 {

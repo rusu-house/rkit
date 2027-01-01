@@ -85,7 +85,9 @@ cp -n examples/codex.json rkit.local.json
 | コマンド | できること |
 | --- | --- |
 | `rkit tui` | 検出したエージェントと連携する範囲を選ぶ |
-| `rkit session` | 未完了の作業を確認する |
+| `rkit resume ID` | エージェントのセッション ID を指定して、以前の会話を再開する |
+| `rkit session` | 会話をまたいで残る、未完了の作業記録を一覧する |
+| `rkit session show DIR` | `rkit session new` が返したディレクトリで、作業の進み具合を確認する |
 | `rkit session brief` | 当初の依頼を読み返す。`--current` で現在の検査結果も見る |
 | `rkit session checkpoint` | 作業を引き継ぐときに、確認した事実や判断の根拠を残す |
 | `rkit session continue` | 指定したテストやビルドのうち、まだ成功していないものを実行する |
@@ -95,6 +97,12 @@ cp -n examples/codex.json rkit.local.json
 | `rkit --help` | コマンド一覧を見る |
 
 レビューにはモデルの利用料がかかる場合があります。`rkit pr ship` は `origin/main` を取り込んだ作業ブランチで使います。実行条件や公開方法は `rkit pr ship --help` で確認できます。
+
+### 会話を再開する
+
+Codex の `codex resume ID` や Claude Code の `claude --resume ID` に相当するのが `rkit resume ID` です。元の会話で使ったエージェントが起動設定と違う場合は `rkit resume ID --agent codex` や `rkit resume ID --agent claude` と指定します。
+
+別の会話で作業を引き継ぐときは、`rkit session` で作業記録を探します。会話の ID（`session_id`）が変わっても、作業記録の ID（`run_id`）は変わりません。
 
 ### 目的と判断の根拠を引き継ぐ
 

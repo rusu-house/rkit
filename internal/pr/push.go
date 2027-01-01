@@ -82,14 +82,14 @@ func (h *hook) push(p shell.Push) {
 	num, dir := found[3], ledger(found)
 	s, err := run.Status(dir)
 	if err != nil {
-		h.add(fmt.Sprintf("Pushed to PR #%s, which has no CI run (it was not opened through this route); watch it yourself.", num))
+		h.add(fmt.Sprintf("Pushed to PR #%s. This PR was opened outside the monitored workflow. Watch its CI manually.", num))
 		return
 	}
 	owner, name := core.Str(core.At(pr, "headRepositoryOwner", "login")), core.Str(core.At(pr, "headRepository", "name"))
 	if owner != "" && name != "" {
 		head := strings.ToLower(owner + "/" + name)
 		if dest := core.PushRepository(cwd, remote, branch, core.Git); dest != head {
-			h.add(fmt.Sprintf("PR #%s was not re-watched: the push went to %s, but the PR head is %s. Durable state: %s", num, cmp.Or(dest, "an unrecognised remote"), head, dir))
+			h.add(fmt.Sprintf("PR #%s monitoring did not restart. The push went to %s, but the PR head is %s. Work record: %s", num, cmp.Or(dest, "an unrecognised remote"), head, dir))
 			return
 		}
 	}
@@ -115,7 +115,7 @@ func (h *hook) rewatch(dir, num, head string, s object) {
 		return
 	}
 	if state != "completed" && state != "blocked" {
-		h.add(fmt.Sprintf("PR #%s run is %s; not re-watched automatically. Durable state: %s", num, state, dir))
+		h.add(fmt.Sprintf("The CI monitor for PR #%s is %s. Monitoring did not restart automatically. Work record: %s", num, state, dir))
 		return
 	}
 	_, err := run.Reopen(dir, options{
@@ -125,7 +125,7 @@ func (h *hook) rewatch(dir, num, head string, s object) {
 		"--extra-attempts": {"3"}, "--expected-revision": {fmt.Sprint(core.Int(s["revision"], 0))},
 	})
 	if err != nil {
-		h.add(fmt.Sprintf("PR #%s was not re-watched: %s. Durable state: %s", num, core.Sanitize(err.Error(), 200), dir))
+		h.add(fmt.Sprintf("PR #%s monitoring did not restart. %s. Work record: %s", num, core.Sanitize(err.Error(), 200), dir))
 		return
 	}
 	h.add(startMonitor(dir, pane, "re-watching after push"))

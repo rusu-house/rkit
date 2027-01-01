@@ -112,7 +112,7 @@ func execute(action string, argv []string) (any, int, error) {
 	}
 	if action == "resolve" {
 		if len(o.Pos) > 0 {
-			return nil, 2, errors.New("resolve does not accept a session directory")
+			return nil, 2, errors.New("resolve does not accept a work record directory")
 		}
 		variants, err := resolve(o)
 		return variants, 2, err
@@ -125,7 +125,7 @@ func execute(action string, argv []string) (any, int, error) {
 		return v, 2, err
 	}
 	if len(o.Pos) != 1 {
-		return nil, 2, errors.New("Specify one session directory")
+		return nil, 2, errors.New("Specify one work record directory")
 	}
 	dir, err := core.Absolute(o.Pos[0])
 	if err != nil {

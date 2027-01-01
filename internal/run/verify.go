@@ -62,7 +62,7 @@ func checkSnapshot(r object) (string, error) {
 		return "", err
 	}
 	if !filepath.IsAbs(cwd) || cwd != core.RealPath(current) {
-		return "", fmt.Errorf("Run verification and completion from the session directory %q", cwd)
+		return "", fmt.Errorf("Run verification and completion from the original project directory %q", cwd)
 	}
 	if err := checkGitEnvironment(); err != nil {
 		return "", err
