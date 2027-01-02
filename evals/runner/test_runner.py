@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import os
+import select
 import shutil
 import signal
 import subprocess
@@ -91,6 +92,23 @@ class SummarizeTest(unittest.TestCase):
         self.assertEqual(s["cost_usd"], 0.5)
 
 
+@contextlib.contextmanager
+def buffered_output():
+    """タイマーが始まる前に最初の出力を待つ。読み取りはランナーに任せる。"""
+    spawn = subprocess.Popen
+
+    def ready(*args, **kwargs):
+        child = spawn(*args, **kwargs)
+        if select.select([child.stdout], [], [], 10)[0]:
+            return child
+        with child:
+            child.kill()
+        raise AssertionError("test process produced no output")
+
+    with mock.patch.object(subprocess, "Popen", ready):
+        yield
+
+
 class CommandTest(unittest.TestCase):
     def test_mcp_servers_are_configured_and_allowed(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -153,7 +171,7 @@ class CommandTest(unittest.TestCase):
                 claude.STOPPED.clear()
 
     def test_timeout_covers_writing_the_prompt(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, buffered_output():
             cmd = ["sh", "-c", 'echo "{}"; exec sleep 4']
             events, stopped, _, expired = claude.launch(cmd, "x" * (1 << 20), tmp, None, Path(tmp),
                                                         0.5, stop=lambda event: True)
@@ -182,7 +200,7 @@ class CommandTest(unittest.TestCase):
 
     def test_only_cancellation_allows_a_truncated_last_character(self):
         script = r"printf '{}\n\343\201'"
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, buffered_output():
             work = Path(tmp)
             with self.assertRaises(UnicodeDecodeError):
                 claude.launch(["sh", "-c", script], "", tmp, None, work, 5)
@@ -293,7 +311,7 @@ class TrialTest(unittest.TestCase):
             self.assertEqual(t.latency_s, 1.5)
 
     def test_timeout_takes_precedence_over_buffered_stop_event(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, buffered_output():
             t = Trial(tmp, ROOT, "after", "opus")
             cmd = ["sh", "-c", 'echo "$1"; exec sleep 4', "trial", json.dumps(assistant([]))]
             with mock.patch.object(claude, "command", return_value=cmd), self.assertRaises(Plumbing) as err:
