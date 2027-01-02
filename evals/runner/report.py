@@ -37,10 +37,13 @@ def build(out):
     from runner.execute import cases, module
     cond = json.loads((out / "conditions.json").read_text())
     arms = list(cond["arms"])
-    ids = lambda split: {c["id"] for name in cond["evals"] for c in cases(name, split)}
-    train_ids, heldout_ids = ids("train"), ids("heldout")
+
+    def case_ids(split):
+        return {c["id"] for name in cond["evals"] for c in cases(name, split)}
+
+    train_ids, heldout_ids = case_ids("train"), case_ids("heldout")
     shown = [i for i in cond["only"] if i in train_ids]
-    hidden = len([i for i in cond["only"] if i in heldout_ids and i not in train_ids])
+    hidden = sum(i in heldout_ids and i not in train_ids for i in cond["only"])
     lines = [f"# 評価の結果 {out.name}", "",
              f"モデル {cond['model']}、各ケース {cond['reps']} 回。条件: "
              + "、".join(f"{a}（{v['plugin']}）" for a, v in cond["arms"].items()), ""]
@@ -124,6 +127,10 @@ def _flips(arms, train):
     return out
 
 
+def _token_total(attempts, key):
+    return sum(row["usage"].get(key, 0) for row in attempts)
+
+
 def _usage(arms, results, errors):
     """使用量・費用・使用量が一部だけの回数は、失敗して試し直した試行の分も含めて数える。試行の数と時間は結果の出た試行だけ。"""
     out = ["| 条件 | 試行 | 入力トークン | 出力トークン | 費用 | 時間の中央値 | 使用量が一部だけ | ターンの上限 |",
@@ -134,11 +141,12 @@ def _usage(arms, results, errors):
         if not spent:
             continue
         latency = f"{statistics.median(r['latency_s'] for r in mine):.0f}s" if mine else "-"
-        tokens = lambda k: sum(r["usage"].get(k, 0) for r in spent)
-        inputs = tokens("input_tokens") + tokens("cache_read_input_tokens") + tokens("cache_creation_input_tokens")
+        inputs = sum(_token_total(spent, key)
+                     for key in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
+        outputs = _token_total(spent, "output_tokens")
         costs = [r["cost_usd"] for r in spent if r["cost_usd"] is not None]
         cost = f"${sum(costs):.2f}" + ("" if len(costs) == len(spent) else f"（{len(costs)}/{len(spent)} 回分）")
-        out.append(f"| {arm} | {len(mine)} | {inputs:,} | {tokens('output_tokens'):,} | {cost} | "
+        out.append(f"| {arm} | {len(mine)} | {inputs:,} | {outputs:,} | {cost} | "
                    f"{latency} | {sum(r['usage_partial'] for r in spent)} | {sum(r['turn_cap_hit'] for r in mine)} |")
     return out + ["", "途中で打ち切った試行は、使用量が打ち切りまでの分だけで、費用は記録されない。"
                   "費用や時間で比べるときは、打ち切りの無い eval かケースで比べる。", ""]

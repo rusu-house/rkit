@@ -3,7 +3,9 @@ import hashlib
 import io
 import json
 import os
+import select
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -51,27 +53,7 @@ def skill(name):
     return {"type": "tool_use", "name": "Skill", "input": {"skill": name}}
 
 
-@contextlib.contextmanager
-def environ(**values):
-    saved = dict(os.environ)
-    try:
-        os.environ.update(values)
-        yield
-    finally:
-        os.environ.clear()
-        os.environ.update(saved)
-
-
 class SummarizeTest(unittest.TestCase):
-    def test_usage_counted_once_per_message(self):
-        usage = {"input_tokens": 10, "output_tokens": 5}
-        s = claude.summarize([assistant([{"type": "text", "text": "a"}], usage=usage),
-                              assistant([skill("rkit:pr")], usage=usage)])
-        self.assertEqual(s["usage"]["input_tokens"], 10)
-        self.assertTrue(s["usage_partial"])
-        self.assertEqual(s["skills"], ["rkit:pr"])
-        self.assertEqual(s["tool_calls"], 1)
-
     def test_subagent_models_and_skills_are_kept_apart(self):
         s = claude.summarize([assistant([skill("rkit:pr")], parent="t1", model="claude-haiku-5-5", mid="m2"),
                               assistant([skill("rkit:code-review")])])
@@ -79,12 +61,52 @@ class SummarizeTest(unittest.TestCase):
         self.assertEqual(s["sub_models"], ["claude-haiku-5-5"])
         self.assertEqual(s["skills"], ["rkit:code-review"])
 
+    def test_last_snapshot_per_message_and_ordered_tool_results(self):
+        events = [
+            assistant([skill("review")], usage={"input_tokens": 2}),
+            assistant([{"type": "tool_use", "name": "Task", "input": {"subagent_type": "reader"}}],
+                      usage={"input_tokens": 7, "output_tokens": 3}),
+            assistant([skill("nested")], parent="task", mid="child", usage={"input_tokens": 4}),
+            {"type": "user", "message": {"content": [
+                {"type": "tool_result", "content": [{"text": "one"}, "skip", {"text": "two"}]},
+                {"type": "tool_result", "content": "値" * 4001},
+            ]}},
+        ]
+        summary = claude.summarize(events)
+        self.assertEqual(summary["usage"]["input_tokens"], 11)
+        self.assertEqual(summary["usage"]["output_tokens"], 3)
+        self.assertTrue(summary["usage_partial"])
+        self.assertEqual(summary["skills"], ["review"])
+        self.assertEqual(summary["agents"], ["reader"])
+        self.assertEqual(summary["tool_calls"], 3)
+        turns = summary["turns"]
+        self.assertEqual([t["role"] for t in turns], ["tool_call"] * 3 + ["tool_result"] * 2)
+        self.assertEqual(turns[3]["content"], "one\ntwo")
+        self.assertEqual(turns[4]["content"], "値" * 4000)
+
     def test_result_usage_and_cost_win_over_stream_snapshots(self):
         s = claude.summarize([assistant([], usage={"output_tokens": 6}),
                               {"type": "result", "usage": {"input_tokens": 4, "output_tokens": 1021}, "total_cost_usd": 0.5}])
         self.assertEqual(s["usage"]["output_tokens"], 1021)
         self.assertFalse(s["usage_partial"])
         self.assertEqual(s["cost_usd"], 0.5)
+
+
+@contextlib.contextmanager
+def buffered_output():
+    """タイマーが始まる前に最初の出力を待つ。読み取りはランナーに任せる。"""
+    spawn = subprocess.Popen
+
+    def ready(*args, **kwargs):
+        child = spawn(*args, **kwargs)
+        if select.select([child.stdout], [], [], 10)[0]:
+            return child
+        with child:
+            child.kill()
+        raise AssertionError("test process produced no output")
+
+    with mock.patch.object(subprocess, "Popen", ready):
+        yield
 
 
 class CommandTest(unittest.TestCase):
@@ -107,9 +129,9 @@ class CommandTest(unittest.TestCase):
             (plugin / "claude/hooks").mkdir(parents=True)
             hooks = {"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": '"$EVAL_TEST_BIN" pre-bash-guard'}]}]}}
             (plugin / "claude/hooks/hooks.json").write_text(json.dumps(hooks))
-            with environ(EVAL_TEST_BIN=str(binary)):
+            with mock.patch.dict(os.environ, EVAL_TEST_BIN=str(binary)):
                 self.assertEqual(claude.hook_binary_sha(plugin), hashlib.sha256(b"x").hexdigest())
-            with environ(EVAL_TEST_BIN=str(plugin / "missing")):
+            with mock.patch.dict(os.environ, EVAL_TEST_BIN=str(plugin / "missing")):
                 self.assertIsNone(claude.hook_binary_sha(plugin))
 
     def test_stop_all_kills_running_children(self):
@@ -118,7 +140,10 @@ class CommandTest(unittest.TestCase):
             done = []
             command = ["sh", "-c", "sleep 30"]
             prompt = "x" * (1 << 20)
-            run = lambda: done.append(claude.launch(command, prompt, tmp, None, Path(tmp), 60))
+
+            def run():
+                done.append(claude.launch(command, prompt, tmp, None, Path(tmp), 60))
+
             worker = threading.Thread(target=run)
             writing = threading.Event()
             write = claude._write_prompt
@@ -146,7 +171,7 @@ class CommandTest(unittest.TestCase):
                 claude.STOPPED.clear()
 
     def test_timeout_covers_writing_the_prompt(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, buffered_output():
             cmd = ["sh", "-c", 'echo "{}"; exec sleep 4']
             events, stopped, _, expired = claude.launch(cmd, "x" * (1 << 20), tmp, None, Path(tmp),
                                                         0.5, stop=lambda event: True)
@@ -157,13 +182,25 @@ class CommandTest(unittest.TestCase):
 
     def test_unexpected_broken_pipe_is_not_a_timeout(self):
         with tempfile.TemporaryDirectory() as tmp:
+            # Closing stdin while the child is alive isolates a broken pipe from
+            # the macOS race between process exit and process group cleanup.
+            cmd = ["sh", "-c", "exec 0<&-; exec sleep 10"]
             with self.assertRaises(BrokenPipeError):
-                claude.launch(["sh", "-c", "exit 1"], "x" * (1 << 20), tmp, None, Path(tmp), 5)
+                claude.launch(cmd, "x" * (1 << 20), tmp, None, Path(tmp), 5)
             self.assertFalse(claude.RUNNING)
+
+    def test_permission_error_is_ignored_only_after_the_child_exits(self):
+        proc = mock.Mock()
+        with mock.patch.object(os, "killpg", side_effect=PermissionError):
+            proc.poll.return_value = None
+            with self.assertRaises(PermissionError):
+                claude._signal_group(proc, signal.SIGKILL)
+            proc.poll.return_value = 1
+            claude._signal_group(proc, signal.SIGKILL)
 
     def test_only_cancellation_allows_a_truncated_last_character(self):
         script = r"printf '{}\n\343\201'"
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, buffered_output():
             work = Path(tmp)
             with self.assertRaises(UnicodeDecodeError):
                 claude.launch(["sh", "-c", script], "", tmp, None, work, 5)
@@ -182,35 +219,49 @@ class CommandTest(unittest.TestCase):
                     finally:
                         claude.STOPPED.clear()
 
+    def test_keeps_raw_lines_but_returns_only_valid_events(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = 'notice\n{"n":1}\n\n{"n":2}'
+            cmd = ["sh", "-c", 'printf "%s" "$1"', "emit", output]
+            events, stopped, _, expired = claude.launch(cmd, "", tmp, None, Path(tmp), 5)
+            self.assertEqual((Path(tmp) / "stream.jsonl").read_text(), output)
+            self.assertEqual(events, [{"n": 1}, {"n": 2}])
+            self.assertIsNone(stopped)
+            self.assertFalse(expired)
+
     def test_launch_closes_pipes_and_reaps_child(self):
-        real = subprocess.Popen
         for mode in ("normal", "stop", "error"):
-            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
-                children = []
+            with self.subTest(mode=mode):
+                self.check_cleanup(mode)
 
-                def capture(*args, **kwargs):
-                    children.append(real(*args, **kwargs))
-                    return children[-1]
+    def check_cleanup(self, mode):
+        real = subprocess.Popen
+        with tempfile.TemporaryDirectory() as tmp:
+            children = []
 
-                def check(event):
-                    if mode == "error":
-                        raise ValueError("stop failed")
-                    return mode == "stop"
+            def capture(*args, **kwargs):
+                children.append(real(*args, **kwargs))
+                return children[-1]
 
-                cmd = ["sh", "-c", 'cat >/dev/null; echo "{}"' + ("" if mode == "normal" else "; sleep 10")]
-                with mock.patch.object(subprocess, "Popen", side_effect=capture):
-                    if mode == "error":
-                        with self.assertRaisesRegex(ValueError, "stop failed"):
-                            claude.launch(cmd, "hello", tmp, None, Path(tmp), 4, check)
-                    else:
-                        events, stopped, _, expired = claude.launch(cmd, "hello", tmp, None, Path(tmp), 4, check)
-                        self.assertEqual(events, [{}])
-                        self.assertEqual(stopped is not None, mode == "stop")
-                        self.assertFalse(expired)
-                proc, = children
-                self.assertTrue(proc.stdin.closed and proc.stdout.closed)
-                self.assertIsNotNone(proc.returncode)
-                self.assertFalse(claude.RUNNING)
+            def check(event):
+                if mode == "error":
+                    raise ValueError("stop failed")
+                return mode == "stop"
+
+            cmd = ["sh", "-c", 'cat >/dev/null; echo "{}"' + ("" if mode == "normal" else "; sleep 10")]
+            with mock.patch.object(subprocess, "Popen", side_effect=capture):
+                if mode == "error":
+                    with self.assertRaisesRegex(ValueError, "stop failed"):
+                        claude.launch(cmd, "hello", tmp, None, Path(tmp), 4, check)
+                else:
+                    events, stopped, _, expired = claude.launch(cmd, "hello", tmp, None, Path(tmp), 4, check)
+                    self.assertEqual(events, [{}])
+                    self.assertEqual(stopped is not None, mode == "stop")
+                    self.assertFalse(expired)
+            proc, = children
+            self.assertTrue(proc.stdin.closed and proc.stdout.closed)
+            self.assertIsNotNone(proc.returncode)
+            self.assertFalse(claude.RUNNING)
 
     def test_model_prefix(self):
         self.assertEqual(claude.model_prefix("opus"), "claude-opus")
@@ -260,7 +311,7 @@ class TrialTest(unittest.TestCase):
             self.assertEqual(t.latency_s, 1.5)
 
     def test_timeout_takes_precedence_over_buffered_stop_event(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, buffered_output():
             t = Trial(tmp, ROOT, "after", "opus")
             cmd = ["sh", "-c", 'echo "$1"; exec sleep 4', "trial", json.dumps(assistant([]))]
             with mock.patch.object(claude, "command", return_value=cmd), self.assertRaises(Plumbing) as err:
@@ -316,7 +367,7 @@ class SandboxTest(unittest.TestCase):
         keep = {"CLAUDE_CODE_OAUTH_TOKEN": "x", "CLAUDE_CODE_USE_BEDROCK": "1", "ANTHROPIC_API_KEY": "x"}
         drop = {"CLAUDE_CODE_ENTRYPOINT": "cli", "CLAUDECODE": "1", "HERDR_ENV": "1", "GIT_DIR": "/elsewhere",
                 "GH_TOKEN": "x", "GITHUB_TOKEN": "x", "RKIT_RUN_DIR": "/r"}
-        with environ(**keep, **drop), tempfile.TemporaryDirectory() as tmp:
+        with mock.patch.dict(os.environ, **keep, **drop), tempfile.TemporaryDirectory() as tmp:
             env = sandbox.child_env(Path(tmp))
         for k in keep:
             self.assertIn(k, env)
@@ -343,7 +394,7 @@ class SandboxTest(unittest.TestCase):
             (hooks / "pre-commit").write_text(f"#!/bin/sh\ntouch {marker}\n")
             (hooks / "pre-commit").chmod(0o755)
             (home / ".gitconfig").write_text(f"[core]\n\thooksPath = {hooks}\n")
-            with environ(HOME=str(home)):
+            with mock.patch.dict(os.environ, HOME=str(home)):
                 os.environ.pop("GIT_CONFIG_GLOBAL", None)
                 tree = repo.build({"commits": [("初版", {"a.txt": "a"})]}, Path(tmp) / "fx")
                 self.assertFalse(marker.exists())
@@ -360,7 +411,7 @@ class RepoTest(unittest.TestCase):
             outer = Path(tmp) / "outer"
             outer.mkdir()
             subprocess.run(["git", "init", "-q"], cwd=outer, check=True)
-            with environ(GIT_DIR=str(outer / ".git"), GIT_WORK_TREE=str(outer)):
+            with mock.patch.dict(os.environ, GIT_DIR=str(outer / ".git"), GIT_WORK_TREE=str(outer)):
                 repo.build({"commits": [("初版", {"a.txt": "a"})], "worktree": {"a.txt": "b"}}, Path(tmp) / "run")
             log = subprocess.run(["git", "log", "--oneline"], cwd=outer, capture_output=True, text=True)
             self.assertNotEqual(log.returncode, 0, log.stdout)
@@ -371,9 +422,13 @@ class RepoTest(unittest.TestCase):
                 "staged": {"b.txt": "b2"}, "worktree": {"a.txt": "a3"}, "untracked": {"c.txt": "c"}}
         with tempfile.TemporaryDirectory() as tmp:
             tree = repo.build(spec, tmp)
-            git = lambda *a: subprocess.run(["git", *a], cwd=tree, capture_output=True, text=True, check=True).stdout.rstrip()
+
+            def git(*args):
+                result = subprocess.run(["git", *args], cwd=tree, capture_output=True, text=True, check=True)
+                return result.stdout.rstrip()
+
             self.assertEqual(git("rev-parse", "--abbrev-ref", "@{u}"), "origin/feature/x")
-            status = dict((line[3:], line[:2]) for line in git("status", "--porcelain").splitlines())
+            status = {line[3:]: line[:2] for line in git("status", "--porcelain").splitlines()}
             self.assertEqual(status, {"a.txt": " M", "b.txt": "M ", "c.txt": "??"})
 
 
@@ -435,7 +490,10 @@ class ExecuteTest(unittest.TestCase):
         (evals / "run.py").write_text("")
         (evals / "fake").mkdir()
         (evals / "fake" / "eval.py").write_text(FAKE_EVAL)
-        answers = lambda before, after: {"before": before, "after": after}
+
+        def answers(before, after):
+            return {"before": before, "after": after}
+
         (evals / "fake" / "cases.json").write_text(json.dumps([
             {"id": "fixed", "want": "ok", "answers": answers("ng", "ok"), "tags": ["t"]},
             {"id": "kept", "want": "ok", "answers": answers("ok", "ok")},
@@ -638,13 +696,14 @@ class ExecuteTest(unittest.TestCase):
         self.assertNotIn("heldout-1", printed)
 
     def test_usage_counts_failed_attempts(self):
-        ok = {"arm": "a", "usage": {"input_tokens": 10, "output_tokens": 1}, "cost_usd": 0.5, "latency_s": 2,
-              "usage_partial": False, "turn_cap_hit": False}
+        ok = {"arm": "a", "usage": {"input_tokens": 10, "output_tokens": 1,
+                                   "cache_read_input_tokens": 3, "cache_creation_input_tokens": 2},
+              "cost_usd": 0.5, "latency_s": 2, "usage_partial": False, "turn_cap_hit": False}
         failed = {"arm": "a", "kind": "serving", "usage": {"input_tokens": 5, "output_tokens": 2}, "cost_usd": 0.25,
                   "usage_partial": True}
         other = dict(failed, arm="b")
         lines = report._usage(["a"], [ok], [failed, other, {"arm": "a", "kind": "eval_error"}])
-        self.assertEqual(lines[2], "| a | 1 | 15 | 3 | $0.75 | 2s | 1 | 0 |")
+        self.assertEqual(lines[2], "| a | 1 | 20 | 3 | $0.75 | 2s | 1 | 0 |")
 
     def test_usage_of_an_arm_whose_attempts_all_failed_is_shown(self):
         failed = {"arm": "a", "kind": "serving", "usage": {"input_tokens": 5, "output_tokens": 2}, "cost_usd": 0.25,
